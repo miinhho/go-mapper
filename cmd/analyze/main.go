@@ -25,9 +25,10 @@ var workerSource string
 var workerTemplate = template.Must(template.New("worker").Parse(workerSource))
 
 type request struct {
-	File    string
-	Content *string
-	Runtime bool
+	File             string
+	Content          *string
+	Runtime          bool
+	DependenciesOnly bool
 }
 
 type function struct {
@@ -63,7 +64,7 @@ func main() {
 	if err := json.NewDecoder(os.Stdin).Decode(&req); err != nil {
 		fail(err)
 	}
-	result, err := analyze(req)
+	result, err := respond(req)
 	if err != nil {
 		fail(err)
 	}
@@ -75,6 +76,13 @@ func main() {
 func fail(err error) {
 	fmt.Fprintln(os.Stderr, err)
 	os.Exit(1)
+}
+
+func respond(req request) (any, error) {
+	if req.DependenciesOnly {
+		return loadDependencies(packages.Config{Dir: filepath.Dir(req.File)})
+	}
+	return analyze(req)
 }
 
 func analyze(req request) (module, error) {

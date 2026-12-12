@@ -154,3 +154,33 @@ assert.equal(await PID(), edited);
   const result = runNode(["--import", "go-content-mapper/register", join(directory, "deps.ts")]);
   expect(result.status, result.stdout + result.stderr).toBe(0);
 });
+
+test("reloads signatures when source changes between analysis and module evaluation", async () => {
+  const { directory, put } = await goProject();
+  await put(
+    "race.ts",
+    `import assert from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
+import { registerHooks } from "node:module";
+
+let edited = false;
+const hook = registerHooks({
+  load(url, context, nextLoad) {
+    const result = nextLoad(url, context);
+    if (!edited && url.endsWith("/api.go")) {
+      const helper = new URL("./helper.go", import.meta.url);
+      writeFileSync(helper, readFileSync(helper, "utf8").replace("Number = int32", "Number = int64"));
+      edited = true;
+    }
+    return result;
+  },
+});
+const { Echo } = await import("./api.go");
+hook.deregister();
+assert.equal(edited, true);
+assert.equal(await Echo(12n), 12n);
+`,
+  );
+  const result = runNode(["--import", "go-content-mapper/register", join(directory, "race.ts")]);
+  expect(result.status, result.stdout + result.stderr).toBe(0);
+});

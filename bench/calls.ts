@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { analyze } from "../packages/go-content-mapper/dist/compiler/analyze.js";
+import { analyzeRevision } from "../packages/go-content-mapper/dist/compiler/analyze.js";
 import { cache, root } from "../packages/go-content-mapper/dist/compiler/workspace.js";
 import { bind, closeWorkers } from "../packages/go-content-mapper/dist/adapters/node/binding.js";
 
 const path = join(root, "tests", "fixtures", "arithmetic", "math.go");
-const module = analyze(path, { runtime: true });
+const { module, stamp } = analyzeRevision(path);
 const values = Array.from({ length: 1_024 }, (_, i) => i - 512);
 const rounds = 300;
 const parallel = 8;
@@ -27,11 +27,11 @@ try {
   if (process.argv.includes("--cold")) {
     scratch = await mkdtemp(join(cache, "benchmark-"));
     process.env.GOCACHE = scratch;
-    const cold = bind({ path, module });
+    const cold = bind({ path, stamp, module });
     coldBuildMs = (await cold.measureStartup()).buildMs;
     await closeWorkers();
   }
-  const call = bind({ path, module });
+  const call = bind({ path, stamp, module });
   const timings = await call.measureStartup();
   const add: number[] = [];
   const array: number[] = [];

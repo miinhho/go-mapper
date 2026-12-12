@@ -49,7 +49,7 @@ export function packageStamp(file: string, dependencies: SourceDependencies) {
   return JSON.stringify(
     [...new Set(files)].sort().flatMap((path) => {
       const info = statSync(path, { bigint: true, throwIfNoEntry: false });
-      return info?.isFile() ? [[path, String(info.mtimeNs), String(info.size)]] : [];
+      return info?.isFile() ? [[path, String(info.mtimeNs), String(info.ctimeNs), String(info.size)]] : [];
     }),
   );
 }

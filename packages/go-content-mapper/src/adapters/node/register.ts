@@ -1,6 +1,6 @@
 import { registerHooks } from "node:module";
 import { fileURLToPath } from "node:url";
-import { analyze } from "../../compiler/analyze.js";
+import { analyzeRevision } from "../../compiler/analyze.js";
 import { moduleSource } from "../../compiler/module-source.js";
 
 const runtime = new URL("./binding.js", import.meta.url).href;
@@ -13,12 +13,15 @@ registerHooks({
     }
 
     const path = fileURLToPath(file);
-    const { names, unsupported, ...module } = analyze(path, { runtime: true });
+    const {
+      stamp,
+      module: { names, unsupported, ...module },
+    } = analyzeRevision(path);
     const source = moduleSource(
       { names, unsupported },
       {
         imports: `import { bind } from ${JSON.stringify(runtime)};`,
-        expression: `bind(${JSON.stringify({ path, module })})`,
+        expression: `bind(${JSON.stringify({ path, stamp, module })})`,
       },
     );
     return { format: "module", shortCircuit: true, source };

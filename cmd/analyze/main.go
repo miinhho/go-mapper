@@ -54,6 +54,7 @@ type runtimeModule struct {
 	Unsupported  []unsupportedExport `json:"unsupported,omitempty"`
 	Signatures   []bridge.Signature  `json:"signatures"`
 	Package      string              `json:"package"`
+	Workspace    string              `json:"workspace"`
 	Worker       string              `json:"worker"`
 	Schema       string              `json:"schema"`
 	SchemaNs     int64               `json:"schemaNs"`
@@ -154,6 +155,10 @@ func makeWorkerModule(pkg *packages.Package, file *ast.File, dependencies source
 		return runtimeModule{}, err
 	}
 	result.Worker = worker.String()
+	result.Workspace, err = workerWorkspace(pkg.Dir)
+	if err != nil {
+		return runtimeModule{}, err
+	}
 	return result, nil
 }
 

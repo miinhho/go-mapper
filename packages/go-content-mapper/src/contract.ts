@@ -40,6 +40,7 @@ export interface SourceDependencies {
 export interface RuntimeMetadata extends WorkerModule {
   package: string;
   worker: string;
+  workspace: string;
   dependencies: SourceDependencies;
   schemaNs?: number;
   signatures: (Signature & { file: string })[];

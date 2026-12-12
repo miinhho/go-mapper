@@ -1,7 +1,23 @@
-import { resolve } from "node:path";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const root = fileURLToPath(new URL("../../../../", import.meta.url));
-export const cache = resolve(root, ".go-mapper");
+export const tools = fileURLToPath(new URL("../go/", import.meta.url));
 export const executable = process.platform === "win32" ? ".exe" : "";
-export const analyzer = resolve(cache, `analyzer${executable}`);
+let binary: string | undefined;
+
+export function analyzer() {
+  if (binary) return binary;
+  const directory = mkdtempSync(join(tmpdir(), "go-mapper-analyzer-"));
+  process.once("exit", () => rmSync(directory, { recursive: true, force: true }));
+  const output = join(directory, "analyzer" + executable);
+  execFileSync("go", ["build", "-mod=readonly", "-o", output, "./cmd/analyze"], {
+    cwd: tools,
+    env: { ...process.env, GOWORK: "off" },
+    windowsHide: true,
+  });
+  binary = output;
+  return output;
+}

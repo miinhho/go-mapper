@@ -1,4 +1,4 @@
-import { checkedNumber, type NumericKind, type Primitive } from "./numbers.js";
+import { numericCheck, type NumericKind, type Primitive } from "./numbers.js";
 
 declare const goType: unique symbol;
 type Brand<K extends NumericKind | "time" | "duration"> = { readonly [goType]: K };
@@ -60,5 +60,6 @@ export type Numeric<K extends NumericKind, Mode extends "input" | "output"> = Mo
   : Branded<K>;
 
 function numeric<K extends NumericKind>(kind: K) {
-  return (value: Primitive<K>): Branded<K> => checkedNumber(kind, value, "value") as Branded<K>;
+  const check = numericCheck(kind);
+  return (value: Primitive<K>): Branded<K> => check(value, "value") as Branded<K>;
 }

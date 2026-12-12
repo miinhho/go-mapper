@@ -8,13 +8,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-import type { Signature, Value } from "../types/signature.js";
-
 export type WorkerClient = (
-  signature: Signature,
+  name: string,
   args: Record<string, unknown>,
   signal: AbortSignal,
-) => Promise<Value | undefined>;
+) => Promise<unknown>;
 export type ClientFactory = (
   baseUrl: string,
   agent: Agent,
@@ -126,12 +124,12 @@ export async function startWorker(
 
 export async function invokeWorker(
   session: WorkerSession,
-  signature: Signature,
+  name: string,
   args: Record<string, unknown>,
-): Promise<Value | undefined> {
+): Promise<unknown> {
   const signal = AbortSignal.any([session.signal, AbortSignal.timeout(callTimeoutMs)]);
   try {
-    return await session.send(signature, args, signal);
+    return await session.send(name, args, signal);
   } catch (error) {
     // A deadline cancels this request only. Preserve the abort reason before classifying socket errors.
     signal.throwIfAborted();

@@ -13,7 +13,7 @@ interface Revision {
   dependencies: SourceDependencies;
   active: number;
   retired: boolean;
-  signatures: Map<string, RuntimeMetadata["signatures"][number]>;
+  files: Map<string, string>;
   worker: ReturnType<typeof createWorker>;
   artifact?: Promise<WorkerArtifact>;
 }
@@ -35,7 +35,7 @@ function makeRevision(analysis: RuntimeRevision): Revision {
     dependencies: module.dependencies,
     active: 0,
     retired: false,
-    signatures: new Map(module.signatures.map((item) => [item.name, item])),
+    files: new Map(module.signatures.map((item) => [item.name, resolve(item.file)])),
     worker,
   };
   revisions.add(revision);
@@ -82,11 +82,10 @@ export function bind({ path, stamp, module }: { path: string; stamp: string; mod
 
   const call = async (name: string, args: readonly unknown[]) => {
     const revision = current();
-    const signature = revision.signatures.get(name);
-    if (!signature || resolve(signature.file) !== file) throw new Error("Go export changed: " + name);
+    if (revision.files.get(name) !== file) throw new Error("Go export changed: " + name);
     revision.active += 1;
     try {
-      return await revision.worker.call(signature, args);
+      return await revision.worker.call(name, args);
     } finally {
       revision.active -= 1;
       if (revision.retired) retire(revision);

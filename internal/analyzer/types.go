@@ -1,4 +1,4 @@
-package main
+package analyzer
 
 import (
 	"fmt"
@@ -31,7 +31,7 @@ type typeWalk struct {
 
 // Reuse successful subtrees, but keep recursion state and expansion budgets
 // independent for each exported signature or declaration.
-func (pkg *packageAnalysis) newWalk() *typeWalk {
+func (pkg *Package) newWalk() *typeWalk {
 	return &typeWalk{seen: make(map[types.Type]bool), cache: pkg.cache}
 }
 
@@ -157,7 +157,7 @@ func (w *typeWalk) structType(typ *types.Struct, qualify types.Qualifier) (mappe
 			return mappedType{}, fmt.Errorf("embedded field %s is unsupported", field.Name())
 		}
 		if hasOptions {
-			// JSON omission rules do not affect required fields on the protobuf contract.
+			// JSON omission rules do not affect required fields in a Go function call.
 			for option := range strings.SplitSeq(options, ",") {
 				if option != "omitempty" && option != "omitzero" {
 					return mappedType{}, fmt.Errorf("field %s uses unsupported JSON tag options", field.Name())

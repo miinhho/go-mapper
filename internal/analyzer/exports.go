@@ -1,0 +1,163 @@
+package analyzer
+
+import (
+	"fmt"
+	"go/ast"
+	"go/token"
+	"go/types"
+	"slices"
+	"strings"
+
+	"github.com/miinhho/go-mapper/internal/contract"
+)
+
+type Function struct {
+	contract.Signature
+	Object *types.Func `json:"-"`
+}
+
+type Unsupported struct {
+	Name   string      `json:"name"`
+	Reason string      `json:"reason"`
+	Object *types.Func `json:"-"`
+}
+
+func ExportNames(functions []Function) []string {
+	names := make([]string, len(functions))
+	for i, fn := range functions {
+		names[i] = fn.Name
+	}
+	return names
+}
+
+func (pkg *Package) Functions(file *ast.File) ([]Function, []Unsupported) {
+	var functions []Function
+	var unsupported []Unsupported
+	for _, decl := range file.Decls {
+		declaration, ok := decl.(*ast.FuncDecl)
+		if !ok || declaration.Recv != nil || !declaration.Name.IsExported() {
+			continue
+		}
+		object := pkg.Types.Scope().Lookup(declaration.Name.Name).(*types.Func)
+		fn, err := analyzeFunction(pkg, object)
+		if err != nil {
+			unsupported = append(unsupported, Unsupported{Name: object.Name(), Reason: err.Error(), Object: object})
+			continue
+		}
+		functions = append(functions, fn)
+	}
+	return functions, unsupported
+}
+
+func analyzeFunction(pkg *Package, object *types.Func) (Function, error) {
+	sig := object.Signature()
+	if sig.TypeParams().Len() > 0 {
+		return Function{}, fmt.Errorf("generic functions are unsupported")
+	}
+	results := sig.Results()
+	count := results.Len()
+	if count > 0 && types.Identical(results.At(count-1).Type(), types.Universe.Lookup("error").Type()) {
+		count--
+	}
+	if count > 1 {
+		return Function{}, fmt.Errorf("expected at most one return value and an optional trailing error")
+	}
+	qualifier := types.RelativeTo(pkg.Types)
+	walk := pkg.newWalk()
+	result := contract.Value{Kind: "void"}
+	if count == 1 {
+		var err error
+		result, err = walk.visit(results.At(0).Type(), qualifier)
+		if err != nil {
+			return Function{}, fmt.Errorf("return type: %w", err)
+		}
+	}
+	fn := Function{
+		Signature: contract.Signature{
+			Name: object.Name(), Variadic: sig.Variadic(), Params: []contract.Value{}, Result: result,
+			File: pkg.Fset.PositionFor(object.Pos(), false).Filename,
+		},
+		Object: object,
+	}
+	for i := range sig.Params().Len() {
+		param := sig.Params().At(i)
+		wire, err := walk.visit(param.Type(), qualifier)
+		if err != nil {
+			name := fmt.Sprintf("#%d", i+1)
+			if param.Name() != "" && param.Name() != "_" {
+				name = param.Name()
+			}
+			return Function{}, fmt.Errorf("parameter %s: %w", name, err)
+		}
+		if sig.Variadic() && i == sig.Params().Len()-1 && wire.Kind == "bytes" {
+			// A byte rest parameter accepts separate numbers, not a binary buffer.
+			wire = contract.Value{Kind: "slice", Element: &contract.Value{Kind: "uint8"}}
+		}
+		fn.Params = append(fn.Params, wire)
+	}
+	return fn, nil
+}
+
+// File retains declaration objects for source positions without exposing
+// the package loader, syntax tree, or type-walk cache to a renderer.
+type File struct {
+	Path         string
+	Types        *types.Package
+	Fset         *token.FileSet
+	Declarations []Declaration
+	Functions    []Function
+	Unsupported  []Unsupported
+}
+
+type Declaration struct {
+	Object *types.TypeName
+	Value  contract.Value
+}
+
+// Analyze declarations only for an editor request. Worker generation needs
+// function signatures but should not walk every unrelated exported type.
+func (pkg *Package) Analyze(file *ast.File) File {
+	result := File{Path: pkg.Fset.PositionFor(file.Pos(), false).Filename, Types: pkg.Types, Fset: pkg.Fset}
+	result.Functions, result.Unsupported = pkg.Functions(file)
+	for _, decl := range file.Decls {
+		group, ok := decl.(*ast.GenDecl)
+		if !ok || group.Tok != token.TYPE {
+			continue
+		}
+		for _, spec := range group.Specs {
+			name := spec.(*ast.TypeSpec).Name
+			if !name.IsExported() {
+				continue
+			}
+			object := pkg.Types.Scope().Lookup(name.Name).(*types.TypeName)
+			if TypeObject(object.Type()) == nil {
+				continue
+			}
+			value, err := pkg.Value(object.Type())
+			if err == nil {
+				result.Declarations = append(result.Declarations, Declaration{Object: object, Value: value})
+			}
+		}
+	}
+	slices.SortFunc(result.Declarations, func(a, b Declaration) int { return strings.Compare(a.Object.Name(), b.Object.Name()) })
+	return result
+}
+
+// Value maps one independent root with the package's shared subtree cache.
+func (pkg *Package) Value(typ types.Type) (contract.Value, error) {
+	return pkg.newWalk().visit(typ, types.RelativeTo(pkg.Types))
+}
+
+func TypeObject(typ types.Type) *types.TypeName {
+	switch typ := typ.(type) {
+	case *types.Named:
+		if typ.TypeParams().Len() == 0 {
+			return typ.Obj()
+		}
+	case *types.Alias:
+		if typ.TypeParams().Len() == 0 {
+			return typ.Obj()
+		}
+	}
+	return nil
+}

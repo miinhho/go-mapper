@@ -1,4 +1,4 @@
-package main
+package typescript
 
 import (
 	"go/ast"
@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"golang.org/x/tools/go/packages"
+
+	"github.com/miinhho/go-mapper/internal/analyzer"
 )
 
 func TestDeclarationPositionsAndSharedTypes(t *testing.T) {
@@ -22,12 +24,12 @@ func TestDeclarationPositionsAndSharedTypes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pkg := newPackageAnalysis(&packages.Package{Fset: fset, Types: checked, Syntax: []*ast.File{file}})
-	functions, unsupported := exports(pkg, file)
-	if len(functions) != 2 || &functions[0].Result.Fields[0] != &functions[1].Result.Fields[0] {
+	pkg := analyzer.New(&packages.Package{Fset: fset, Types: checked, Syntax: []*ast.File{file}})
+	analysis := pkg.Analyze(file)
+	if len(analysis.Functions) != 2 || &analysis.Functions[0].Result.Fields[0] != &analysis.Functions[1].Result.Fields[0] {
 		t.Fatal("alias and original should share field analysis")
 	}
-	result := renderModule(pkg, "rows.go", functions, unsupported)
+	result := Render(analysis)
 	if !strings.Contains(result.Text, `{ "X": $go.Numeric<"int32", _$Mode>; "label": string; };`) || !strings.Contains(result.Text, ` = RowInput<_$Mode>;`) || !strings.Contains(result.Text, `Promise<Alias>`) {
 		t.Fatal(result.Text)
 	}

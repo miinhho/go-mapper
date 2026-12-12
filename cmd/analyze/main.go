@@ -46,11 +46,16 @@ type module struct {
 	Mappings    [][6]int            `json:"mappings"`
 	Names       []string            `json:"names"`
 	Unsupported []unsupportedExport `json:"unsupported,omitempty"`
-	Signatures  []bridge.Signature  `json:"signatures,omitempty"`
-	Package     string              `json:"package,omitempty"`
-	Worker      string              `json:"worker,omitempty"`
-	Schema      string              `json:"schema,omitempty"`
-	SchemaNs    int64               `json:"schemaNs,omitempty"`
+	*runtimeModule
+}
+
+type runtimeModule struct {
+	Signatures   []bridge.Signature `json:"signatures"`
+	Package      string             `json:"package"`
+	Worker       string             `json:"worker"`
+	Schema       string             `json:"schema"`
+	SchemaNs     int64              `json:"schemaNs"`
+	Dependencies sourceDependencies `json:"dependencies"`
 }
 
 func main() {
@@ -93,20 +98,24 @@ func analyze(req request) (module, error) {
 	}
 	for _, file := range pkg.Syntax {
 		if pkg.Fset.PositionFor(file.Pos(), false).Filename == req.File {
-			return makeModule(pkg, file, req)
+			if !req.Runtime {
+				functions, unsupported := exports(pkg, file)
+				return renderModule(pkg, req.File, functions, unsupported), nil
+			}
+			dependencies, err := loadDependencies(*config)
+			if err != nil {
+				return module{}, err
+			}
+			return makeWorkerModule(pkg, file, req.File, dependencies)
 		}
 	}
 	return module{}, fmt.Errorf("file is excluded from the active Go build: %s", req.File)
 }
 
-func makeModule(pkg *packages.Package, file *ast.File, req request) (module, error) {
+func makeWorkerModule(pkg *packages.Package, file *ast.File, path string, dependencies sourceDependencies) (module, error) {
 	functions, unsupported := exports(pkg, file)
-	result := renderModule(pkg, req.File, functions, unsupported)
-	if !req.Runtime {
-		return result, nil
-	}
-
-	result.Package = pkg.PkgPath
+	result := renderModule(pkg, path, functions, unsupported)
+	result.runtimeModule = &runtimeModule{Package: pkg.PkgPath, Dependencies: dependencies}
 	for _, source := range pkg.Syntax {
 		if source != file {
 			siblings, _ := exports(pkg, source)
@@ -114,6 +123,7 @@ func makeModule(pkg *packages.Package, file *ast.File, req request) (module, err
 		}
 	}
 	slices.SortFunc(functions, func(a, b function) int { return strings.Compare(a.Name, b.Name) })
+	result.Signatures = make([]bridge.Signature, 0, len(functions))
 	for _, fn := range functions {
 		result.Signatures = append(result.Signatures, fn.Signature)
 	}

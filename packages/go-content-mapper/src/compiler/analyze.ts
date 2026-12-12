@@ -20,10 +20,5 @@ export function analyze(file: string, options: AnalysisOptions = {}): MappedModu
     stdio: ["pipe", "pipe", "pipe"],
     windowsHide: true,
   });
-  if (options.runtime) {
-    const module = JSON.parse(output) as AnalyzedModule;
-    module.signatures ??= [];
-    return module;
-  }
-  return JSON.parse(output) as MappedModule;
+  return JSON.parse(output) as MappedModule | AnalyzedModule;
 }

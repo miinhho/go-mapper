@@ -1,22 +1,53 @@
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, statSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, extname, join } from "node:path";
+import type { SourceDependencies } from "../contract.js";
 
 const configFiles = ["go.mod", "go.sum", "go.work", "go.work.sum"];
 const ignored = new Set(["node_modules", "vendor", "testdata"]);
 
-export function packageStamp(file: string) {
+const goSourceExtensions = new Set([
+  ".go",
+  ".s",
+  ".S",
+  ".c",
+  ".cc",
+  ".cpp",
+  ".cxx",
+  ".h",
+  ".hh",
+  ".hpp",
+  ".hxx",
+  ".f",
+  ".F",
+  ".for",
+  ".f90",
+  ".m",
+  ".swig",
+  ".swigcxx",
+  ".syso",
+]);
+
+function sourceFiles(directory: string) {
+  try {
+    return readdirSync(directory)
+      .filter((name) => goSourceExtensions.has(extname(name)))
+      .map((name) => join(directory, name));
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return [];
+    throw error;
+  }
+}
+
+export function packageStamp(file: string, dependencies: SourceDependencies) {
   const directory = dirname(file);
-  const local = readdirSync(directory)
-    .filter((name) => name.endsWith(".go"))
-    .sort();
-  const files = local.map((name) => join(directory, name));
+  const files = [...dependencies.files, ...dependencies.directories.flatMap(sourceFiles)];
   for (let current = directory; ; current = dirname(current)) {
     for (const name of configFiles) files.push(join(current, name));
     if (dirname(current) === current) break;
   }
   return JSON.stringify(
-    files.flatMap((path) => {
+    [...new Set(files)].sort().flatMap((path) => {
       const info = statSync(path, { bigint: true, throwIfNoEntry: false });
       return info?.isFile() ? [[path, String(info.mtimeNs), String(info.size)]] : [];
     }),

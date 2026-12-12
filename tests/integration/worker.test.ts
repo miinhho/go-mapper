@@ -99,3 +99,58 @@ test("preserves integers and structured values", () => {
   ]);
   expect(emptyStruct).toEqual({});
 });
+
+test("reloads transitive Go sources and embedded inputs while retaining unaffected workers", async () => {
+  const { directory, importPath, put } = await goProject();
+  await put(
+    "dep/dep.go",
+    `package dep
+import "${importPath}/leaf"
+func Value() string { return leaf.Value() }
+`,
+  );
+  await put(
+    "leaf/leaf.go",
+    `package leaf
+import _ "embed"
+//go:embed value.txt
+var value string
+func Value() string { return value }
+`,
+  );
+  await put("leaf/value.txt", "one");
+  await put("unrelated/unrelated.go", "package unrelated\n");
+  await put(
+    "value.go",
+    `package fixture
+import "${importPath}/dep"
+func Message() string { return dep.Value() }
+`,
+  );
+  await put(
+    "deps.ts",
+    `import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { PID } from "./api.go";
+import { Message } from "./value.go";
+
+const put = (path: string, content: string) => writeFileSync(new URL(path, import.meta.url), content);
+assert.equal(await Message(), "one");
+const first = await PID();
+put("./unrelated/unrelated.go", "package unrelated\\nconst Value = 10\\n");
+assert.equal(await PID(), first);
+put("./leaf/value.txt", "second");
+assert.equal(await Message(), "second");
+const next = await PID();
+assert.notEqual(next, first);
+put("./leaf/leaf.go", 'package leaf\\nfunc Value() string { return "third" }\\n');
+assert.equal(await Message(), "third");
+const edited = await PID();
+assert.notEqual(edited, next);
+put("./leaf/value.txt", "now unused");
+assert.equal(await PID(), edited);
+`,
+  );
+  const result = runNode(["--import", "go-content-mapper/register", join(directory, "deps.ts")]);
+  expect(result.status, result.stdout + result.stderr).toBe(0);
+});

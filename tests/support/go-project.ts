@@ -1,5 +1,5 @@
-import { mkdtemp, readFile, rm, rmdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, mkdtemp, readFile, rm, rmdir, writeFile } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { onTestFinished } from "vitest";
 import { root } from "./process.js";
@@ -7,12 +7,20 @@ import { root } from "./process.js";
 export async function goProject({ lifecycle = false } = {}) {
   const directory = await mkdtemp(join(root, "tests", "fixture-"));
   const files = new Set<string>();
+  const folders = new Set<string>();
   const put = async (name: string, content: string) => {
-    files.add(name);
-    await writeFile(join(directory, name), content);
+    const file = join(directory, name);
+    const folder = dirname(file);
+    if (folder !== directory) {
+      await mkdir(folder, { recursive: true });
+      for (let parent = folder; parent !== directory; parent = dirname(parent)) folders.add(parent);
+    }
+    files.add(file);
+    await writeFile(file, content);
   };
   onTestFinished(async () => {
-    for (const file of files) await rm(join(directory, file), { force: true });
+    for (const file of files) await rm(file, { force: true });
+    for (const folder of [...folders].sort((a, b) => b.length - a.length)) await rmdir(folder);
     await rmdir(directory);
   });
   await put(
@@ -35,7 +43,13 @@ export async function goProject({ lifecycle = false } = {}) {
   await put("api.go", api);
   await put("helper.go", initial);
   if (lifecycle) await put("run.ts", await readFile(join(fixture, "run.ts"), "utf8"));
-  return { directory, put, api, helper };
+  return {
+    directory,
+    importPath: "github.com/miinhho/go-mapper/tests/" + basename(directory),
+    put,
+    api,
+    helper,
+  };
 }
 
 export async function waitUntil(

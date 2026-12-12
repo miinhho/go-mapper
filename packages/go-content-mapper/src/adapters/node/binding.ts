@@ -1,6 +1,6 @@
 import { realpathSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import type { AnalyzedModule } from "../../contract.js";
+import type { AnalyzedModule, SourceDependencies } from "../../contract.js";
 import { analyze } from "../../compiler/analyze.js";
 import { buildWorker } from "../../compiler/worker-build.js";
 import type { WorkerArtifact } from "../../compiler/worker-build.js";
@@ -9,6 +9,7 @@ import { createWorker } from "../../runtime/worker-session.js";
 
 interface Revision {
   stamp: string;
+  dependencies: SourceDependencies;
   active: number;
   retired: boolean;
   signatures: Map<string, AnalyzedModule["signatures"][number]>;
@@ -19,7 +20,7 @@ interface Revision {
 const packages = new Map<string, Revision>();
 const revisions = new Set<Revision>();
 
-function makeRevision(stamp: string, module: AnalyzedModule): Revision {
+function makeRevision(file: string, module: AnalyzedModule): Revision {
   const worker = createWorker(async () => {
     revision.artifact ??= buildWorker(module.worker).catch((error) => {
       revision.artifact = undefined;
@@ -28,7 +29,8 @@ function makeRevision(stamp: string, module: AnalyzedModule): Revision {
     return (await revision.artifact).binary;
   }, module);
   const revision: Revision = {
-    stamp,
+    stamp: packageStamp(file, module.dependencies),
+    dependencies: module.dependencies,
     active: 0,
     retired: false,
     signatures: new Map(module.signatures.map((item) => [item.name, item])),
@@ -61,17 +63,16 @@ process.once("beforeExit", () => {
   closeWorkers().catch((error) => process.emitWarning(error));
 });
 
-export function bind({ path, stamp, module }: { path: string; stamp: string; module: AnalyzedModule }) {
+export function bind({ path, module }: { path: string; module: AnalyzedModule }) {
   const file = realpathSync(path);
   const key = JSON.stringify([dirname(file), module.package]);
-  if (!packages.has(key)) packages.set(key, makeRevision(stamp, module));
+  if (!packages.has(key)) packages.set(key, makeRevision(file, module));
 
   const current = () => {
-    const nextStamp = packageStamp(file);
     const previous = packages.get(key);
-    if (previous?.stamp === nextStamp) return previous;
+    if (previous && previous.stamp === packageStamp(file, previous.dependencies)) return previous;
     const updated = analyze(file, { runtime: true });
-    const revision = makeRevision(nextStamp, updated);
+    const revision = makeRevision(file, updated);
     packages.set(key, revision);
     if (previous) retire(previous);
     return revision;

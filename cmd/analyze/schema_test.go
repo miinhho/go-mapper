@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/base64"
+	"go/token"
 	"go/types"
 	"strings"
 	"testing"
@@ -13,7 +14,9 @@ import (
 	"google.golang.org/protobuf/types/descriptorpb"
 	"google.golang.org/protobuf/types/dynamicpb"
 
+	"github.com/miinhho/go-mapper/internal/analyzer"
 	"github.com/miinhho/go-mapper/internal/contract"
+	"github.com/miinhho/go-mapper/internal/typescript"
 )
 
 func TestScalarContract(t *testing.T) {
@@ -51,14 +54,19 @@ func TestScalarContract(t *testing.T) {
 				elem = types.NewNamed(types.NewTypeName(0, nil, "octet", nil), elem, nil)
 			}
 			slice := types.NewSlice(elem)
-			value, err := valueType(slice, nil, make(map[types.Type]bool))
+			pkg := analyzer.New(&packages.Package{Types: types.NewPackage("example.org/app", "app"), Fset: token.NewFileSet()})
+			value, err := pkg.Value(slice)
 			if err != nil {
 				t.Fatal(err)
 			}
-			writer := moduleWriter{pkg: newPackageAnalysis(&packages.Package{Types: types.NewPackage("example.org/app", "app")})}
-			writer.writeType(slice, value)
-			if got, want := writer.String(), "globalThis.Array<"+test.ts+"> | null"; got != want {
-				t.Fatalf("TypeScript = %q, want %q", got, want)
+			param := types.NewParam(0, pkg.Types, "items", slice)
+			signature := types.NewSignatureType(nil, nil, nil, types.NewTuple(param), nil, false)
+			fn := analyzer.Function{Object: types.NewFunc(0, pkg.Types, "Accept", signature), Signature: contract.Signature{
+				Name: "Accept", Params: []contract.Value{value}, Result: contract.Value{Kind: "void"},
+			}}
+			result := typescript.Render(analyzer.File{Types: pkg.Types, Fset: pkg.Fset, Functions: []analyzer.Function{fn}})
+			if want := "Accept(items: globalThis.Array<" + test.ts + "> | null)"; !strings.Contains(result.Text, want) {
+				t.Fatalf("TypeScript = %q, want %q", result.Text, want)
 			}
 			input := requestDescriptor(t, *value.Element, value, value)
 			scalarField, absent, empty := input.Fields().Get(0), input.Fields().Get(1), input.Fields().Get(2)

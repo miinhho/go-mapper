@@ -146,7 +146,7 @@ test("checks the selected entry and replaces only managed bundle output", async 
   );
   const built = runBuild("--project", join(directory, "tsconfig.alias.json"));
   expect(built.status, built.stderr).toBe(0);
-  expect(runApp()).toMatchObject({ status: 0, stdout: expect.stringMatching(/^ok\r?\n$/) });
+  expect(runApp()).toMatchObject({ status: 0, stdout: expect.stringMatching(/^30\r?\n$/) });
   const firstWorkers = await workerFiles();
   expect(firstWorkers).toHaveLength(1);
 
@@ -155,7 +155,7 @@ test("checks the selected entry and replaces only managed bundle output", async 
   expect(failedUpdate.status).toBe(1);
   expect(failedUpdate.stderr).toContain("TS2322");
   expect(await workerFiles()).toEqual(firstWorkers);
-  expect(runApp()).toMatchObject({ status: 0, stdout: expect.stringMatching(/^ok\r?\n$/) });
+  expect(runApp()).toMatchObject({ status: 0, stdout: expect.stringMatching(/^30\r?\n$/) });
 
   const [firstWorker] = firstWorkers;
   const legacyName = (bytes: Uint8Array) =>

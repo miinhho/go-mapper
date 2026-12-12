@@ -1,0 +1,67 @@
+package main
+
+import (
+	"fmt"
+	"maps"
+	"path/filepath"
+	"slices"
+
+	"golang.org/x/tools/go/packages"
+)
+
+type sourceDependencies struct {
+	Directories []string `json:"directories"`
+	Files       []string `json:"files"`
+}
+
+func loadDependencies(config packages.Config) (sourceDependencies, error) {
+	// Load the import graph as metadata. Type checking is only needed for the imported package.
+	config.Mode = packages.LoadFiles | packages.NeedImports | packages.NeedDeps |
+		packages.NeedModule | packages.NeedEmbedFiles
+	roots, err := packages.Load(&config, ".")
+	if err != nil {
+		return sourceDependencies{}, fmt.Errorf("load Go build dependencies: %w", err)
+	}
+
+	directories := make(map[string]struct{})
+	files := make(map[string]struct{})
+	isRoot := make(map[*packages.Package]bool)
+	for _, root := range roots {
+		isRoot[root] = true
+	}
+	packages.Visit(roots, func(pkg *packages.Package) bool {
+		module := pkg.Module
+		if module != nil && module.Replace != nil {
+			module = module.Replace
+		}
+		if !isRoot[pkg] && (module == nil || module.Version != "") {
+			return true
+		}
+		for _, file := range pkg.GoFiles {
+			directories[filepath.Dir(file)] = struct{}{}
+			files[file] = struct{}{}
+		}
+		for _, file := range pkg.OtherFiles {
+			files[file] = struct{}{}
+		}
+		for _, file := range pkg.EmbedFiles {
+			files[file] = struct{}{}
+		}
+		if module != nil && module.GoMod != "" {
+			files[module.GoMod] = struct{}{}
+			files[filepath.Join(filepath.Dir(module.GoMod), "go.sum")] = struct{}{}
+		}
+		return true
+	}, nil)
+
+	return sourceDependencies{
+		Directories: sortedPaths(directories),
+		Files:       sortedPaths(files),
+	}, nil
+}
+
+func sortedPaths(paths map[string]struct{}) []string {
+	result := slices.AppendSeq(make([]string, 0, len(paths)), maps.Keys(paths))
+	slices.Sort(result)
+	return result
+}

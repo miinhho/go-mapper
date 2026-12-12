@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import type { AnalyzedModule } from "../../contract.js";
-import { analyze } from "../../compiler/analyze.js";
+import type { AnalyzedModule, SourceDependencies } from "../../contract.js";
+import { analyzeRevision } from "../../compiler/analyze.js";
 import { buildWorker } from "../../compiler/worker-build.js";
 import type { WorkerArtifact } from "../../compiler/worker-build.js";
 import { packageStamp } from "../../compiler/sources.js";
@@ -9,6 +9,7 @@ import { createWorker } from "../../runtime/worker-session.js";
 
 interface Revision {
   stamp: string;
+  dependencies: SourceDependencies;
   active: number;
   retired: boolean;
   signatures: Map<string, AnalyzedModule["signatures"][number]>;
@@ -19,7 +20,7 @@ interface Revision {
 const packages = new Map<string, Revision>();
 const revisions = new Set<Revision>();
 
-function makeRevision(stamp: string, module: AnalyzedModule): Revision {
+function makeRevision(module: AnalyzedModule, stamp: string): Revision {
   const worker = createWorker(async () => {
     revision.artifact ??= buildWorker(module.worker).catch((error) => {
       revision.artifact = undefined;
@@ -29,6 +30,7 @@ function makeRevision(stamp: string, module: AnalyzedModule): Revision {
   }, module);
   const revision: Revision = {
     stamp,
+    dependencies: module.dependencies,
     active: 0,
     retired: false,
     signatures: new Map(module.signatures.map((item) => [item.name, item])),
@@ -64,14 +66,13 @@ process.once("beforeExit", () => {
 export function bind({ path, stamp, module }: { path: string; stamp: string; module: AnalyzedModule }) {
   const file = realpathSync(path);
   const key = JSON.stringify([dirname(file), module.package]);
-  if (!packages.has(key)) packages.set(key, makeRevision(stamp, module));
+  if (!packages.has(key)) packages.set(key, makeRevision(module, stamp));
 
   const current = () => {
-    const nextStamp = packageStamp(file);
     const previous = packages.get(key);
-    if (previous?.stamp === nextStamp) return previous;
-    const updated = analyze(file, { runtime: true });
-    const revision = makeRevision(nextStamp, updated);
+    if (previous && previous.stamp === packageStamp(file, previous.dependencies)) return previous;
+    const updated = analyzeRevision(file, previous?.dependencies);
+    const revision = makeRevision(updated.module, updated.stamp);
     packages.set(key, revision);
     if (previous) retire(previous);
     return revision;

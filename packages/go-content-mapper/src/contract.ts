@@ -31,9 +31,15 @@ export interface WorkerModule {
   signatures: Signature[];
 }
 
+export interface SourceDependencies {
+  directories: string[];
+  files: string[];
+}
+
 export interface AnalyzedModule extends MappedModule, WorkerModule {
   package: string;
   worker: string;
+  dependencies: SourceDependencies;
   schemaNs?: number;
   signatures: (Signature & { file: string })[];
 }

@@ -1,8 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
-import type { AnalyzedModule, MappedModule } from "../contract.js";
+import type { AnalyzedModule, MappedModule, SourceDependencies } from "../contract.js";
 import { analyzer, root } from "./workspace.js";
+import { packageStamp } from "./sources.js";
 
 interface AnalysisOptions {
   content?: string;
@@ -12,6 +13,10 @@ interface AnalysisOptions {
 export function analyze(file: string, options: AnalysisOptions & { runtime: true }): AnalyzedModule;
 export function analyze(file: string, options?: AnalysisOptions): MappedModule;
 export function analyze(file: string, options: AnalysisOptions = {}): MappedModule | AnalyzedModule {
+  return invokeAnalyzer(file, options) as MappedModule | AnalyzedModule;
+}
+
+function invokeAnalyzer(file: string, options: AnalysisOptions & { dependenciesOnly?: boolean }) {
   const original = realpathSync(resolve(file));
   const output = execFileSync(analyzer, [], {
     cwd: root,
@@ -20,10 +25,17 @@ export function analyze(file: string, options: AnalysisOptions = {}): MappedModu
     stdio: ["pipe", "pipe", "pipe"],
     windowsHide: true,
   });
-  if (options.runtime) {
-    const module = JSON.parse(output) as AnalyzedModule;
-    module.signatures ??= [];
-    return module;
+  return JSON.parse(output) as unknown;
+}
+
+export function analyzeRevision(file: string, previous?: SourceDependencies) {
+  let dependencies = previous ?? (invokeAnalyzer(file, { dependenciesOnly: true }) as SourceDependencies);
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const before = packageStamp(file, dependencies);
+    const module = analyze(file, { runtime: true });
+    const stamp = packageStamp(file, module.dependencies);
+    if (before === stamp) return { module, stamp };
+    dependencies = module.dependencies;
   }
-  return JSON.parse(output) as MappedModule;
+  throw new Error("Go sources changed while analyzing " + file);
 }

@@ -1,14 +1,12 @@
 import assert from "node:assert/strict";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { analyze } from "../packages/go-content-mapper/dist/compiler/analyze.js";
+import { analyzeRevision } from "../packages/go-content-mapper/dist/compiler/analyze.js";
 import { cache, root } from "../packages/go-content-mapper/dist/compiler/workspace.js";
 import { bind, closeWorkers } from "../packages/go-content-mapper/dist/adapters/node/binding.js";
-import { packageStamp } from "../packages/go-content-mapper/dist/compiler/sources.js";
 
 const path = join(root, "tests", "fixtures", "arithmetic", "math.go");
-const module = analyze(path, { runtime: true });
-const stamp = packageStamp(path);
+const { module, stamp } = analyzeRevision(path);
 const values = Array.from({ length: 1_024 }, (_, i) => i - 512);
 const rounds = 300;
 const parallel = 8;

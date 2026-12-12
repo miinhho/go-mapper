@@ -1,0 +1,76 @@
+package main
+
+import (
+	"go/token"
+	"go/types"
+	"strconv"
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
+
+func TestValueTypeBoundaries(t *testing.T) {
+	integer := types.Typ[types.Int32]
+	tests := []struct {
+		name string
+		typ  types.Type
+		kind string
+		err  string
+	}{
+		{name: "alias", typ: types.NewAlias(types.NewTypeName(token.NoPos, nil, "Count", nil), integer), kind: "int32"},
+		{name: "native integer", typ: types.Typ[types.Int], kind: "int"},
+		{name: "empty struct", typ: types.NewStruct(nil, nil), kind: "struct"},
+		{name: "slice", typ: types.NewSlice(integer), kind: "slice"},
+		{name: "nested slice", typ: types.NewSlice(types.NewSlice(integer)), err: "unsupported Go type"},
+		{name: "pointer", typ: types.NewPointer(integer), err: "unsupported Go type"},
+		{name: "map", typ: types.NewMap(types.Typ[types.String], integer), err: "unsupported Go type"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got, err := valueType(test.typ, nil, make(map[types.Type]bool))
+			if test.err != "" {
+				if err == nil || !strings.Contains(err.Error(), test.err) {
+					t.Fatalf("valueType error = %v, want %q", err, test.err)
+				}
+				return
+			}
+			if err != nil || got.Kind != test.kind {
+				t.Fatalf("valueType = %v, %v, want kind %q", got, err, test.kind)
+			}
+		})
+	}
+}
+
+func FuzzStructPropertyNames(f *testing.F) {
+	for _, seed := range []string{"", "-", "First", "Second", "some,name", "__proto__", "한글", "\xff"} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, name string) {
+		typ := types.NewStruct([]*types.Var{
+			types.NewField(token.NoPos, nil, "First", types.Typ[types.Int32], false),
+			types.NewField(token.NoPos, nil, "Second", types.Typ[types.Int32], false),
+		}, []string{"", "json:" + strconv.Quote(name)})
+		got, err := valueType(typ, nil, make(map[types.Type]bool))
+		if name == "First" || strings.Contains(name, ",") || !utf8.ValidString(name) {
+			if err == nil {
+				t.Fatalf("accepted unsupported property %q", name)
+			}
+			return
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if name == "-" {
+			if len(got.Fields) != 1 {
+				t.Fatalf("ignored property appears in %v", got.Fields)
+			}
+			return
+		}
+		if name == "" {
+			name = "Second"
+		}
+		if len(got.Fields) != 2 || got.Fields[1].Name != name {
+			t.Fatalf("properties = %v, want First and %q", got.Fields, name)
+		}
+	})
+}

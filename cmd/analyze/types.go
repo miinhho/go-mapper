@@ -5,6 +5,7 @@ import (
 	"go/types"
 	"reflect"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/miinhho/go-mapper/internal/bridge"
 )
@@ -65,6 +66,9 @@ func structType(typ *types.Struct, qualify types.Qualifier, seen map[types.Type]
 		}
 		if options {
 			return bridge.Value{}, fmt.Errorf("field %s uses unsupported JSON tag options", field.Name())
+		}
+		if !utf8.ValidString(name) {
+			return bridge.Value{}, fmt.Errorf("field %s has an invalid UTF-8 property name", field.Name())
 		}
 		if names[name] {
 			return bridge.Value{}, fmt.Errorf("field %s repeats property name %q", field.Name(), name)

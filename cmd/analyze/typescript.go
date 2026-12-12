@@ -139,7 +139,7 @@ func (w *moduleWriter) writeType(typ types.Type, wire bridge.Value) {
 		}
 		w.WriteString("}")
 	default:
-		w.WriteString(tsScalars[wire.Kind])
+		w.WriteString(scalars[wire.Kind].typeScript)
 	}
 }
 

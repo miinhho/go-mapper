@@ -69,6 +69,19 @@ func (w *typeWalk) subtree(typ types.Type, qualify types.Qualifier) (mappedType,
 }
 
 func (w *typeWalk) mapType(typ types.Type, qualify types.Qualifier) (mappedType, error) {
+	// Resolve aliases before inspecting the underlying struct or integer.
+	// Unrelated packages may export types named Time and Duration too.
+	if named, ok := types.Unalias(typ).(*types.Named); ok {
+		object := named.Obj()
+		if object.Pkg() != nil && object.Pkg().Path() == "time" {
+			switch object.Name() {
+			case "Time":
+				return mappedType{value: bridge.Value{Kind: "time"}, depth: 1}, nil
+			case "Duration":
+				return mappedType{value: bridge.Value{Kind: "duration"}, depth: 1}, nil
+			}
+		}
+	}
 	switch underlying := typ.Underlying().(type) {
 	case *types.Basic:
 		kind := types.Typ[underlying.Kind()].Name()
@@ -136,15 +149,20 @@ func (w *typeWalk) structType(typ *types.Struct, qualify types.Qualifier) (mappe
 		if !field.Exported() || tag == "-" {
 			continue
 		}
-		name, _, options := strings.Cut(tag, ",")
+		name, options, hasOptions := strings.Cut(tag, ",")
 		if name == "" {
 			name = field.Name()
 		}
 		if field.Embedded() {
 			return mappedType{}, fmt.Errorf("embedded field %s is unsupported", field.Name())
 		}
-		if options {
-			return mappedType{}, fmt.Errorf("field %s uses unsupported JSON tag options", field.Name())
+		if hasOptions {
+			// JSON omission rules do not affect required fields on the protobuf bridge.
+			for option := range strings.SplitSeq(options, ",") {
+				if option != "omitempty" && option != "omitzero" {
+					return mappedType{}, fmt.Errorf("field %s uses unsupported JSON tag options", field.Name())
+				}
+			}
 		}
 		if !utf8.ValidString(name) {
 			return mappedType{}, fmt.Errorf("field %s has an invalid UTF-8 property name", field.Name())

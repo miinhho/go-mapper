@@ -51,7 +51,7 @@ func TestValueTypeBoundaries(t *testing.T) {
 }
 
 func FuzzStructPropertyNames(f *testing.F) {
-	for _, seed := range []string{"", "-", "First", "Second", "some,name", "__proto__", "한글", "\xff"} {
+	for _, seed := range []string{"", "-", "First", "Second", "some,name", ",omitempty", "alias,omitzero", "alias,omitzero,omitempty", ",string", "-,omitempty", "__proto__", "한글", "\xff"} {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, name string) {
@@ -60,7 +60,16 @@ func FuzzStructPropertyNames(f *testing.F) {
 			types.NewField(token.NoPos, nil, "Second", types.Typ[types.Int32], false),
 		}, []string{"", "json:" + strconv.Quote(name)})
 		got, err := valueType(typ, nil, make(map[types.Type]bool))
-		if name == "First" || strings.Contains(name, ",") || !utf8.ValidString(name) {
+		ignored := name == "-"
+		parts := strings.Split(name, ",")
+		name = parts[0]
+		unsupported := false
+		for _, option := range parts[1:] {
+			if option != "omitzero" && option != "omitempty" {
+				unsupported = true
+			}
+		}
+		if name == "First" || unsupported || !utf8.ValidString(name) {
 			if err == nil {
 				t.Fatalf("accepted unsupported property %q", name)
 			}
@@ -69,7 +78,7 @@ func FuzzStructPropertyNames(f *testing.F) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if name == "-" {
+		if ignored {
 			if len(got.Fields) != 1 {
 				t.Fatalf("ignored property appears in %v", got.Fields)
 			}

@@ -27,6 +27,14 @@ Floats use numbers. Finite `float32` inputs round to single precision and
 are rejected if rounding would produce infinity or turn a nonzero value into
 zero. Both float types support explicit infinities and NaN.
 
+## Time values
+
+Pass `time.Time` as an RFC 3339 string with up to nine fractional digits and
+`time.Duration` as a signed 64-bit bigint in nanoseconds. Results use the
+`Time` and `Duration` types from `go-content-mapper/types`. Timestamps preserve
+the instant and minute-resolution offset. Zone names and monotonic readings
+are lost. Go rejects invalid dates and unrepresentable offsets.
+
 ## Collections and pointers
 
 | Go                      | TypeScript                  |
@@ -36,6 +44,9 @@ zero. Both float types support explicit infinities and NaN.
 | `[N]T`                  | `Array<T> & { length: N }`  |
 | `map[string]T`          | `Record<string, T> \| null` |
 | `*T` for non-nullable T | `T \| null`                 |
+
+Struct fields with JSON tags keep their mapped names. `omitempty` and
+`omitzero` leave the fields required, including when passing zero values.
 
 Use plain objects for maps and explicit `null` for nil. Calls copy values
 across the process boundary. Pointer identity and mutations are local to

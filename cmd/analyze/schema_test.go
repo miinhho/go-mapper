@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/tools/go/packages"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protodesc"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -16,44 +17,48 @@ import (
 )
 
 func TestScalarContract(t *testing.T) {
+	clock := types.NewPackage("time", "time")
+	instant := types.NewNamed(types.NewTypeName(0, clock, "Time", nil), types.NewStruct(nil, nil), nil)
+	duration := types.NewNamed(types.NewTypeName(0, clock, "Duration", nil), types.Typ[types.Int64], nil)
 	tests := []struct {
-		kind   types.BasicKind
+		typ    types.Type
 		ts     string
 		wire   protoreflect.Kind
 		packed bool
 	}{
-		{types.Bool, "boolean", protoreflect.BoolKind, true},
-		{types.Int8, "number", protoreflect.Int32Kind, true},
-		{types.Int16, "number", protoreflect.Int32Kind, true},
-		{types.Int32, "number", protoreflect.Int32Kind, true},
-		{types.Int64, "bigint", protoreflect.Int64Kind, true},
-		{types.Int, "bigint", protoreflect.Int64Kind, true},
-		{types.Uint8, "number", protoreflect.Uint32Kind, true},
-		{types.Uint16, "number", protoreflect.Uint32Kind, true},
-		{types.Uint32, "number", protoreflect.Uint32Kind, true},
-		{types.Uint64, "bigint", protoreflect.Uint64Kind, true},
-		{types.Uint, "bigint", protoreflect.Uint64Kind, true},
-		{types.Float32, "number", protoreflect.FloatKind, true},
-		{types.Float64, "number", protoreflect.DoubleKind, true},
-		{types.String, "string", protoreflect.StringKind, false},
+		{types.Typ[types.Bool], "boolean", protoreflect.BoolKind, true},
+		{types.Typ[types.Int8], "number", protoreflect.Int32Kind, true},
+		{types.Typ[types.Int16], "number", protoreflect.Int32Kind, true},
+		{types.Typ[types.Int32], "number", protoreflect.Int32Kind, true},
+		{types.Typ[types.Int64], "bigint", protoreflect.Int64Kind, true},
+		{types.Typ[types.Int], "bigint", protoreflect.Int64Kind, true},
+		{types.Typ[types.Uint8], "number", protoreflect.Uint32Kind, true},
+		{types.Typ[types.Uint16], "number", protoreflect.Uint32Kind, true},
+		{types.Typ[types.Uint32], "number", protoreflect.Uint32Kind, true},
+		{types.Typ[types.Uint64], "bigint", protoreflect.Uint64Kind, true},
+		{types.Typ[types.Uint], "bigint", protoreflect.Uint64Kind, true},
+		{types.Typ[types.Float32], "number", protoreflect.FloatKind, true},
+		{types.Typ[types.Float64], "number", protoreflect.DoubleKind, true},
+		{types.Typ[types.String], "string", protoreflect.StringKind, false},
+		{instant, "string", protoreflect.StringKind, false},
+		{duration, "bigint", protoreflect.Int64Kind, true},
 	}
 	if len(tests) != len(scalars) {
 		t.Fatal("update contract cases for supported scalars")
 	}
 	for _, test := range tests {
-		typ := types.Typ[test.kind]
-		t.Run(typ.Name(), func(t *testing.T) {
-			var elem types.Type = typ
-			if typ.Kind() == types.Uint8 {
+		t.Run(test.typ.String(), func(t *testing.T) {
+			elem := test.typ
+			if elem == types.Typ[types.Uint8] {
 				// []byte uses the bytes codec. A distinct element type keeps a numeric list.
-				elem = types.NewNamed(types.NewTypeName(0, nil, "octet", nil), typ, nil)
+				elem = types.NewNamed(types.NewTypeName(0, nil, "octet", nil), elem, nil)
 			}
 			slice := types.NewSlice(elem)
 			value, err := valueType(slice, nil, make(map[types.Type]bool))
 			if err != nil {
 				t.Fatal(err)
 			}
-			var writer moduleWriter
+			writer := moduleWriter{pkg: newPackageAnalysis(&packages.Package{Types: types.NewPackage("example.org/app", "app")})}
 			writer.writeType(slice, value)
 			if got, want := writer.String(), "globalThis.Array<"+test.ts+"> | null"; got != want {
 				t.Fatalf("TypeScript = %q, want %q", got, want)

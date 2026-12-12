@@ -11,8 +11,9 @@ import {
   type Result,
 } from "./native_result/shape.go";
 
-if (Clock.unsupportedGoExport !== "return type: type time.Time has no mapped Go fields") {
-  throw new Error("Clock would lose its opaque Go state");
+const timestamp: string = await Clock();
+if (!Number.isFinite(Date.parse(timestamp))) {
+  throw new Error("Clock returned an invalid timestamp");
 }
 
 const [smallest, largest] = (await NativeBounds())!;

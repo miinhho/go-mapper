@@ -164,6 +164,19 @@ func (w *moduleWriter) writeType(typ types.Type, wire bridge.Value) {
 		}
 	}
 	switch wire.Kind {
+	case "time", "duration":
+		switch w.mode {
+		case "":
+			w.WriteString(scalars[wire.Kind].typeScript)
+		case `"output"`:
+			if wire.Kind == "time" {
+				w.WriteString("$go.Time")
+			} else {
+				w.WriteString("$go.Duration")
+			}
+		default:
+			w.WriteString("$go.Temporal<" + quoteTS(wire.Kind) + ", " + w.mode + ">")
+		}
 	case "bytes":
 		w.WriteString("globalThis.Uint8Array | null")
 	case "pointer":

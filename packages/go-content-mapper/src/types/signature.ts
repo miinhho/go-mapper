@@ -1,5 +1,5 @@
 import type { NumericKind } from "./numbers.js";
-export type Leaf = { kind: NumericKind | "bool" | "string" | "bytes" };
+export type Leaf = { kind: NumericKind | "bool" | "string" | "bytes" | "time" | "duration" };
 export type ValueType =
   | Leaf
   | { kind: "slice" | "pointer" | "map"; element: ValueType }

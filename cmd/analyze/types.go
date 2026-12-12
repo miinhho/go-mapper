@@ -10,10 +10,6 @@ import (
 	"github.com/miinhho/go-mapper/internal/bridge"
 )
 
-var tsScalars = map[string]string{
-	"int": "bigint", "int32": "number", "int64": "bigint", "bool": "boolean", "string": "string",
-}
-
 func valueType(typ types.Type, qualify types.Qualifier, seen map[types.Type]bool) (bridge.Value, error) {
 	goType := types.Unalias(typ)
 	if seen[goType] {
@@ -24,7 +20,7 @@ func valueType(typ types.Type, qualify types.Qualifier, seen map[types.Type]bool
 	switch underlying := goType.Underlying().(type) {
 	case *types.Basic:
 		kind := types.Typ[underlying.Kind()].Name()
-		if tsScalars[kind] != "" {
+		if _, ok := scalar(kind); ok {
 			return bridge.Value{Kind: kind}, nil
 		}
 	case *types.Slice:

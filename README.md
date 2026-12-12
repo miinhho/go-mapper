@@ -5,10 +5,13 @@ The TypeScript Content Mapper derives declarations from Go source for type
 checking and editor navigation. A Node preload handles development imports,
 and production uses precompiled workers through a separate Node preload.
 
+Try the [Fastify CSV service](examples/fastify) to see a Go import in a Node API.
+
 ## Node ESM applications
 
-Install the packed `go-content-mapper` dependency in the application. Keep
-TypeScript 7.1.1-rc and Go on the build host. Add this top-level entry to
+Install the packed `go-content-mapper` dependency in the application. It includes
+the `go-mapper` CLI and runtime hooks. Keep TypeScript 7.1.1-rc and Go on
+the build host. Add this top-level entry to
 `tsconfig.json` alongside the existing compiler options.
 
 ```json
@@ -49,8 +52,6 @@ Deploy the entire output directory including `.go/` with the production
 dependencies. Build workers for the target OS and architecture. The preload
 looks for the nearest registration above each importer within its package.
 Keep the registration and its importers within the same package boundary.
-When upgrading from rewritten imports, use a clean output directory and
-force a fresh JavaScript emit before building the workers.
 
 ## Development
 

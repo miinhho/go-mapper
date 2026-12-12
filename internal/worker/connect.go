@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"unicode/utf8"
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
@@ -68,7 +69,10 @@ func serveConnect(fn Function, method protoreflect.MethodDescriptor, stream conn
 	}
 	output := dynamicpb.NewMessage(method.Output())
 	field := method.Output().Fields().Get(0)
-	wire := encodeProto(fn.Result, reflect.ValueOf(value), field)
+	wire, err := encodeProto(fn.Result, reflect.ValueOf(value), field)
+	if err != nil {
+		return connect.NewError(connect.CodeInternal, "Go result: "+err.Error())
+	}
 	if wire.IsValid() {
 		output.Set(field, wire)
 	}
@@ -119,38 +123,49 @@ func decodeProto(typ bridge.Value, input protoreflect.Value, out reflect.Value) 
 	return nil
 }
 
-func encodeProto(typ bridge.Value, value reflect.Value, field protoreflect.FieldDescriptor) protoreflect.Value {
+func encodeProto(typ bridge.Value, value reflect.Value, field protoreflect.FieldDescriptor) (protoreflect.Value, error) {
 	switch typ.Kind {
 	case "int32":
-		return protoreflect.ValueOfInt32(int32(value.Int()))
+		return protoreflect.ValueOfInt32(int32(value.Int())), nil
 	case "int", "int64":
-		return protoreflect.ValueOfInt64(value.Int())
+		return protoreflect.ValueOfInt64(value.Int()), nil
 	case "bool":
-		return protoreflect.ValueOfBool(value.Bool())
+		return protoreflect.ValueOfBool(value.Bool()), nil
 	case "string":
-		return protoreflect.ValueOfString(value.String())
+		text := value.String()
+		if !utf8.ValidString(text) {
+			return protoreflect.Value{}, fmt.Errorf("invalid UTF-8 string")
+		}
+		return protoreflect.ValueOfString(text), nil
 	case "slice":
 		if value.IsNil() {
-			return protoreflect.Value{}
+			return protoreflect.Value{}, nil
 		}
 		wrapper := dynamicpb.NewMessage(field.Message())
 		items := wrapper.Descriptor().Fields().Get(0)
 		list := wrapper.Mutable(items).List()
 		for i := range value.Len() {
-			list.Append(encodeProto(*typ.Element, value.Index(i), items))
+			item, err := encodeProto(*typ.Element, value.Index(i), items)
+			if err != nil {
+				return protoreflect.Value{}, fmt.Errorf("slice element %d: %w", i, err)
+			}
+			list.Append(item)
 		}
-		return protoreflect.ValueOfMessage(wrapper)
+		return protoreflect.ValueOfMessage(wrapper), nil
 	case "struct":
 		message := dynamicpb.NewMessage(field.Message())
 		fields := message.Descriptor().Fields()
 		for i, member := range typ.Fields {
 			field := fields.Get(i)
-			wire := encodeProto(member.Value, value.FieldByName(member.GoName), field)
+			wire, err := encodeProto(member.Value, value.FieldByName(member.GoName), field)
+			if err != nil {
+				return protoreflect.Value{}, fmt.Errorf("field %q: %w", member.Name, err)
+			}
 			if wire.IsValid() {
 				message.Set(field, wire)
 			}
 		}
-		return protoreflect.ValueOfMessage(message)
+		return protoreflect.ValueOfMessage(message), nil
 	default:
 		panic("unknown wire type " + typ.Kind)
 	}

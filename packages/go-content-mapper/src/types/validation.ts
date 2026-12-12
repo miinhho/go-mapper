@@ -2,11 +2,21 @@ import { numericCheck } from "./numbers.js";
 import type { Leaf } from "./signature.js";
 
 // A new path belongs to a single conversion, including reentrant calls from getters.
-// Delay formatting array indices until a check actually fails.
+// Keep struct fields distinct from raw map keys and array indices. Format
+// them only when a check fails so map traversals never stringify valid keys.
 export class Path {
-  readonly parts: (string | number)[] = [];
+  root = "";
+  readonly parts: (string | number | { field: string })[] = [];
   toString() {
-    return this.parts.map((part) => (typeof part === "number" ? `[${part}]` : part)).join("");
+    let result = this.root;
+    for (const part of this.parts) {
+      if (typeof part === "object" && /^[$_\p{ID_Start}][$\u200C\u200D\p{ID_Continue}]*$/u.test(part.field)) {
+        result += "." + part.field;
+      } else {
+        result += `[${JSON.stringify(typeof part === "object" ? part.field : part)}]`;
+      }
+    }
+    return result;
   }
 }
 

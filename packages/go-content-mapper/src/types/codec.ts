@@ -26,7 +26,7 @@ function structure(fields: Field[]): Codec {
   const members = fields.map(({ name, value }, i) => ({
     name,
     wire: "field" + i,
-    segment: "." + name,
+    segment: { field: name },
     codec: compileValue(value),
   }));
   return {
@@ -97,7 +97,7 @@ function dictionary(element: Codec): Codec {
       return {
         values: entries.map(([key, item]) => {
           if (!key.isWellFormed()) throw new TypeError(`${path} has an invalid string key`);
-          path.parts.push(`[${JSON.stringify(key)}]`);
+          path.parts.push(key);
           const field0 = element.encode(item, path);
           path.parts.pop();
           return { field0, field1: key };
@@ -111,7 +111,7 @@ function dictionary(element: Codec): Codec {
           const entry = checkedObject(item, path, "struct");
           const key = present(entry, "field1");
           if (typeof key !== "string") throw new TypeError(`${path} has an invalid string key`);
-          path.parts.push(`[${JSON.stringify(key)}]`);
+          path.parts.push(key);
           const result = element.decode(present(entry, "field0"), path);
           path.parts.pop();
           return [key, result];

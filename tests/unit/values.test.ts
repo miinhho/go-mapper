@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { createWorker } from "../../packages/go-content-mapper/dist/runtime/worker-session.js";
 import type { Signature } from "../../packages/go-content-mapper/dist/types/signature.js";
 import { compileSignature } from "../../packages/go-content-mapper/dist/types/compile.js";
@@ -140,4 +140,34 @@ test("worker revisions compile signatures once and reject invalid values before 
   }
   expect(reads).toBe(boundReads);
   expect(starts).toBe(0);
+});
+
+test("paths distinguish JSON tags, property names and quoted map keys", () => {
+  const type = {
+    kind: "struct",
+    fields: [
+      {
+        name: "a.b",
+        value: {
+          kind: "map",
+          element: { kind: "struct", fields: [{ name: "count", value: { kind: "uint8" } }] },
+        },
+      },
+    ],
+  } satisfies Signature["result"];
+  const codec = compileSignature({ name: "Update", params: [type], result: type });
+  const value = { "a.b": { ['k"y']: { count: 1 } } };
+  const stringify = vi.spyOn(JSON, "stringify");
+  try {
+    codec.decode(codec.encode([value]).arg0);
+    expect(stringify).not.toHaveBeenCalled();
+  } finally {
+    stringify.mockRestore();
+  }
+  expect(() => codec.encode([{}])).toThrow('argument 1["a.b"] is required');
+  value["a.b"]['k"y'].count = 256;
+  expect(() => codec.encode([value])).toThrow(String.raw`argument 1["a.b"]["k\"y"].count must be uint8`);
+  expect(() => codec.decode({ field0: { values: [{ field1: "ok", field0: {} }] } })).toThrow(
+    'Go worker result["a.b"]["ok"].count must be uint8',
+  );
 });

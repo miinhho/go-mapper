@@ -22,7 +22,7 @@ export function compileSignature({ name, params, result, variadic }: Signature) 
       const message: Record<string, unknown> = {};
       for (let i = 0; i < inputs.length; i++) {
         const input = inputs[i];
-        path.parts[0] = input.path;
+        path.root = input.path;
         const value = i < fixed ? args[i] : args.length === fixed ? null : args.slice(fixed);
         message[input.key] = input.codec.encode(value, path);
       }
@@ -31,7 +31,7 @@ export function compileSignature({ name, params, result, variadic }: Signature) 
     decode(value: unknown) {
       if (!output) return undefined;
       const path = new Path();
-      path.parts.push("Go worker result");
+      path.root = "Go worker result";
       return output.decode(value, path);
     },
   };

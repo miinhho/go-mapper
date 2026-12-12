@@ -1,0 +1,19 @@
+{
+  "name": "fastify-csv",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch --import go-content-mapper/register src/main.ts",
+    "check": "tsc --noEmit --runExternalCode",
+    "build": "tsc --runExternalCode && go-mapper build",
+    "start": "node --import go-content-mapper/prebuilt dist/main.js"
+  },
+  "dependencies": {
+    "fastify": "^5.0.0",
+    "go-content-mapper": "file:../../packages/go-content-mapper"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "typescript": "7.1.1-rc"
+  }
+}

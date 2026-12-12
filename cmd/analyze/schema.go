@@ -39,17 +39,18 @@ func makeSchema(functions []bridge.Signature) (string, error) {
 	}
 	service := &descriptorpb.ServiceDescriptorProto{Name: proto.String("Worker")}
 	file.Service = []*descriptorpb.ServiceDescriptorProto{service}
+	messages := make(structMessages)
 	for i, fn := range functions {
 		method := fmt.Sprintf("Call%d", i)
 		request := &descriptorpb.DescriptorProto{Name: proto.String(method + "Request")}
 		for index, value := range fn.Params {
-			arg, err := field(file, fmt.Sprintf("arg%d", index), int32(index+1), value)
+			arg, err := messages.field(file, fmt.Sprintf("arg%d", index), int32(index+1), value)
 			if err != nil {
 				return "", err
 			}
 			request.Field = append(request.Field, arg)
 		}
-		result, err := field(file, "value", 1, fn.Result)
+		result, err := messages.field(file, "value", 1, fn.Result)
 		if err != nil {
 			return "", err
 		}
@@ -67,7 +68,9 @@ func makeSchema(functions []bridge.Signature) (string, error) {
 	return base64.StdEncoding.EncodeToString(wire), err
 }
 
-func field(file *descriptorpb.FileDescriptorProto, name string, number int32, value bridge.Value) (*descriptorpb.FieldDescriptorProto, error) {
+type structMessages map[int]string
+
+func (messages structMessages) field(file *descriptorpb.FileDescriptorProto, name string, number int32, value bridge.Value) (*descriptorpb.FieldDescriptorProto, error) {
 	result := &descriptorpb.FieldDescriptorProto{
 		Name: proto.String(name), Number: proto.Int32(number),
 		Label: descriptorpb.FieldDescriptorProto_LABEL_OPTIONAL.Enum(),
@@ -81,11 +84,18 @@ func field(file *descriptorpb.FileDescriptorProto, name string, number int32, va
 		return result, nil
 	}
 	result.Type = descriptorpb.FieldDescriptorProto_TYPE_MESSAGE.Enum()
+	if existing := messages[value.StructID]; existing != "" {
+		result.TypeName = proto.String(existing)
+		return result, nil
+	}
 	message := &descriptorpb.DescriptorProto{Name: proto.String(fmt.Sprintf("Value%d", len(file.MessageType)))}
 	file.MessageType = append(file.MessageType, message)
 	result.TypeName = proto.String(".gomapper." + message.GetName())
+	if value.StructID != 0 {
+		messages[value.StructID] = result.GetTypeName()
+	}
 	if value.Kind == "slice" {
-		list, err := field(file, "values", 1, *value.Element)
+		list, err := messages.field(file, "values", 1, *value.Element)
 		if err != nil {
 			return nil, err
 		}
@@ -96,7 +106,7 @@ func field(file *descriptorpb.FileDescriptorProto, name string, number int32, va
 		message.Field = []*descriptorpb.FieldDescriptorProto{list}
 	}
 	for index, member := range value.Fields {
-		child, err := field(file, fmt.Sprintf("field%d", index), int32(index+1), member.Value)
+		child, err := messages.field(file, fmt.Sprintf("field%d", index), int32(index+1), member.Value)
 		if err != nil {
 			return nil, err
 		}

@@ -8,9 +8,10 @@ type Signature struct {
 }
 
 type Value struct {
-	Kind    string  `json:"kind"`
-	Element *Value  `json:"element,omitempty"`
-	Fields  []Field `json:"fields,omitempty"`
+	StructID int     `json:"-"` // Analyzer-local index shared by the schema and worker generators.
+	Kind     string  `json:"kind"`
+	Element  *Value  `json:"element,omitempty"`
+	Fields   []Field `json:"fields,omitempty"`
 }
 
 type Field struct {

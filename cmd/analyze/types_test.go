@@ -7,7 +7,14 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/miinhho/go-mapper/internal/bridge"
 )
+
+func valueType(typ types.Type, qualify types.Qualifier, seen map[types.Type]bool) (bridge.Value, error) {
+	walk := typeWalk{seen: seen, cache: make(map[types.Type]mappedType)}
+	return walk.visit(typ, qualify)
+}
 
 func TestValueTypeBoundaries(t *testing.T) {
 	integer := types.Typ[types.Int32]

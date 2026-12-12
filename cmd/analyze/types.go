@@ -29,9 +29,10 @@ type typeWalk struct {
 	count int
 }
 
-func valueType(typ types.Type, qualify types.Qualifier, seen map[types.Type]bool) (bridge.Value, error) {
-	walk := typeWalk{seen: seen, cache: make(map[types.Type]mappedType)}
-	return walk.visit(typ, qualify)
+// Reuse successful subtrees, but keep recursion state and expansion budgets
+// independent for each exported signature or declaration.
+func (pkg *packageAnalysis) newWalk() *typeWalk {
+	return &typeWalk{seen: make(map[types.Type]bool), cache: pkg.cache}
 }
 
 func (w *typeWalk) visit(typ types.Type, qualify types.Qualifier) (bridge.Value, error) {

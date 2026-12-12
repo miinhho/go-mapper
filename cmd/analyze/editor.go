@@ -14,10 +14,10 @@ import (
 // can be shared by all file transforms for the same on-disk revision.
 type packageLoader struct {
 	dir, revision string
-	pkg           *packages.Package
+	pkg           *packageAnalysis
 }
 
-func (s *packageLoader) load(config *packages.Config, revision string) (*packages.Package, error) {
+func (s *packageLoader) load(config *packages.Config, revision string) (*packageAnalysis, error) {
 	if s.pkg != nil && s.dir == config.Dir && s.revision == revision && config.Overlay == nil {
 		return s.pkg, nil
 	}
@@ -32,10 +32,11 @@ func (s *packageLoader) load(config *packages.Config, revision string) (*package
 	if len(pkg.Errors) > 0 {
 		return nil, pkg.Errors[0]
 	}
+	analysis := newPackageAnalysis(pkg)
 	if revision != "" && config.Overlay == nil && reusable(pkg) {
-		*s = packageLoader{config.Dir, revision, pkg}
+		*s = packageLoader{config.Dir, revision, analysis}
 	}
-	return pkg, nil
+	return analysis, nil
 }
 
 // A source stamp cannot validate other modules, replacements, or embedded assets.

@@ -1,5 +1,21 @@
+import { rename } from "node:fs/promises";
+import { join } from "node:path";
 import { expect, test } from "vitest";
 import { consumer } from "../support/consumer.js";
+
+test("the packed mapper uses the native analyzer and falls back on other hosts", async () => {
+  const { directory, put, tsc } = await consumer();
+  await put("src/api.go", "package api\nfunc Value() int32 { return 42 }\n");
+  await put("src/main.ts", 'import { Value } from "./api.go"; const n: number = await Value();');
+  const tools = join(directory, "node_modules/go-content-mapper/dist/go");
+  const source = join(tools, "cmd");
+  const host = join(tools, process.platform + "-" + process.arch);
+  await rename(source, source + "-hidden");
+  tsc("--noEmit");
+  await rename(source + "-hidden", source);
+  await rename(host, host + "-hidden");
+  tsc("--noEmit");
+});
 
 test("a packed mapper runs outside the checkout with replacements and a Go workspace", async () => {
   const { put, mod, read, dev, tsc } = await consumer();

@@ -66,7 +66,10 @@ npm run verify
 `npm run verify` runs the same format, lint, build, type-check, and test
 steps as CI. Use `npm run format` to apply formatting.
 
-`npm run build` compiles the workspace package and stages portable Go sources.
+`npm run build` stages a host analyzer alongside the portable Go sources.
+For a multi-platform tarball, run `npm run build:release` instead. It builds
+Linux, macOS and Windows analyzers for x64 and arm64. Other hosts compile
+the analyzer from source on demand. Analyzing Go packages still requires Go.
 Use `npm pack --workspace go-content-mapper` to create a local tarball.
 
 ## Call deadlines

@@ -8,6 +8,7 @@
   "type": "module",
   "scripts": {
     "build": "npm run build --workspace go-content-mapper",
+    "build:release": "npm run build --workspace go-content-mapper -- --all",
     "bundle": "node packages/go-content-mapper/dist/cli/bundle.js build",
     "check": "tsc --noEmit --runExternalCode",
     "test": "npm run build && npm run test:built",

@@ -25,3 +25,10 @@ test("project watches are isolated to the referenced sibling package", async () 
   expect(watch("app").configIdentity).not.toBe(app.configIdentity);
   expect(watch("other")).toEqual(other);
 });
+
+test("an interpolated template does not hide a later Go import", async () => {
+  const { directory, put } = await goProject({ sibling: true });
+  await put("app/entry.ts", 'const label = `hello ${name}`;\nconst load = () => import("../shared/api.go");');
+  const watch = watchGoSources(join(directory, "app", "tsconfig.json"));
+  expect(watch.watchedFiles).toContain(join(directory, "shared", "helper.go"));
+});

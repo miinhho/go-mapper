@@ -1,35 +1,23 @@
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { SyntaxKind } from "typescript/ast";
-import { createScanner } from "typescript/ast/scanner";
+import { isStringLiteralLikeNode } from "typescript/ast/is";
+import { API } from "typescript/sync";
 import { configFiles } from "../compiler/sources.js";
 
 const ignored = new Set(["node_modules", "vendor", "testdata"]);
 
 // openProject runs before transforms. A private Go alias is inlined in the
 // generated signature, so TypeScript cannot discover its file from that signature.
-function collectImports(path: string, packages: Set<string>) {
-  const source = readFileSync(path);
-  if (!source.includes(".go")) return;
-  const scanner = createScanner(true, undefined, source.toString());
-  let previous = SyntaxKind.Unknown;
-  let beforePrevious = SyntaxKind.Unknown;
-  for (let token = scanner.scan(); token !== SyntaxKind.EndOfFile; token = scanner.scan()) {
-    if (
-      token === SyntaxKind.StringLiteral &&
-      (previous === SyntaxKind.FromKeyword ||
-        previous === SyntaxKind.ImportKeyword ||
-        (previous === SyntaxKind.OpenParenToken && beforePrevious === SyntaxKind.ImportKeyword))
-    ) {
-      const name = scanner.getTokenValue();
-      if ((name.startsWith("../") || name.startsWith("./")) && name.endsWith(".go")) {
-        const file = resolve(dirname(path), name);
-        if (statSync(file, { throwIfNoEntry: false })?.isFile()) packages.add(dirname(file));
-      }
+function collectImports(parser: API, path: string, source: string, packages: Set<string>) {
+  using file = parser.createSourceFile(path, source);
+  for (const specifier of file.sourceFile.imports) {
+    if (!isStringLiteralLikeNode(specifier)) continue;
+    const name = specifier.text;
+    if ((name.startsWith("../") || name.startsWith("./")) && name.endsWith(".go")) {
+      const imported = resolve(dirname(path), name);
+      if (statSync(imported, { throwIfNoEntry: false })?.isFile()) packages.add(dirname(imported));
     }
-    beforePrevious = previous;
-    previous = token;
   }
 }
 
@@ -38,6 +26,7 @@ export function watchGoSources(configFileName?: string) {
   const watchedFiles: string[] = [];
   const visited = new Set<string>();
   const packages = new Set<string>();
+  let parser: API | undefined;
   const visit = (directory: string, project: boolean) => {
     if (visited.has(directory)) return;
     visited.add(directory);
@@ -48,11 +37,18 @@ export function watchGoSources(configFileName?: string) {
       } else if (item.isFile() && (item.name.endsWith(".go") || configFiles.includes(item.name))) {
         watchedFiles.push(path);
       } else if (project && item.isFile() && /\.[cm]?[jt]sx?$/.test(item.name)) {
-        collectImports(path, packages);
+        const source = readFileSync(path);
+        if (!source.includes(".go")) continue;
+        parser ??= new API();
+        collectImports(parser, path, source.toString(), packages);
       }
     }
   };
-  visit(resolve(dirname(configFileName)), true);
+  try {
+    visit(resolve(dirname(configFileName)), true);
+  } finally {
+    parser?.close();
+  }
   for (const directory of packages) visit(directory, false);
   watchedFiles.sort();
   const hash = createHash("sha256");

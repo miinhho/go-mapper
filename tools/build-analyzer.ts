@@ -1,11 +1,15 @@
-import { execFileSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { cpSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+// Ship portable sources. The host Go toolchain compiles the analyzer on demand.
 const root = fileURLToPath(new URL("../", import.meta.url));
-const cache = join(root, ".go-mapper");
-const analyzer = join(cache, process.platform === "win32" ? "analyzer.exe" : "analyzer");
-
-mkdirSync(cache, { recursive: true });
-execFileSync("go", ["build", "-o", analyzer, "./cmd/analyze"], { cwd: root, stdio: "inherit" });
+const output = join(root, "packages/go-content-mapper/dist/go");
+rmSync(output, { recursive: true, force: true });
+mkdirSync(output, { recursive: true });
+for (const name of ["go.mod", "go.sum", "internal", "cmd/analyze"]) {
+  cpSync(join(root, name), join(output, name), {
+    recursive: true,
+    filter: (file) => !file.endsWith("_test.go"),
+  });
+}

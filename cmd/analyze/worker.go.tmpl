@@ -5,9 +5,9 @@ import (
 	"os"
 
 	{{- if .Functions}}
-	"github.com/miinhho/go-mapper/internal/bridge"
+	"{{.Package}}/gomapperworker/internal/bridge"
 	{{- end}}
-	"github.com/miinhho/go-mapper/internal/worker"
+	"{{.Package}}/gomapperworker/internal/worker"
 	{{- if .Functions}}
 	target {{printf "%q" .Package}}
 	{{- end}}

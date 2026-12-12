@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import type { AnalyzedModule, MappedModule, RuntimeMetadata, SourceDependencies } from "../contract.js";
-import { analyzer, root } from "./workspace.js";
+import { analyzer } from "./workspace.js";
 import { packageStamp } from "./sources.js";
 
 interface AnalysisOptions {
@@ -21,8 +21,8 @@ function invokeAnalyzer(file: string, options: AnalysisOptions & { dependenciesO
   const maxBuffer = 8 * 1024 * 1024;
   let output: string;
   try {
-    output = execFileSync(analyzer, [], {
-      cwd: root,
+    output = execFileSync(analyzer(), [], {
+      cwd: dirname(original),
       maxBuffer,
       encoding: "utf8",
       input: JSON.stringify({ file: original, ...options }),

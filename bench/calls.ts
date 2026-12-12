@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { analyzeRevision } from "../packages/go-content-mapper/dist/compiler/analyze.js";
-import { cache, root } from "../packages/go-content-mapper/dist/compiler/workspace.js";
+import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
+const root = fileURLToPath(new URL("../", import.meta.url));
 import { bind, closeWorkers } from "../packages/go-content-mapper/dist/adapters/node/binding.js";
 
 const path = join(root, "tests", "fixtures", "arithmetic", "math.go");
@@ -25,7 +27,7 @@ function percentiles(samples: number[]) {
 try {
   let coldBuildMs;
   if (process.argv.includes("--cold")) {
-    scratch = await mkdtemp(join(cache, "benchmark-"));
+    scratch = await mkdtemp(join(tmpdir(), "benchmark-"));
     process.env.GOCACHE = scratch;
     const cold = bind({ path, stamp, module });
     coldBuildMs = (await cold.measureStartup()).buildMs;
@@ -79,7 +81,7 @@ try {
   else process.env.GOCACHE = previousCache;
   if (scratch) {
     const target = await realpath(scratch);
-    assert.equal(dirname(target), await realpath(cache));
+    assert.equal(dirname(target), await realpath(tmpdir()));
     await rm(target, { recursive: true, force: true });
   }
 }

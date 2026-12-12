@@ -33,6 +33,18 @@ The build uses the nearest `tsconfig.json` and requires it to include the entry 
 Pass `--project <tsconfig>` to specify a different project. Use a dedicated
 output directory for each application so a rebuild can replace its previous bundle.
 
+Publication commits when the staged directory becomes the output directory.
+If installation fails, the CLI restores the previous output or reports where
+it was retained. Cleanup warnings after installation leave the new app active.
+
+Use a local output directory where publishers share the same host and process
+IDs. After an interruption, retry the build. If the lock owner has exited, the
+CLI restores a displaced bundle before proceeding. For an unrecognized lock or
+a reused process ID, stop all publishers first. Inspect `<output>.go-mapper-lock`
+and any sibling `.go-mapper-*` staging directories. If the output is missing,
+move the matching `previous` directory back to the output path. Move the lock
+aside only after preserving any backups, then retry the build.
+
 Deploy the JavaScript bundle with the worker executables it references. The
 target needs Node.js and compatible worker binaries for its OS and
 architecture.

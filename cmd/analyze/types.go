@@ -7,7 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/miinhho/go-mapper/internal/bridge"
+	"github.com/miinhho/go-mapper/internal/contract"
 )
 
 // Signatures are serialized as trees for the JS runtime. Count cached subtrees
@@ -18,7 +18,7 @@ const (
 )
 
 type mappedType struct {
-	value bridge.Value
+	value contract.Value
 	size  int
 	depth int
 }
@@ -35,7 +35,7 @@ func (pkg *packageAnalysis) newWalk() *typeWalk {
 	return &typeWalk{seen: make(map[types.Type]bool), cache: pkg.cache}
 }
 
-func (w *typeWalk) visit(typ types.Type, qualify types.Qualifier) (bridge.Value, error) {
+func (w *typeWalk) visit(typ types.Type, qualify types.Qualifier) (contract.Value, error) {
 	mapped, err := w.subtree(typ, qualify)
 	return mapped.value, err
 }
@@ -76,17 +76,17 @@ func (w *typeWalk) mapType(typ types.Type, qualify types.Qualifier) (mappedType,
 		if object.Pkg() != nil && object.Pkg().Path() == "time" {
 			switch object.Name() {
 			case "Time":
-				return mappedType{value: bridge.Value{Kind: "time"}, depth: 1}, nil
+				return mappedType{value: contract.Value{Kind: "time"}, depth: 1}, nil
 			case "Duration":
-				return mappedType{value: bridge.Value{Kind: "duration"}, depth: 1}, nil
+				return mappedType{value: contract.Value{Kind: "duration"}, depth: 1}, nil
 			}
 		}
 	}
 	switch underlying := typ.Underlying().(type) {
 	case *types.Basic:
 		kind := types.Typ[underlying.Kind()].Name()
-		if _, ok := scalar(kind); ok {
-			return mappedType{value: bridge.Value{Kind: kind}, depth: 1}, nil
+		if _, ok := contract.Lookup(kind); ok {
+			return mappedType{value: contract.Value{Kind: kind}, depth: 1}, nil
 		}
 	case *types.Slice:
 		element, err := w.subtree(underlying.Elem(), qualify)
@@ -94,7 +94,7 @@ func (w *typeWalk) mapType(typ types.Type, qualify types.Qualifier) (mappedType,
 			return mappedType{}, fmt.Errorf("slice element: %w", err)
 		}
 		if types.Identical(underlying.Elem(), types.Typ[types.Uint8]) {
-			return mappedType{value: bridge.Value{Kind: "bytes"}, depth: 1 + element.depth}, nil
+			return mappedType{value: contract.Value{Kind: "bytes"}, depth: 1 + element.depth}, nil
 		}
 		return containerType("slice", element), nil
 	case *types.Array:
@@ -136,11 +136,11 @@ func (w *typeWalk) mapType(typ types.Type, qualify types.Qualifier) (mappedType,
 }
 
 func containerType(kind string, element mappedType) mappedType {
-	return mappedType{value: bridge.Value{Kind: kind, Element: &element.value}, depth: 1 + element.depth}
+	return mappedType{value: contract.Value{Kind: kind, Element: &element.value}, depth: 1 + element.depth}
 }
 
 func (w *typeWalk) structType(typ *types.Struct, qualify types.Qualifier) (mappedType, error) {
-	value := bridge.Value{Kind: "struct"}
+	value := contract.Value{Kind: "struct"}
 	depth := 1
 	names := make(map[string]bool)
 	for i := range typ.NumFields() {
@@ -157,7 +157,7 @@ func (w *typeWalk) structType(typ *types.Struct, qualify types.Qualifier) (mappe
 			return mappedType{}, fmt.Errorf("embedded field %s is unsupported", field.Name())
 		}
 		if hasOptions {
-			// JSON omission rules do not affect required fields on the protobuf bridge.
+			// JSON omission rules do not affect required fields on the protobuf contract.
 			for option := range strings.SplitSeq(options, ",") {
 				if option != "omitempty" && option != "omitzero" {
 					return mappedType{}, fmt.Errorf("field %s uses unsupported JSON tag options", field.Name())
@@ -176,7 +176,7 @@ func (w *typeWalk) structType(typ *types.Struct, qualify types.Qualifier) (mappe
 		}
 		depth = max(depth, 1+member.depth)
 		names[name] = true
-		value.Fields = append(value.Fields, bridge.Field{GoName: field.Name(), Name: name, Value: member.value})
+		value.Fields = append(value.Fields, contract.Field{GoName: field.Name(), Name: name, Value: member.value})
 	}
 	return mappedType{value: value, depth: depth}, nil
 }

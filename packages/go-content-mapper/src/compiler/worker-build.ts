@@ -9,7 +9,7 @@ import { tools, executable } from "./workspace.js";
 
 const run = promisify(execFile);
 
-// A child module can import the consumer's internal packages. Keep the bridge
+// A child module can import the consumer's internal packages. Keep the contract
 // private to that module and isolate all Go writes in the build directory.
 async function prepareModule(directory: string, target: string) {
   const prefix = target + "/gomapperworker";
@@ -22,7 +22,7 @@ async function prepareModule(directory: string, target: string) {
   };
   await copy("go.mod");
   await copyFile(join(tools, "go.sum"), join(directory, "go.sum"));
-  for (const sub of ["internal/worker", "internal/bridge"]) {
+  for (const sub of ["internal/worker", "internal/contract"]) {
     await mkdir(join(directory, sub), { recursive: true });
     for (const name of await readdir(join(tools, sub))) if (name.endsWith(".go")) await copy(join(sub, name));
   }

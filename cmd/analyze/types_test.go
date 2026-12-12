@@ -8,10 +8,10 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/miinhho/go-mapper/internal/bridge"
+	"github.com/miinhho/go-mapper/internal/contract"
 )
 
-func valueType(typ types.Type, qualify types.Qualifier, seen map[types.Type]bool) (bridge.Value, error) {
+func valueType(typ types.Type, qualify types.Qualifier, seen map[types.Type]bool) (contract.Value, error) {
 	walk := typeWalk{seen: seen, cache: make(map[types.Type]mappedType)}
 	return walk.visit(typ, qualify)
 }

@@ -17,7 +17,7 @@ import (
 	"google.golang.org/protobuf/types/descriptorpb"
 	"google.golang.org/protobuf/types/dynamicpb"
 
-	"github.com/miinhho/go-mapper/internal/bridge"
+	"github.com/miinhho/go-mapper/internal/contract"
 )
 
 func mountConnect(router *http.ServeMux, functions []Function, schema string) error {
@@ -90,7 +90,7 @@ func protoField(message protoreflect.Message, field protoreflect.FieldDescriptor
 	return message.Get(field)
 }
 
-func decodeProto(typ bridge.Value, input protoreflect.Value, out reflect.Value) error {
+func decodeProto(typ contract.Value, input protoreflect.Value, out reflect.Value) error {
 	if !input.IsValid() {
 		if typ.Nullable() {
 			return nil
@@ -141,7 +141,7 @@ func decodeProto(typ bridge.Value, input protoreflect.Value, out reflect.Value) 
 	return nil
 }
 
-func encodeProto(typ bridge.Value, value reflect.Value, field protoreflect.FieldDescriptor) (protoreflect.Value, error) {
+func encodeProto(typ contract.Value, value reflect.Value, field protoreflect.FieldDescriptor) (protoreflect.Value, error) {
 	if typ.Nullable() && value.IsNil() {
 		return protoreflect.Value{}, nil
 	}

@@ -7,42 +7,48 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/descriptorpb"
 
-	"github.com/miinhho/go-mapper/internal/bridge"
+	"github.com/miinhho/go-mapper/internal/contract"
 )
 
 type scalarRule struct {
-	typeScript string
-	protobuf   descriptorpb.FieldDescriptorProto_Type
-	packed     bool
-}
-
-var scalars = map[string]scalarRule{
-	"bool":     {"boolean", descriptorpb.FieldDescriptorProto_TYPE_BOOL, true},
-	"int8":     {"number", descriptorpb.FieldDescriptorProto_TYPE_INT32, true},
-	"int16":    {"number", descriptorpb.FieldDescriptorProto_TYPE_INT32, true},
-	"int32":    {"number", descriptorpb.FieldDescriptorProto_TYPE_INT32, true},
-	"int64":    {"bigint", descriptorpb.FieldDescriptorProto_TYPE_INT64, true},
-	"int":      {"bigint", descriptorpb.FieldDescriptorProto_TYPE_INT64, true},
-	"uint8":    {"number", descriptorpb.FieldDescriptorProto_TYPE_UINT32, true},
-	"uint16":   {"number", descriptorpb.FieldDescriptorProto_TYPE_UINT32, true},
-	"uint32":   {"number", descriptorpb.FieldDescriptorProto_TYPE_UINT32, true},
-	"uint64":   {"bigint", descriptorpb.FieldDescriptorProto_TYPE_UINT64, true},
-	"uint":     {"bigint", descriptorpb.FieldDescriptorProto_TYPE_UINT64, true},
-	"float32":  {"number", descriptorpb.FieldDescriptorProto_TYPE_FLOAT, true},
-	"float64":  {"number", descriptorpb.FieldDescriptorProto_TYPE_DOUBLE, true},
-	"string":   {"string", descriptorpb.FieldDescriptorProto_TYPE_STRING, false},
-	"time":     {"string", descriptorpb.FieldDescriptorProto_TYPE_STRING, false},
-	"duration": {"bigint", descriptorpb.FieldDescriptorProto_TYPE_INT64, true},
+	protobuf descriptorpb.FieldDescriptorProto_Type
+	packed   bool
 }
 
 func scalar(kind string) (scalarRule, bool) {
-	rule, ok := scalars[kind]
-	return rule, ok && rule.typeScript != "" && rule.protobuf != 0
+	s, ok := contract.Lookup(kind)
+	if !ok {
+		return scalarRule{}, false
+	}
+	switch s.Family {
+	case "boolean":
+		return scalarRule{descriptorpb.FieldDescriptorProto_TYPE_BOOL, true}, true
+	case "string":
+		return scalarRule{descriptorpb.FieldDescriptorProto_TYPE_STRING, false}, true
+	case "integer":
+		if s.Unsigned {
+			if s.Bits == 64 {
+				return scalarRule{descriptorpb.FieldDescriptorProto_TYPE_UINT64, true}, true
+			}
+			return scalarRule{descriptorpb.FieldDescriptorProto_TYPE_UINT32, true}, true
+		}
+		if s.Bits == 64 {
+			return scalarRule{descriptorpb.FieldDescriptorProto_TYPE_INT64, true}, true
+		}
+		return scalarRule{descriptorpb.FieldDescriptorProto_TYPE_INT32, true}, true
+	case "float":
+		if s.Bits == 64 {
+			return scalarRule{descriptorpb.FieldDescriptorProto_TYPE_DOUBLE, true}, true
+		}
+		return scalarRule{descriptorpb.FieldDescriptorProto_TYPE_FLOAT, true}, true
+	default:
+		return scalarRule{}, false
+	}
 }
 
 // makeSchema builds the descriptor consumed by both Connect implementations.
 // Proto2 optional fields retain zero-value presence. The slice wrapper retains nil.
-func makeSchema(functions []bridge.Signature) (string, error) {
+func makeSchema(functions []contract.Signature) (string, error) {
 	file := &descriptorpb.FileDescriptorProto{
 		Name:    proto.String("go_mapper.proto"),
 		Package: proto.String("gomapper"),
@@ -82,7 +88,7 @@ func makeSchema(functions []bridge.Signature) (string, error) {
 
 type structMessages map[int]string
 
-func (messages structMessages) field(file *descriptorpb.FileDescriptorProto, name string, number int32, value bridge.Value) (*descriptorpb.FieldDescriptorProto, error) {
+func (messages structMessages) field(file *descriptorpb.FileDescriptorProto, name string, number int32, value contract.Value) (*descriptorpb.FieldDescriptorProto, error) {
 	result := &descriptorpb.FieldDescriptorProto{
 		Name: proto.String(name), Number: proto.Int32(number),
 		Label: descriptorpb.FieldDescriptorProto_LABEL_OPTIONAL.Enum(),
@@ -115,11 +121,11 @@ func (messages structMessages) field(file *descriptorpb.FileDescriptorProto, nam
 	}
 	if value.Kind == "map" || ((value.Kind == "array" || value.Kind == "slice") && value.Element.Nullable()) {
 		// Repeated protobuf fields cannot contain null. An entry message preserves presence.
-		fields := []bridge.Field{{Name: "value", Value: *value.Element}}
+		fields := []contract.Field{{Name: "value", Value: *value.Element}}
 		if value.Kind == "map" {
-			fields = append(fields, bridge.Field{Name: "key", Value: bridge.Value{Kind: "string"}})
+			fields = append(fields, contract.Field{Name: "key", Value: contract.Value{Kind: "string"}})
 		}
-		entry, err := messages.field(file, "values", 1, bridge.Value{Kind: "struct", Fields: fields})
+		entry, err := messages.field(file, "values", 1, contract.Value{Kind: "struct", Fields: fields})
 		if err != nil {
 			return nil, err
 		}

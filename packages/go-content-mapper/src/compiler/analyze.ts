@@ -34,8 +34,10 @@ export function analyzeRevision(file: string, previous?: SourceDependencies) {
     const before = packageStamp(file, dependencies);
     const module = analyze(file, { runtime: true });
     const stamp = packageStamp(file, module.dependencies);
-    if (before === stamp) return { module, stamp };
+    if (before === stamp) return { file, module, stamp };
     dependencies = module.dependencies;
   }
   throw new Error("Go sources changed while analyzing " + file);
 }
+
+export type AnalyzedRevision = ReturnType<typeof analyzeRevision>;

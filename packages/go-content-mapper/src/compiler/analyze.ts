@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
-import type { AnalyzedModule, MappedModule, SourceDependencies } from "../contract.js";
+import type { AnalyzedModule, MappedModule, RuntimeMetadata, SourceDependencies } from "../contract.js";
 import { analyzer, root } from "./workspace.js";
 import { packageStamp } from "./sources.js";
 
@@ -46,8 +46,11 @@ export function analyzeRevision(file: string, previous?: SourceDependencies) {
     const before = packageStamp(file, dependencies);
     const module = analyze(file, { runtime: true });
     const stamp = packageStamp(file, module.dependencies);
-    if (before === stamp) return { module, stamp };
+    if (before === stamp) return { file, module, stamp };
     dependencies = module.dependencies;
   }
   throw new Error("Go sources changed while analyzing " + file);
 }
+
+export type AnalyzedRevision = ReturnType<typeof analyzeRevision>;
+export type RuntimeRevision = Omit<AnalyzedRevision, "module"> & { module: RuntimeMetadata };

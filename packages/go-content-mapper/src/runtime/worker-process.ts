@@ -25,7 +25,8 @@ export interface WorkerSession {
   startupMs: number;
 }
 
-const timeout = 10_000;
+const startupTimeoutMs = 10_000;
+const callTimeoutMs = 10_000;
 const disconnectCodes = new Set(["ECONNREFUSED", "ECONNRESET", "EPIPE", "ERR_STREAM_PREMATURE_CLOSE"]);
 
 function disconnected(error: unknown): boolean {
@@ -79,6 +80,13 @@ export async function startWorker(
   let stopping: Promise<void> | undefined;
   const stop = () => (stopping ??= shutdown());
 
+  const removeReadiness = async () => {
+    await rm(ready, { force: true });
+    await rm(ready + ".tmp", { force: true });
+    await rmdir(directory);
+  };
+
+  let cleanupStarted = false;
   try {
     let address;
     while (!address) {
@@ -87,7 +95,7 @@ export async function startWorker(
         address = readFileSync(ready, "utf8");
       } catch (error) {
         if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
-        if (performance.now() - started > timeout) throw new Error("Go worker startup timed out");
+        if (performance.now() - started > startupTimeoutMs) throw new Error("Go worker startup timed out");
         await delay(5);
       }
     }
@@ -96,16 +104,19 @@ export async function startWorker(
     const authorization = "Bearer " + token;
     const send = await createClient(baseUrl, agent, authorization);
     if (failure) throw failure;
+    // Keep ownership until cleanup succeeds so a rejected startup cannot orphan the child.
+    cleanupStarted = true;
+    await removeReadiness();
+    if (failure) throw failure;
     child.unref();
     if (child.stdin instanceof Socket) child.stdin.unref();
     return { pid: child.pid, signal: controller.signal, send, stop, startupMs };
   } catch (error) {
     await stop();
+    if (!cleanupStarted) {
+      await removeReadiness().catch((cleanupError) => process.emitWarning(cleanupError));
+    }
     throw error;
-  } finally {
-    await rm(ready, { force: true });
-    await rm(ready + ".tmp", { force: true });
-    await rmdir(directory);
   }
 }
 
@@ -114,10 +125,12 @@ export async function invokeWorker(
   signature: Signature,
   args: Value[],
 ): Promise<Value> {
-  const signal = AbortSignal.any([session.signal, AbortSignal.timeout(timeout)]);
+  const signal = AbortSignal.any([session.signal, AbortSignal.timeout(callTimeoutMs)]);
   try {
     return await session.send(signature, args, signal);
   } catch (error) {
+    // A deadline cancels this request only. Preserve the abort reason before classifying socket errors.
+    signal.throwIfAborted();
     // Invalidate a broken socket before the next call can reuse it.
     if (disconnected(error)) await session.stop();
     throw session.signal.aborted ? session.signal.reason : error;

@@ -47,16 +47,17 @@ type module struct {
 	Mappings    [][6]int            `json:"mappings"`
 	Names       []string            `json:"names"`
 	Unsupported []unsupportedExport `json:"unsupported,omitempty"`
-	*runtimeModule
 }
 
 type runtimeModule struct {
-	Signatures   []bridge.Signature `json:"signatures"`
-	Package      string             `json:"package"`
-	Worker       string             `json:"worker"`
-	Schema       string             `json:"schema"`
-	SchemaNs     int64              `json:"schemaNs"`
-	Dependencies sourceDependencies `json:"dependencies"`
+	Names        []string            `json:"names"`
+	Unsupported  []unsupportedExport `json:"unsupported,omitempty"`
+	Signatures   []bridge.Signature  `json:"signatures"`
+	Package      string              `json:"package"`
+	Worker       string              `json:"worker"`
+	Schema       string              `json:"schema"`
+	SchemaNs     int64               `json:"schemaNs"`
+	Dependencies sourceDependencies  `json:"dependencies"`
 }
 
 func main() {
@@ -85,7 +86,7 @@ func respond(req request) (any, error) {
 	return analyze(req)
 }
 
-func analyze(req request) (module, error) {
+func analyze(req request) (any, error) {
 	config := &packages.Config{Dir: filepath.Dir(req.File), Mode: packages.LoadSyntax}
 	if req.Content != nil {
 		config.Overlay = map[string][]byte{req.File: []byte(*req.Content)}
@@ -114,16 +115,15 @@ func analyze(req request) (module, error) {
 			if err != nil {
 				return module{}, err
 			}
-			return makeWorkerModule(pkg, file, req.File, dependencies)
+			return makeWorkerModule(pkg, file, dependencies)
 		}
 	}
 	return module{}, fmt.Errorf("file is excluded from the active Go build: %s", req.File)
 }
 
-func makeWorkerModule(pkg *packages.Package, file *ast.File, path string, dependencies sourceDependencies) (module, error) {
+func makeWorkerModule(pkg *packages.Package, file *ast.File, dependencies sourceDependencies) (runtimeModule, error) {
 	functions, unsupported := exports(pkg, file)
-	result := renderModule(pkg, path, functions, unsupported)
-	result.runtimeModule = &runtimeModule{Package: pkg.PkgPath, Dependencies: dependencies}
+	result := runtimeModule{Package: pkg.PkgPath, Dependencies: dependencies, Unsupported: unsupported, Names: exportNames(functions)}
 	for _, source := range pkg.Syntax {
 		if source != file {
 			siblings, _ := exports(pkg, source)
@@ -140,7 +140,7 @@ func makeWorkerModule(pkg *packages.Package, file *ast.File, path string, depend
 	var err error
 	result.Schema, err = makeSchema(result.Signatures)
 	if err != nil {
-		return module{}, err
+		return runtimeModule{}, err
 	}
 	result.SchemaNs = time.Since(start).Nanoseconds()
 	var worker bytes.Buffer
@@ -151,10 +151,18 @@ func makeWorkerModule(pkg *packages.Package, file *ast.File, path string, depend
 		Schema    string
 	}{pkg.PkgPath, functions, structs, result.Schema}
 	if err := workerTemplate.Execute(&worker, data); err != nil {
-		return module{}, err
+		return runtimeModule{}, err
 	}
 	result.Worker = worker.String()
 	return result, nil
+}
+
+func exportNames(functions []function) []string {
+	names := make([]string, len(functions))
+	for i, fn := range functions {
+		names[i] = fn.Name
+	}
+	return names
 }
 
 func exports(pkg *packages.Package, file *ast.File) ([]function, []unsupportedExport) {

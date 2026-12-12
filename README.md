@@ -21,6 +21,18 @@ steps as CI. Use `npm run format` to apply formatting.
 `npm run build` compiles the workspace package and the Go analyzer. The
 current build workflow resolves Go packages in this repository's Go module.
 
+## Call deadlines
+
+The worker has 10 seconds to report that it is ready. Each call then has
+its own 10-second response deadline. Building the worker and waiting for
+startup do not consume that deadline.
+
+If the deadline expires, the promise rejects with an error named
+`TimeoutError`. Other calls can keep using the same worker. The Go function
+may still finish and apply side effects after the rejection. The mapper
+never retries the call automatically. Check whether a change took effect
+before retrying an operation that could apply it twice.
+
 ## Bundle an application
 
 ```sh
@@ -32,6 +44,18 @@ node dist/app.mjs
 The build uses the nearest `tsconfig.json` and requires it to include the entry point.
 Pass `--project <tsconfig>` to specify a different project. Use a dedicated
 output directory for each application so a rebuild can replace its previous bundle.
+
+Publication commits when the staged directory becomes the output directory.
+If installation fails, the CLI restores the previous output or reports where
+it was retained. Cleanup warnings after installation leave the new app active.
+
+Use a local output directory where publishers share the same host and process
+IDs. After an interruption, retry the build. If the lock owner has exited, the
+CLI restores a displaced bundle before proceeding. For an unrecognized lock or
+a reused process ID, stop all publishers first. Inspect `<output>.go-mapper-lock`
+and any sibling `.go-mapper-*` staging directories. If the output is missing,
+move the matching `previous` directory back to the output path. Move the lock
+aside only after preserving any backups, then retry the build.
 
 Deploy the JavaScript bundle with the worker executables it references. The
 target needs Node.js and compatible worker binaries for its OS and

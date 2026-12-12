@@ -206,26 +206,30 @@ func exports(pkg *packageAnalysis, file *ast.File) ([]function, []unsupportedExp
 
 func analyzeFunction(pkg *packageAnalysis, object *types.Func) (function, error) {
 	sig := object.Signature()
-	if sig.Variadic() {
-		return function{}, fmt.Errorf("variadic parameters are unsupported")
-	}
 	if sig.TypeParams().Len() > 0 {
 		return function{}, fmt.Errorf("generic functions are unsupported")
 	}
 	results := sig.Results()
-	if results.Len() == 0 || results.Len() > 2 ||
-		(results.Len() == 2 && !types.Identical(results.At(1).Type(), types.Universe.Lookup("error").Type())) {
-		return function{}, fmt.Errorf("expected a return type of T or (T, error)")
+	count := results.Len()
+	if count > 0 && types.Identical(results.At(count-1).Type(), types.Universe.Lookup("error").Type()) {
+		count--
+	}
+	if count > 1 {
+		return function{}, fmt.Errorf("expected at most one return value and an optional trailing error")
 	}
 	qualifier := types.RelativeTo(pkg.Types)
 	walk := pkg.newWalk()
-	result, err := walk.visit(results.At(0).Type(), qualifier)
-	if err != nil {
-		return function{}, fmt.Errorf("return type: %w", err)
+	result := bridge.Value{Kind: "void"}
+	if count == 1 {
+		var err error
+		result, err = walk.visit(results.At(0).Type(), qualifier)
+		if err != nil {
+			return function{}, fmt.Errorf("return type: %w", err)
+		}
 	}
 	fn := function{
 		Signature: bridge.Signature{
-			Name: object.Name(), Params: []bridge.Value{}, Result: result,
+			Name: object.Name(), Variadic: sig.Variadic(), Params: []bridge.Value{}, Result: result,
 			File: pkg.Fset.PositionFor(object.Pos(), false).Filename,
 		},
 		object: object,
@@ -239,6 +243,10 @@ func analyzeFunction(pkg *packageAnalysis, object *types.Func) (function, error)
 				name = param.Name()
 			}
 			return function{}, fmt.Errorf("parameter %s: %w", name, err)
+		}
+		if sig.Variadic() && i == sig.Params().Len()-1 && wire.Kind == "bytes" {
+			// A byte rest parameter accepts separate numbers, not a binary buffer.
+			wire = bridge.Value{Kind: "slice", Element: &bridge.Value{Kind: "uint8"}}
 		}
 		fn.Params = append(fn.Params, wire)
 	}

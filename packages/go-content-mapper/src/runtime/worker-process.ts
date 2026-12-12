@@ -10,7 +10,11 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import type { Signature, Value } from "../contract.js";
 
-export type WorkerClient = (signature: Signature, args: Value[], signal: AbortSignal) => Promise<Value>;
+export type WorkerClient = (
+  signature: Signature,
+  args: Value[],
+  signal: AbortSignal,
+) => Promise<Value | undefined>;
 export type ClientFactory = (
   baseUrl: string,
   agent: Agent,
@@ -124,7 +128,7 @@ export async function invokeWorker(
   session: WorkerSession,
   signature: Signature,
   args: Value[],
-): Promise<Value> {
+): Promise<Value | undefined> {
   const signal = AbortSignal.any([session.signal, AbortSignal.timeout(callTimeoutMs)]);
   try {
     return await session.send(signature, args, signal);

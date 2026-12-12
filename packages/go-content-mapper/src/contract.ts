@@ -24,7 +24,8 @@ export type Value =
 export interface Signature {
   name: string;
   params: ValueType[];
-  result: ValueType;
+  variadic?: boolean;
+  result: ValueType | { kind: "void" };
 }
 
 export interface ModuleExports {

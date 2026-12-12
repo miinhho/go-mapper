@@ -30,7 +30,17 @@ func Bind(signature bridge.Signature, callable any) Function {
 }
 
 func (fn Function) call(args []reflect.Value) (any, error) {
-	results := fn.target.Call(args)
+	call := fn.target.Call
+	if fn.target.Type().IsVariadic() {
+		call = fn.target.CallSlice
+	}
+	results := call(args)
+	if fn.Result.Kind == "void" {
+		if len(results) == 0 || results[0].IsNil() {
+			return nil, nil
+		}
+		return nil, results[0].Interface().(error)
+	}
 	if len(results) == 2 && !results[1].IsNil() {
 		return nil, results[1].Interface().(error)
 	}

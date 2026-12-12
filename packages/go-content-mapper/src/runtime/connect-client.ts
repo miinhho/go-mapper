@@ -1,6 +1,6 @@
 import type { Agent } from "node:http";
 import type { DescMethodUnary } from "@bufbuild/protobuf";
-import type { Value, ValueType, WorkerModule } from "../contract.js";
+import type { Signature, Value, ValueType, WorkerModule } from "../contract.js";
 import { prepareArgument } from "./values.js";
 import type { WorkerClient } from "./worker-process.js";
 
@@ -95,7 +95,10 @@ function encodeProto(type: ValueType, value: Value): unknown {
   }
 }
 
-export function decodeResult(type: ValueType, value: unknown): Value {
+export function decodeResult(type: ValueType, value: unknown): Value;
+export function decodeResult(type: Signature["result"], value: unknown): Value | undefined;
+export function decodeResult(type: Signature["result"], value: unknown): Value | undefined {
+  if (type.kind === "void") return undefined;
   if (value === undefined && nullable(type)) return null;
   switch (type.kind) {
     case "pointer":

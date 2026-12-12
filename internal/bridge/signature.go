@@ -1,10 +1,11 @@
 package bridge
 
 type Signature struct {
-	Name   string  `json:"name"`
-	Params []Value `json:"params"`
-	Result Value   `json:"result"`
-	File   string  `json:"file,omitempty"`
+	Name     string  `json:"name"`
+	Variadic bool    `json:"variadic,omitempty"`
+	Params   []Value `json:"params"`
+	Result   Value   `json:"result"`
+	File     string  `json:"file,omitempty"`
 }
 
 type Value struct {

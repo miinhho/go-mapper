@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import * as go from "../../packages/go-content-mapper/dist/types.js";
+import * as go from "../../packages/go-content-mapper/dist/types/index.js";
 
 test.each([
   [go.int8, -128, 127],

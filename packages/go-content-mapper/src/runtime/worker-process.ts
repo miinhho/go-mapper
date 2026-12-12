@@ -8,11 +8,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-import type { Signature, Value } from "../contract.js";
+import type { Signature, Value } from "../types/signature.js";
 
 export type WorkerClient = (
   signature: Signature,
-  args: Value[],
+  args: Record<string, unknown>,
   signal: AbortSignal,
 ) => Promise<Value | undefined>;
 export type ClientFactory = (
@@ -127,7 +127,7 @@ export async function startWorker(
 export async function invokeWorker(
   session: WorkerSession,
   signature: Signature,
-  args: Value[],
+  args: Record<string, unknown>,
 ): Promise<Value | undefined> {
   const signal = AbortSignal.any([session.signal, AbortSignal.timeout(callTimeoutMs)]);
   try {

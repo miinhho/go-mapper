@@ -36,11 +36,11 @@ func (w *typeWalk) visit(typ types.Type, qualify types.Qualifier) (bridge.Value,
 		return bridge.Value{}, fmt.Errorf("recursive Go type %s is unsupported", types.TypeString(typ, qualify))
 	}
 	if len(w.seen) >= 128 {
-		return bridge.Value{}, fmt.Errorf("Go type exceeds 128 levels of nesting; simplify the exported type")
+		return bridge.Value{}, fmt.Errorf("type exceeds 128 levels of nesting, simplify the exported type")
 	}
 	cached, ok := w.cache[goType]
 	if w.count+max(1, cached.size) > maxExpandedValues {
-		return bridge.Value{}, fmt.Errorf("Go type exceeds %d expanded values; simplify the exported type", maxExpandedValues)
+		return bridge.Value{}, fmt.Errorf("type exceeds %d expanded values, simplify the exported type", maxExpandedValues)
 	}
 	if ok {
 		w.count += cached.size

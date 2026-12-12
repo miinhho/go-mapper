@@ -146,7 +146,7 @@ test("checks the selected entry and replaces only managed bundle output", async 
   );
   const built = runBuild("--project", join(directory, "tsconfig.alias.json"));
   expect(built.status, built.stderr).toBe(0);
-  expect(runApp()).toMatchObject({ status: 0, stdout: expect.stringMatching(/^30\r?\n$/) });
+  expect(runApp()).toMatchObject({ status: 0, stdout: expect.stringMatching(/^ok\r?\n$/) });
   const firstWorkers = await workerFiles();
   expect(firstWorkers).toHaveLength(1);
 
@@ -155,7 +155,7 @@ test("checks the selected entry and replaces only managed bundle output", async 
   expect(failedUpdate.status).toBe(1);
   expect(failedUpdate.stderr).toContain("TS2322");
   expect(await workerFiles()).toEqual(firstWorkers);
-  expect(runApp()).toMatchObject({ status: 0, stdout: expect.stringMatching(/^30\r?\n$/) });
+  expect(runApp()).toMatchObject({ status: 0, stdout: expect.stringMatching(/^ok\r?\n$/) });
 
   const [firstWorker] = firstWorkers;
   const legacyName = (bytes: Uint8Array) =>
@@ -191,7 +191,8 @@ test("checks the selected entry and replaces only managed bundle output", async 
 
 test("the esbuild plugin writes runnable Go worker assets directly", async () => {
   const { directory, put } = await goProject();
-  await put("entry.ts", 'import { Value } from "./api.go";\nconsole.log(await Value());\n');
+  await put("url.go", 'package fixture\nfunc URL() string { return "ok" }\n');
+  await put("entry.ts", 'import { URL } from "./url.go";\nconsole.log(await URL());\n');
   const scratch = await mkdtemp(join(await realpath(tmpdir()), "go-mapper-plugin-"));
   onTestFinished(async () => {
     expect(dirname(await realpath(scratch))).toBe(await realpath(tmpdir()));
@@ -211,7 +212,7 @@ test("the esbuild plugin writes runnable Go worker assets directly", async () =>
   expect(workers).toHaveLength(1);
   if (process.platform !== "win32") expect((await stat(join(scratch, workers[0]))).mode & 0o111).toBe(0o111);
   const result = runNode([join(scratch, "entry.mjs")]);
-  expect(result).toMatchObject({ status: 0, stdout: expect.stringMatching(/^30\r?\n$/) });
+  expect(result).toMatchObject({ status: 0, stdout: expect.stringMatching(/^ok\r?\n$/) });
 });
 
 test("esbuild watch rebuilds for newly embedded files and edits to go.work", async () => {

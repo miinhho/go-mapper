@@ -80,7 +80,7 @@ export function goModulePlugin(): Plugin {
         return {
           contents: moduleSource(module, {
             imports: `import { bindPrebuilt } from "./prebuilt.js";\nimport binary from ${specifier};`,
-            expression: `bindPrebuilt(new URL(binary, import.meta.url), ${JSON.stringify(metadata)})`,
+            expression: `bindPrebuilt(new globalThis.URL(binary, import.meta.url), ${JSON.stringify(metadata)})`,
           }),
           watchDirs,
           watchFiles,

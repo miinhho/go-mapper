@@ -1,5 +1,9 @@
-import { expect, test } from "vitest";
+import { expect, expectTypeOf, test } from "vitest";
 import * as go from "../../packages/go-content-mapper/dist/types/index.js";
+
+test("mixed integer inputs preserve both primitives", () => {
+  expectTypeOf<go.Numeric<"int8" | "int64", "input">>().toEqualTypeOf<number | bigint>();
+});
 
 test.each([
   [go.int8, -128, 127],

@@ -1,12 +1,13 @@
 import { numericRules } from "./rules.generated.js";
 
 export type NumericKind = keyof typeof numericRules;
-export type Primitive<K extends NumericKind> = (typeof numericRules)[K] extends {
+type PrimitiveOf<Rule> = Rule extends {
   family: "integer";
   bits: 64;
 }
   ? bigint
   : number;
+export type Primitive<K extends NumericKind> = PrimitiveOf<(typeof numericRules)[K]>;
 
 function checker(rule: (typeof numericRules)[NumericKind]) {
   if (rule.family === "float") {

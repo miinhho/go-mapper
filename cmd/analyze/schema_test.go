@@ -3,7 +3,7 @@ package main
 import (
 	"encoding/base64"
 	"go/types"
-	"strings"
+
 	"testing"
 
 	"golang.org/x/tools/go/packages"
@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/types/dynamicpb"
 
 	"github.com/miinhho/go-mapper/internal/contract"
+	"github.com/miinhho/go-mapper/internal/protobuf"
 )
 
 func TestScalarContract(t *testing.T) {
@@ -90,7 +91,7 @@ func TestScalarContract(t *testing.T) {
 
 func requestDescriptor(t *testing.T, params ...contract.Value) protoreflect.MessageDescriptor {
 	t.Helper()
-	schema, err := makeSchema([]contract.Signature{{Params: params, Result: params[0]}})
+	schema, err := protobuf.Schema([]contract.Signature{{Params: params, Result: params[0]}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,12 +108,4 @@ func requestDescriptor(t *testing.T, params ...contract.Value) protoreflect.Mess
 		t.Fatal(err)
 	}
 	return file.Services().Get(0).Methods().Get(0).Input()
-}
-
-func TestUnknownScalar(t *testing.T) {
-	slice := contract.Value{Kind: "slice", Element: &contract.Value{Kind: "unknown"}}
-	_, err := makeSchema([]contract.Signature{{Result: slice}})
-	if err == nil || !strings.Contains(err.Error(), "missing scalar mapping for \"unknown\"") {
-		t.Fatalf("unexpected error: %v", err)
-	}
 }

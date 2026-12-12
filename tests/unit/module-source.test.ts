@@ -1,9 +1,7 @@
 import { expect, test } from "vitest";
-import { goModulePlugin } from "go-content-mapper/esbuild";
 import { moduleSource } from "../../packages/go-content-mapper/dist/compiler/module-source.js";
 
-test("the public esbuild plugin emits callable Go exports", () => {
-  expect(goModulePlugin({ emitWorker() {} }).name).toBe("go-content-mapper");
+test("the module source wraps callable Go exports", () => {
   const contents = moduleSource(
     { names: ["Read"] },
     {

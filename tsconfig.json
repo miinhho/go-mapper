@@ -7,6 +7,6 @@
     "noEmit": true
   },
   "include": ["bench/**/*.ts", "tests/**/*.ts", "tools/**/*.ts", "vitest.config.ts"],
-  "exclude": ["tests/fixtures/invalid.ts", "tests/fixture-*"],
+  "exclude": ["tests/fixtures/invalid.ts", "tests/fixture-*", "tests/types"],
   "contentMappers": [{ "package": "go-content-mapper", "extensions": [".go"] }]
 }

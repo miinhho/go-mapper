@@ -48,7 +48,7 @@ for (const [i, { Batch, Valid }] of reports.entries()) {
   if (!Valid || Batch.ID !== inputs[i].ID || sites?.absent !== null || sites.empty?.length !== 0)
     throw Error("lost batch identity or collection presence");
   const items = sites["north.rack"];
-  if (items?.[0] !== null || items[1]?.count !== null || items[2]?.count !== Batch.ID)
+  if (items?.[0] !== null || items[1]?.count !== null || items[2]?.count !== inputs[i].ID)
     throw Error("lost pointer presence");
 }
 

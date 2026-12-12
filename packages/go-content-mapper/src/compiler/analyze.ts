@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
-import type { AnalyzedModule, MappedModule, SourceDependencies } from "../contract.js";
+import type { AnalyzedModule, MappedModule, RuntimeMetadata, SourceDependencies } from "../contract.js";
 import { analyzer, root } from "./workspace.js";
 import { packageStamp } from "./sources.js";
 
@@ -41,3 +41,4 @@ export function analyzeRevision(file: string, previous?: SourceDependencies) {
 }
 
 export type AnalyzedRevision = ReturnType<typeof analyzeRevision>;
+export type RuntimeRevision = Omit<AnalyzedRevision, "module"> & { module: RuntimeMetadata };

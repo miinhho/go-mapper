@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { mkdtemp, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import type { AnalyzedRevision } from "./analyze.js";
+import type { RuntimeRevision } from "./analyze.js";
 import { packageStamp } from "./sources.js";
 import { cache, executable, root } from "./workspace.js";
 
@@ -16,7 +16,7 @@ export interface WorkerArtifact {
 }
 
 export async function buildWorker(
-  { file, module, stamp }: AnalyzedRevision,
+  { file, module, stamp }: RuntimeRevision,
   { trimpath = false } = {},
 ): Promise<WorkerArtifact> {
   const directory = await mkdtemp(join(cache, "worker-"));

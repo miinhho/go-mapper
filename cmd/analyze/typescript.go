@@ -35,7 +35,7 @@ type moduleWriter struct {
 }
 
 func renderModule(pkg *packages.Package, file string, functions []function, unsupported []unsupportedExport) module {
-	result := module{Names: []string{}, Unsupported: unsupported}
+	result := module{Names: exportNames(functions), Unsupported: unsupported}
 	writer := moduleWriter{
 		pkg: pkg, file: file, mappings: [][6]int{},
 		types: make(map[*types.TypeName]typeDeclaration),
@@ -75,7 +75,6 @@ func renderModule(pkg *packages.Package, file string, functions []function, unsu
 	}
 	for _, fn := range functions {
 		writer.function(fn)
-		result.Names = append(result.Names, fn.Name)
 	}
 	for _, item := range unsupported {
 		writer.WriteString("export declare const ")

@@ -1,3 +1,4 @@
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { goProject, waitUntil } from "../support/go-project.js";
@@ -182,5 +183,52 @@ assert.equal(await Echo(12n), 12n);
 `,
   );
   const result = runNode(["--import", "go-content-mapper/register", join(directory, "race.ts")]);
+  expect(result.status, result.stdout + result.stderr).toBe(0);
+});
+
+test("rebuilds for files added to and removed from Go embed patterns", async () => {
+  const { directory, put } = await goProject();
+  await put(
+    "assets.go",
+    `package fixture
+import (
+  "embed"
+  "io/fs"
+)
+//go:embed assets/*/images/*.txt all:tree
+var embedded embed.FS
+func Count(pattern string) (int32, error) {
+  paths, err := fs.Glob(embedded, pattern)
+  return int32(len(paths)), err
+}
+`,
+  );
+  await put("assets/first/images/original.txt", "original");
+  await put("tree/.hidden/original.txt", "original");
+  for (const file of ["assets/second/images/new.txt", "tree/.hidden/deep/new.txt"]) {
+    await put(file, "");
+    await rm(join(directory, file));
+  }
+  await put(
+    "embed.ts",
+    `import assert from "node:assert/strict";
+import { writeFileSync, rmSync } from "node:fs";
+import { Count } from "./assets.go";
+
+const wildcard = "assets/*/images/*.txt";
+assert.equal(await Count(wildcard), 1);
+const added = new URL("./assets/second/images/new.txt", import.meta.url);
+writeFileSync(added, "added");
+assert.equal(await Count(wildcard), 2);
+rmSync(added);
+assert.equal(await Count(wildcard), 1);
+
+const directory = "tree/.hidden/deep/*.txt";
+assert.equal(await Count(directory), 0);
+writeFileSync(new URL("./tree/.hidden/deep/new.txt", import.meta.url), "added");
+assert.equal(await Count(directory), 1);
+`,
+  );
+  const result = runNode(["--import", "go-content-mapper/register", join(directory, "embed.ts")]);
   expect(result.status, result.stdout + result.stderr).toBe(0);
 });

@@ -39,17 +39,35 @@ function sourceFiles(directory: string) {
   }
 }
 
-export function packageStamp(file: string, dependencies: SourceDependencies) {
+function watchFiles(file: string, dependencies: SourceDependencies) {
   const directory = dirname(file);
-  const files = [...dependencies.files, ...dependencies.directories.flatMap(sourceFiles)];
+  const files = new Set(dependencies.files);
   for (let current = directory; ; current = dirname(current)) {
-    for (const name of configFiles) files.push(join(current, name));
+    for (const name of configFiles) files.add(join(current, name));
     if (dirname(current) === current) break;
   }
+  return files;
+}
+
+export function buildWatchInputs(file: string, dependencies: SourceDependencies) {
+  return {
+    watchDirs: [...new Set([...dependencies.directories, ...dependencies.embedDirectories])],
+    watchFiles: [...watchFiles(file, dependencies)],
+  };
+}
+
+export function packageStamp(file: string, dependencies: SourceDependencies) {
+  const files = watchFiles(file, dependencies);
+  for (const directory of dependencies.directories) {
+    for (const path of sourceFiles(directory)) files.add(path);
+  }
+  const embedDirectories = new Set(dependencies.embedDirectories);
+  const paths = [...new Set([...files, ...embedDirectories])].sort();
   return JSON.stringify(
-    [...new Set(files)].sort().flatMap((path) => {
+    paths.flatMap((path) => {
       const info = statSync(path, { bigint: true, throwIfNoEntry: false });
-      return info?.isFile() ? [[path, String(info.mtimeNs), String(info.ctimeNs), String(info.size)]] : [];
+      if (!info || !(info.isFile() || (info.isDirectory() && embedDirectories.has(path)))) return [];
+      return [[path, String(info.mtimeNs), String(info.ctimeNs), String(info.size)]];
     }),
   );
 }

@@ -33,6 +33,7 @@ export interface WorkerModule {
 
 export interface SourceDependencies {
   directories: string[];
+  embedDirectories: string[];
   files: string[];
 }
 

@@ -1,0 +1,42 @@
+version: 3
+workdir: internal
+
+excludeFiles:
+  - '.*_test\.go$'
+
+allow:
+  depOnAnyVendor: false
+  deepScan: false
+
+vendors:
+  tools: { in: ["golang.org/x/tools/**", "golang.org/x/mod/**"] }
+  protobuf: { in: "google.golang.org/protobuf/**" }
+  connect: { in: ["connectrpc.com/connect/v2", "connectrpc.com/connect/v2/**"] }
+
+components:
+  contract: { in: contract }
+  analyzer: { in: analyzer }
+  typescript: { in: typescript }
+  schema: { in: protobuf }
+  codec: { in: codec }
+  binding: { in: binding }
+  worker: { in: worker }
+
+deps:
+  analyzer:
+    mayDependOn: [contract]
+    canUse: [tools]
+  typescript:
+    mayDependOn: [analyzer, contract]
+  schema:
+    mayDependOn: [contract]
+    canUse: [protobuf]
+  codec:
+    mayDependOn: [contract, schema]
+    canUse: [protobuf]
+  binding:
+    mayDependOn: [contract, codec]
+    canUse: [protobuf]
+  worker:
+    mayDependOn: [binding, schema]
+    canUse: [connect]

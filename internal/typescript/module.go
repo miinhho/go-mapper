@@ -1,10 +1,8 @@
-package main
+package typescript
 
 import (
 	"encoding/json"
 	"fmt"
-	"go/ast"
-	"go/token"
 	"go/types"
 	"maps"
 	"path/filepath"
@@ -13,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/miinhho/go-mapper/internal/analyzer"
 	"github.com/miinhho/go-mapper/internal/contract"
 )
 
@@ -23,45 +22,29 @@ const (
 	typeDefinition = 1 << 4
 )
 
+type Module struct {
+	Text        string                 `json:"text"`
+	Mappings    [][6]int               `json:"mappings"`
+	Names       []string               `json:"names"`
+	Unsupported []analyzer.Unsupported `json:"unsupported,omitempty"`
+}
+
 type moduleWriter struct {
 	strings.Builder
-	pkg      *packageAnalysis
-	file     string
+	source   *analyzer.File
 	mode     string
 	results  map[string]string
 	mappings [][6]int
 }
 
-func renderModule(pkg *packageAnalysis, file string, functions []function, unsupported []unsupportedExport) module {
-	result := module{Names: exportNames(functions), Unsupported: unsupported}
-	writer := moduleWriter{
-		pkg: pkg, file: file, mappings: [][6]int{}, results: make(map[string]string),
-	}
-	scope := pkg.Types.Scope()
-	var local []string
-	for _, decl := range pkg.files[file].Decls {
-		group, ok := decl.(*ast.GenDecl)
-		if !ok || group.Tok != token.TYPE {
-			continue
-		}
-		for _, spec := range group.Specs {
-			if name := spec.(*ast.TypeSpec).Name; name.IsExported() {
-				local = append(local, name.Name)
-			}
-		}
-	}
-	slices.Sort(local)
+func Render(source analyzer.File) Module {
+	result := Module{Names: analyzer.ExportNames(source.Functions), Unsupported: source.Unsupported}
+	writer := moduleWriter{source: &source, mappings: [][6]int{}, results: make(map[string]string)}
 	writer.WriteString(`import type * as $go from "go-content-mapper/types";` + "\n")
 	writer.mode = "_$Mode"
-	for _, name := range local {
-		object := scope.Lookup(name).(*types.TypeName)
-		if typeObject(object.Type()) == nil {
-			continue
-		}
-		wire, err := pkg.newWalk().visit(object.Type(), types.RelativeTo(pkg.Types))
-		if err != nil {
-			continue
-		}
+	for _, decl := range source.Declarations {
+		object := decl.Object
+		name := object.Name()
 		// Keep the generic input shape importable by its original Go name.
 		// A separate local result alias gives the language service a concrete
 		// name for the branded instantiation without duplicating field mappings.
@@ -73,17 +56,17 @@ func renderModule(pkg *packageAnalysis, file string, functions []function, unsup
 		if alias, ok := object.Type().(*types.Alias); ok {
 			typ = alias.Rhs()
 		}
-		writer.writeType(typ, wire)
+		writer.writeType(typ, decl.Value)
 		writer.WriteString(";\nexport type { " + input + " as ")
 		writer.name(name, object)
 		writer.WriteString(" };\n")
 	}
-	for _, fn := range functions {
+	for _, fn := range source.Functions {
 		writer.function(fn)
 	}
-	for _, item := range unsupported {
+	for _, item := range source.Unsupported {
 		writer.WriteString("export declare const ")
-		writer.name(item.Name, item.object)
+		writer.name(item.Name, item.Object)
 		writer.WriteString(": { readonly unsupportedGoExport: " + quoteTS(item.Reason) + " };\n")
 	}
 	for _, name := range slices.Sorted(maps.Keys(writer.results)) {
@@ -96,17 +79,17 @@ func renderModule(pkg *packageAnalysis, file string, functions []function, unsup
 
 func (w *moduleWriter) inputName(name string) string {
 	input := name + "Input"
-	for w.pkg.Types.Scope().Lookup(input) != nil {
+	for w.source.Types.Scope().Lookup(input) != nil {
 		input += "$"
 	}
 	return input
 }
 
-func (w *moduleWriter) function(fn function) {
-	sig := fn.object.Signature()
+func (w *moduleWriter) function(fn analyzer.Function) {
+	sig := fn.Object.Signature()
 	w.mode = ""
 	w.WriteString("export declare function ")
-	w.name(fn.Name, fn.object)
+	w.name(fn.Name, fn.Object)
 	w.WriteByte('(')
 	names := paramNames(sig.Params())
 	for i, wire := range fn.Params {
@@ -143,12 +126,12 @@ func (w *moduleWriter) function(fn function) {
 }
 
 func (w *moduleWriter) writeType(typ types.Type, wire contract.Value) {
-	if object := typeObject(typ); object != nil && object.Exported() && object.Pkg() == w.pkg.Types {
-		path := w.pkg.Fset.PositionFor(object.Pos(), false).Filename
-		if filepath.Dir(path) == filepath.Dir(w.file) && strings.HasSuffix(path, ".go") {
+	if object := analyzer.TypeObject(typ); object != nil && object.Exported() && object.Pkg() == w.source.Types {
+		path := w.source.Fset.PositionFor(object.Pos(), false).Filename
+		if filepath.Dir(path) == filepath.Dir(w.source.Path) && strings.HasSuffix(path, ".go") {
 			name := object.Name()
 			ref := w.inputName(name)
-			if path != w.file {
+			if path != w.source.Path {
 				ref = "import(" + quoteTS("./"+filepath.Base(path)) + ")." + name
 			}
 			switch w.mode {
@@ -227,23 +210,9 @@ func (w *moduleWriter) writeType(typ types.Type, wire contract.Value) {
 	}
 }
 
-func typeObject(typ types.Type) *types.TypeName {
-	switch typ := typ.(type) {
-	case *types.Named:
-		if typ.TypeParams().Len() == 0 {
-			return typ.Obj()
-		}
-	case *types.Alias:
-		if typ.TypeParams().Len() == 0 {
-			return typ.Obj()
-		}
-	}
-	return nil
-}
-
 func (w *moduleWriter) name(text string, object types.Object) {
-	pos := w.pkg.Fset.PositionFor(object.Pos(), false)
-	if pos.IsValid() && pos.Filename == w.file {
+	pos := w.source.Fset.PositionFor(object.Pos(), false)
+	if pos.IsValid() && pos.Filename == w.source.Path {
 		kind := verbatimSpan
 		if text != object.Name() {
 			kind = atomSpan

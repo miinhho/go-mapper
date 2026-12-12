@@ -1,4 +1,4 @@
-package main
+package analyzer
 
 import (
 	"os"
@@ -19,9 +19,9 @@ func TestEditorSession(t *testing.T) {
 	put("go.mod", "module example.org/editor\n\ngo 1.26.0\n")
 	put("a.go", "package editor\nimport \"strings\"\nfunc A(s string) string {return strings.TrimSpace(s)}")
 	put("b.go", "package editor\nfunc B() int32 {return 1}")
-	var session packageLoader
+	var session Loader
 	config := &packages.Config{Dir: dir, Mode: analysisMode}
-	load := func(version string) *packageAnalysis {
+	load := func(version string) *Package {
 		t.Helper()
 		pkg, err := session.load(config, version)
 		if err != nil {

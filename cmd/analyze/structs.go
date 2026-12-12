@@ -4,7 +4,7 @@ import "github.com/miinhho/go-mapper/internal/contract"
 
 // Non-empty structs produced by a type walk share their immutable field
 // slices. Index those slices in dependency order for both code generators.
-func indexStructs(functions []function) []contract.Value {
+func indexStructs(functions []contract.Signature) []contract.Value {
 	var definitions []contract.Value
 	ids := make(map[*contract.Field]int)
 	var visit func(*contract.Value)

@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
-import type { Signature, WorkerModule } from "../contract.js";
+import type { Signature } from "../types/signature.js";
+import type { WorkerModule } from "../contract.js";
 import { createWorker } from "./worker-session.js";
 
 const workers = new Map<

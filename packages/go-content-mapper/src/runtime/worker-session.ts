@@ -1,6 +1,7 @@
-import type { Signature, WorkerModule } from "../contract.js";
+import type { Signature } from "../types/signature.js";
+import type { WorkerModule } from "../contract.js";
 import { connectClient } from "./connect-client.js";
-import { prepareArguments } from "./values.js";
+import { prepareArguments } from "./protobuf.js";
 import { invokeWorker, startWorker } from "./worker-process.js";
 import type { WorkerSession } from "./worker-process.js";
 

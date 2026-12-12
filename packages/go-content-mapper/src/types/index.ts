@@ -1,4 +1,4 @@
-import { checkedNumber, type NumericKind, type Primitive } from "./runtime/numbers.js";
+import { checkedNumber, type NumericKind, type Primitive } from "./numbers.js";
 
 declare const goNumber: unique symbol;
 type Brand<K extends NumericKind> = { readonly [goNumber]: K };

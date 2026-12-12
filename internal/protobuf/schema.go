@@ -1,54 +1,19 @@
-package main
+package protobuf
 
 import (
 	"encoding/base64"
 	"fmt"
 
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/descriptorpb"
 
 	"github.com/miinhho/go-mapper/internal/contract"
 )
 
-type scalarRule struct {
-	protobuf descriptorpb.FieldDescriptorProto_Type
-	packed   bool
-}
-
-func scalar(kind string) (scalarRule, bool) {
-	s, ok := contract.Lookup(kind)
-	if !ok {
-		return scalarRule{}, false
-	}
-	switch s.Family {
-	case "boolean":
-		return scalarRule{descriptorpb.FieldDescriptorProto_TYPE_BOOL, true}, true
-	case "string":
-		return scalarRule{descriptorpb.FieldDescriptorProto_TYPE_STRING, false}, true
-	case "integer":
-		if s.Unsigned {
-			if s.Bits == 64 {
-				return scalarRule{descriptorpb.FieldDescriptorProto_TYPE_UINT64, true}, true
-			}
-			return scalarRule{descriptorpb.FieldDescriptorProto_TYPE_UINT32, true}, true
-		}
-		if s.Bits == 64 {
-			return scalarRule{descriptorpb.FieldDescriptorProto_TYPE_INT64, true}, true
-		}
-		return scalarRule{descriptorpb.FieldDescriptorProto_TYPE_INT32, true}, true
-	case "float":
-		if s.Bits == 64 {
-			return scalarRule{descriptorpb.FieldDescriptorProto_TYPE_DOUBLE, true}, true
-		}
-		return scalarRule{descriptorpb.FieldDescriptorProto_TYPE_FLOAT, true}, true
-	default:
-		return scalarRule{}, false
-	}
-}
-
-// makeSchema builds the descriptor consumed by both Connect implementations.
+// Schema builds the descriptor consumed by both Connect implementations.
 // Proto2 optional fields retain zero-value presence. The slice wrapper retains nil.
-func makeSchema(functions []contract.Signature) (string, error) {
+func Schema(functions []contract.Signature) (string, error) {
 	file := &descriptorpb.FileDescriptorProto{
 		Name:    proto.String("go_mapper.proto"),
 		Package: proto.String("gomapper"),
@@ -96,16 +61,12 @@ func (messages structMessages) field(file *descriptorpb.FileDescriptorProto, nam
 	if value.Kind == "pointer" {
 		return messages.field(file, name, number, *value.Element)
 	}
-	if value.Kind == "bytes" {
-		result.Type = descriptorpb.FieldDescriptorProto_TYPE_BYTES.Enum()
-		return result, nil
-	}
 	if value.Kind != "slice" && value.Kind != "array" && value.Kind != "map" && value.Kind != "struct" {
-		rule, ok := scalar(value.Kind)
+		kind, ok := ScalarKind(value.Kind)
 		if !ok {
 			return nil, fmt.Errorf("missing scalar mapping for %q", value.Kind)
 		}
-		result.Type = rule.protobuf.Enum()
+		result.Type = descriptorpb.FieldDescriptorProto_Type(kind).Enum()
 		return result, nil
 	}
 	result.Type = descriptorpb.FieldDescriptorProto_TYPE_MESSAGE.Enum()
@@ -139,7 +100,7 @@ func (messages structMessages) field(file *descriptorpb.FileDescriptorProto, nam
 			return nil, err
 		}
 		list.Label = descriptorpb.FieldDescriptorProto_LABEL_REPEATED.Enum()
-		if rule, ok := scalar(value.Element.Kind); ok && rule.packed {
+		if kind, ok := ScalarKind(value.Element.Kind); ok && kind != protoreflect.StringKind && kind != protoreflect.BytesKind {
 			list.Options = &descriptorpb.FieldOptions{Packed: proto.Bool(true)}
 		}
 		message.Field = []*descriptorpb.FieldDescriptorProto{list}

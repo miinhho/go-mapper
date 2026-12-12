@@ -17,6 +17,7 @@ import (
 	"golang.org/x/tools/go/packages"
 
 	"github.com/miinhho/go-mapper/internal/contract"
+	"github.com/miinhho/go-mapper/internal/protobuf"
 )
 
 //go:embed worker.go.tmpl
@@ -154,7 +155,7 @@ func makeWorkerModule(pkg *packageAnalysis, file *ast.File, dependencies sourceD
 	}
 	start := time.Now()
 	var err error
-	result.Schema, err = makeSchema(result.Signatures)
+	result.Schema, err = protobuf.Schema(result.Signatures)
 	if err != nil {
 		return runtimeModule{}, err
 	}

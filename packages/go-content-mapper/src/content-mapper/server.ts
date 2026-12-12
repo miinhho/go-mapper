@@ -1,20 +1,32 @@
-import { analyze } from "../compiler/analyze.js";
+import { startAnalyzer } from "./analyzer.js";
 import { watchGoSources } from "./project.js";
 import { readMessages, writeMessage } from "./framing.js";
 
-function transform({ fileName, content }: { fileName: string; content: string }) {
+let session: ReturnType<typeof startAnalyzer> | undefined;
+
+function closeSession() {
+  session?.close();
+  session = undefined;
+}
+
+async function transform({ fileName, content }: { fileName: string; content: string }) {
   try {
-    const { text, mappings } = analyze(fileName, { content });
-    return { extension: ".ts", text, mappings };
+    session ??= startAnalyzer();
+    const result = await session.transform(fileName, content);
+    if ("error" in result) return diagnostic(result.error);
+    return { extension: ".ts", text: result.text, mappings: result.mappings };
   } catch (error) {
-    const stderr = error instanceof Error && "stderr" in error ? String(error.stderr) : "";
-    const messageText = stderr.trim() || (error instanceof Error ? error.message : String(error));
-    return {
-      extension: ".ts",
-      text: "export {};\n",
-      diagnostics: [{ code: 1, start: 0, length: 0, messageText }],
-    };
+    closeSession();
+    return diagnostic(error instanceof Error ? error.message : String(error));
   }
+}
+
+function diagnostic(messageText: string) {
+  return {
+    extension: ".ts",
+    text: "export {};\n",
+    diagnostics: [{ code: 1, start: 0, length: 0, messageText }],
+  };
 }
 
 type Request = {
@@ -25,8 +37,9 @@ type Request = {
   | { method: "transform"; params: { fileName: string; content: string } }
 );
 
-function respond(message: unknown) {
+async function respond(message: unknown) {
   const request = message as Request;
+  if (request.method === "closeProject") closeSession();
   if (request.id === undefined) return;
   const response = { jsonrpc: "2.0", id: request.id };
   try {
@@ -44,7 +57,7 @@ function respond(message: unknown) {
       case "closeProject":
         return writeMessage(process.stdout, { ...response, result: {} });
       case "transform":
-        return writeMessage(process.stdout, { ...response, result: transform(request.params) });
+        return writeMessage(process.stdout, { ...response, result: await transform(request.params) });
       default:
         return writeMessage(process.stdout, {
           ...response,
@@ -56,4 +69,10 @@ function respond(message: unknown) {
   }
 }
 
-readMessages(process.stdin, respond);
+let pending = Promise.resolve();
+readMessages(process.stdin, (message) => {
+  pending = pending.then(() => respond(message));
+});
+process.stdin.on("end", () => {
+  void pending.finally(closeSession);
+});

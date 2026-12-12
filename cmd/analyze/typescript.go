@@ -135,7 +135,7 @@ func (w *moduleWriter) writeType(typ types.Type, wire bridge.Value) {
 	case "array":
 		w.WriteString("globalThis.Array<")
 		w.writeType(typ.Underlying().(*types.Array).Elem(), *wire.Element)
-		fmt.Fprintf(w, "> & { length: %d }", *wire.Length)
+		w.WriteString(fmt.Sprintf("> & { length: %d }", *wire.Length))
 	case "slice":
 		w.WriteString("globalThis.Array<")
 		w.writeType(typ.Underlying().(*types.Slice).Elem(), *wire.Element)

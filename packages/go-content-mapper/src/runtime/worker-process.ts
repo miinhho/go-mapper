@@ -79,6 +79,13 @@ export async function startWorker(
   let stopping: Promise<void> | undefined;
   const stop = () => (stopping ??= shutdown());
 
+  const removeReadiness = async () => {
+    await rm(ready, { force: true });
+    await rm(ready + ".tmp", { force: true });
+    await rmdir(directory);
+  };
+
+  let cleanupStarted = false;
   try {
     let address;
     while (!address) {
@@ -96,16 +103,19 @@ export async function startWorker(
     const authorization = "Bearer " + token;
     const send = await createClient(baseUrl, agent, authorization);
     if (failure) throw failure;
+    // Keep ownership until cleanup succeeds so a rejected startup cannot orphan the child.
+    cleanupStarted = true;
+    await removeReadiness();
+    if (failure) throw failure;
     child.unref();
     if (child.stdin instanceof Socket) child.stdin.unref();
     return { pid: child.pid, signal: controller.signal, send, stop, startupMs };
   } catch (error) {
     await stop();
+    if (!cleanupStarted) {
+      await removeReadiness().catch((cleanupError) => process.emitWarning(cleanupError));
+    }
     throw error;
-  } finally {
-    await rm(ready, { force: true });
-    await rm(ready + ".tmp", { force: true });
-    await rmdir(directory);
   }
 }
 

@@ -3,12 +3,13 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"go/ast"
+	"go/token"
 	"go/types"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
-
-	"golang.org/x/tools/go/packages"
 
 	"github.com/miinhho/go-mapper/internal/bridge"
 )
@@ -20,57 +21,50 @@ const (
 	typeDefinition = 1 << 4
 )
 
-type typeDeclaration struct {
-	object *types.TypeName
-	file   string
-	wire   bridge.Value
-}
-
 type moduleWriter struct {
 	strings.Builder
-	pkg      *packages.Package
+	pkg      *packageAnalysis
 	file     string
-	types    map[*types.TypeName]typeDeclaration
 	mappings [][6]int
 }
 
-func renderModule(pkg *packages.Package, file string, functions []function, unsupported []unsupportedExport) module {
+func renderModule(pkg *packageAnalysis, file string, functions []function, unsupported []unsupportedExport) module {
 	result := module{Names: exportNames(functions), Unsupported: unsupported}
 	writer := moduleWriter{
 		pkg: pkg, file: file, mappings: [][6]int{},
-		types: make(map[*types.TypeName]typeDeclaration),
 	}
 	scope := pkg.Types.Scope()
-	var local []typeDeclaration
-	for _, name := range scope.Names() {
-		object, ok := scope.Lookup(name).(*types.TypeName)
-		if !ok || !object.Exported() || typeObject(object.Type()) == nil {
+	var local []string
+	for _, decl := range pkg.files[file].Decls {
+		group, ok := decl.(*ast.GenDecl)
+		if !ok || group.Tok != token.TYPE {
 			continue
 		}
-		path := pkg.Fset.PositionFor(object.Pos(), false).Filename
-		if filepath.Dir(path) != filepath.Dir(file) || !strings.HasSuffix(path, ".go") {
+		for _, spec := range group.Specs {
+			if name := spec.(*ast.TypeSpec).Name; name.IsExported() {
+				local = append(local, name.Name)
+			}
+		}
+	}
+	slices.Sort(local)
+	writer.WriteString("export {};\n")
+	for _, name := range local {
+		object := scope.Lookup(name).(*types.TypeName)
+		if typeObject(object.Type()) == nil {
 			continue
 		}
-		wire, err := valueType(object.Type(), types.RelativeTo(pkg.Types), make(map[types.Type]bool))
+		wire, err := pkg.newWalk().visit(object.Type(), types.RelativeTo(pkg.Types))
 		if err != nil {
 			continue
 		}
-		declaration := typeDeclaration{object: object, file: path, wire: wire}
-		writer.types[object] = declaration
-		if path == file {
-			local = append(local, declaration)
-		}
-	}
-	writer.WriteString("export {};\n")
-	for _, declaration := range local {
 		writer.WriteString("export type ")
-		writer.name(declaration.object.Name(), declaration.object)
+		writer.name(name, object)
 		writer.WriteString(" = ")
-		typ := declaration.object.Type().Underlying()
-		if alias, ok := declaration.object.Type().(*types.Alias); ok {
+		typ := object.Type().Underlying()
+		if alias, ok := object.Type().(*types.Alias); ok {
 			typ = alias.Rhs()
 		}
-		writer.writeType(typ, declaration.wire)
+		writer.writeType(typ, wire)
 		writer.WriteString(";\n")
 	}
 	for _, fn := range functions {
@@ -111,12 +105,15 @@ func (w *moduleWriter) function(fn function) {
 }
 
 func (w *moduleWriter) writeType(typ types.Type, wire bridge.Value) {
-	if declaration, ok := w.types[typeObject(typ)]; ok {
-		if declaration.file != w.file {
-			w.WriteString("import(" + quoteTS("./"+filepath.Base(declaration.file)) + ").")
+	if object := typeObject(typ); object != nil && object.Exported() && object.Pkg() == w.pkg.Types {
+		path := w.pkg.Fset.PositionFor(object.Pos(), false).Filename
+		if filepath.Dir(path) == filepath.Dir(w.file) && strings.HasSuffix(path, ".go") {
+			if path != w.file {
+				w.WriteString("import(" + quoteTS("./"+filepath.Base(path)) + ").")
+			}
+			w.WriteString(object.Name())
+			return
 		}
-		w.WriteString(declaration.object.Name())
-		return
 	}
 	switch wire.Kind {
 	case "slice":
@@ -129,8 +126,15 @@ func (w *moduleWriter) writeType(typ types.Type, wire bridge.Value) {
 			return
 		}
 		w.WriteString("{ ")
+		// Mapped fields preserve declaration order, omitting only skipped fields.
+		record := typ.Underlying().(*types.Struct)
+		index := 0
 		for _, field := range wire.Fields {
-			goField, _, _ := types.LookupFieldOrMethod(typ, false, w.pkg.Types, field.GoName)
+			for record.Field(index).Name() != field.GoName {
+				index++
+			}
+			goField := record.Field(index)
+			index++
 			w.name(quoteTS(field.Name), goField)
 			w.WriteString(": ")
 			w.writeType(goField.Type(), field.Value)

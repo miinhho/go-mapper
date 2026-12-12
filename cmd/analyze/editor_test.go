@@ -20,8 +20,8 @@ func TestEditorSession(t *testing.T) {
 	put("a.go", "package editor\nimport \"strings\"\nfunc A(s string) string {return strings.TrimSpace(s)}")
 	put("b.go", "package editor\nfunc B() int32 {return 1}")
 	var session packageLoader
-	config := &packages.Config{Dir: dir, Mode: packages.LoadSyntax | packages.NeedModule}
-	load := func(version string) *packages.Package {
+	config := &packages.Config{Dir: dir, Mode: analysisMode}
+	load := func(version string) *packageAnalysis {
 		t.Helper()
 		pkg, err := session.load(config, version)
 		if err != nil {

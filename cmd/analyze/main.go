@@ -93,8 +93,26 @@ func respond(req request) (any, error) {
 	return new(packageLoader).analyze(req, "")
 }
 
+// Package-scope objects are enough for exported signatures. Avoid retaining
+// expression types, uses and selections for every function body.
+const analysisMode = packages.LoadSyntax&^packages.NeedTypesInfo | packages.NeedModule
+
+type packageAnalysis struct {
+	*packages.Package
+	files map[string]*ast.File
+	cache map[types.Type]mappedType
+}
+
+func newPackageAnalysis(pkg *packages.Package) *packageAnalysis {
+	files := make(map[string]*ast.File, len(pkg.Syntax))
+	for _, file := range pkg.Syntax {
+		files[pkg.Fset.PositionFor(file.Pos(), false).Filename] = file
+	}
+	return &packageAnalysis{pkg, files, make(map[types.Type]mappedType)}
+}
+
 func (session *packageLoader) analyze(req request, revision string) (any, error) {
-	config := &packages.Config{Dir: filepath.Dir(req.File), Mode: packages.LoadSyntax | packages.NeedModule}
+	config := &packages.Config{Dir: filepath.Dir(req.File), Mode: analysisMode}
 	if req.Content != nil {
 		config.Overlay = map[string][]byte{req.File: []byte(*req.Content)}
 	}
@@ -105,23 +123,21 @@ func (session *packageLoader) analyze(req request, revision string) (any, error)
 	if pkg.Name == "main" {
 		return module{}, fmt.Errorf("cannot import a Go main package: %s", req.File)
 	}
-	for _, file := range pkg.Syntax {
-		if pkg.Fset.PositionFor(file.Pos(), false).Filename == req.File {
-			if !req.Runtime {
-				functions, unsupported := exports(pkg, file)
-				return renderModule(pkg, req.File, functions, unsupported), nil
-			}
-			dependencies, err := loadDependencies(*config)
-			if err != nil {
-				return module{}, err
-			}
-			return makeWorkerModule(pkg, file, dependencies)
+	if file := pkg.files[req.File]; file != nil {
+		if !req.Runtime {
+			functions, unsupported := exports(pkg, file)
+			return renderModule(pkg, req.File, functions, unsupported), nil
 		}
+		dependencies, err := loadDependencies(*config)
+		if err != nil {
+			return module{}, err
+		}
+		return makeWorkerModule(pkg, file, dependencies)
 	}
 	return module{}, fmt.Errorf("file is excluded from the active Go build: %s", req.File)
 }
 
-func makeWorkerModule(pkg *packages.Package, file *ast.File, dependencies sourceDependencies) (runtimeModule, error) {
+func makeWorkerModule(pkg *packageAnalysis, file *ast.File, dependencies sourceDependencies) (runtimeModule, error) {
 	functions, unsupported := exports(pkg, file)
 	result := runtimeModule{Package: pkg.PkgPath, Dependencies: dependencies, Unsupported: unsupported, Names: exportNames(functions)}
 	for _, source := range pkg.Syntax {
@@ -169,7 +185,7 @@ func exportNames(functions []function) []string {
 	return names
 }
 
-func exports(pkg *packages.Package, file *ast.File) ([]function, []unsupportedExport) {
+func exports(pkg *packageAnalysis, file *ast.File) ([]function, []unsupportedExport) {
 	var functions []function
 	var unsupported []unsupportedExport
 	for _, decl := range file.Decls {
@@ -177,7 +193,7 @@ func exports(pkg *packages.Package, file *ast.File) ([]function, []unsupportedEx
 		if !ok || declaration.Recv != nil || !declaration.Name.IsExported() {
 			continue
 		}
-		object := pkg.TypesInfo.Defs[declaration.Name].(*types.Func)
+		object := pkg.Types.Scope().Lookup(declaration.Name.Name).(*types.Func)
 		fn, err := analyzeFunction(pkg, object)
 		if err != nil {
 			unsupported = append(unsupported, unsupportedExport{Name: object.Name(), Reason: err.Error(), object: object})
@@ -188,7 +204,7 @@ func exports(pkg *packages.Package, file *ast.File) ([]function, []unsupportedEx
 	return functions, unsupported
 }
 
-func analyzeFunction(pkg *packages.Package, object *types.Func) (function, error) {
+func analyzeFunction(pkg *packageAnalysis, object *types.Func) (function, error) {
 	sig := object.Signature()
 	if sig.Variadic() {
 		return function{}, fmt.Errorf("variadic parameters are unsupported")
@@ -202,7 +218,7 @@ func analyzeFunction(pkg *packages.Package, object *types.Func) (function, error
 		return function{}, fmt.Errorf("expected a return type of T or (T, error)")
 	}
 	qualifier := types.RelativeTo(pkg.Types)
-	walk := typeWalk{seen: make(map[types.Type]bool), cache: make(map[types.Type]mappedType)}
+	walk := pkg.newWalk()
 	result, err := walk.visit(results.At(0).Type(), qualifier)
 	if err != nil {
 		return function{}, fmt.Errorf("return type: %w", err)

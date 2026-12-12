@@ -13,12 +13,13 @@
     "check": "tsc --noEmit --runExternalCode",
     "test": "npm run build && npm run test:built",
     "test:built": "vitest run && npm run test:go",
+    "test:types": "vitest run --typecheck.only",
     "test:go": "go test ./...",
     "bench": "npm run build && node bench/calls.ts",
     "format": "oxfmt && golangci-lint fmt",
     "format:check": "oxfmt --check",
     "lint": "oxlint --deny-warnings && golangci-lint run",
-    "verify": "npm run format:check && npm run lint && npm run build && npm run check && npm run test:built"
+    "verify": "npm run format:check && npm run lint && npm run build && npm run check && npm run test:types && npm run test:built"
   },
   "devDependencies": {
     "@swc/cli": "0.8.2",

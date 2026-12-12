@@ -62,6 +62,12 @@ type runtimeModule struct {
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--editor" {
+		if err := serveEditor(os.Stdin, os.Stdout); err != nil {
+			fail(err)
+		}
+		return
+	}
 	var req request
 	if err := json.NewDecoder(os.Stdin).Decode(&req); err != nil {
 		fail(err)
@@ -84,24 +90,17 @@ func respond(req request) (any, error) {
 	if req.DependenciesOnly {
 		return loadDependencies(packages.Config{Dir: filepath.Dir(req.File)})
 	}
-	return analyze(req)
+	return new(packageLoader).analyze(req, "")
 }
 
-func analyze(req request) (any, error) {
-	config := &packages.Config{Dir: filepath.Dir(req.File), Mode: packages.LoadSyntax}
+func (session *packageLoader) analyze(req request, revision string) (any, error) {
+	config := &packages.Config{Dir: filepath.Dir(req.File), Mode: packages.LoadSyntax | packages.NeedModule}
 	if req.Content != nil {
 		config.Overlay = map[string][]byte{req.File: []byte(*req.Content)}
 	}
-	loaded, err := packages.Load(config, ".")
+	pkg, err := session.load(config, revision)
 	if err != nil {
 		return module{}, err
-	}
-	if len(loaded) != 1 {
-		return module{}, fmt.Errorf("expected one Go package for %s", req.File)
-	}
-	pkg := loaded[0]
-	if len(pkg.Errors) > 0 {
-		return module{}, pkg.Errors[0]
 	}
 	if pkg.Name == "main" {
 		return module{}, fmt.Errorf("cannot import a Go main package: %s", req.File)

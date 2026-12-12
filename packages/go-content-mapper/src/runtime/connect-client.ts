@@ -1,7 +1,6 @@
 import type { Agent } from "node:http";
 import type { DescMethodUnary } from "@bufbuild/protobuf";
 import type { WorkerModule } from "../contract.js";
-import { decodeResult, present } from "./protobuf.js";
 import type { WorkerClient } from "./worker-process.js";
 
 export async function connectClient(
@@ -25,9 +24,9 @@ export async function connectClient(
     acceptCompression: [],
   });
   const methods = new Map(module.signatures.map((signature, i) => [signature.name, service.methods[i]]));
-  return async (signature, input, signal) => {
-    const method = methods.get(signature.name);
-    if (method?.methodKind !== "unary") throw new Error("Missing unary Go method " + signature.name);
+  return async (name, input, signal) => {
+    const method = methods.get(name);
+    if (method?.methodKind !== "unary") throw new Error("Missing unary Go method " + name);
 
     try {
       const { message } = await transport.unary(
@@ -37,7 +36,8 @@ export async function connectClient(
         { authorization },
         input,
       );
-      return decodeResult(signature.result, present(message, "value"));
+      // Proto2 defaults can be inherited. Missing nullable results are Go nil.
+      return Object.hasOwn(message, "value") ? (message as Record<string, unknown>).value : undefined;
     } catch (error) {
       if (error instanceof ConnectError) throw new Error(error.rawMessage, { cause: error });
       throw error;

@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
+import { createWorker } from "../../packages/go-content-mapper/dist/runtime/worker-session.js";
 import type { Signature } from "../../packages/go-content-mapper/dist/types/signature.js";
-import { decodeResult, prepareArguments } from "../../packages/go-content-mapper/dist/runtime/protobuf.js";
+import { compileSignature } from "../../packages/go-content-mapper/dist/types/compile.js";
 
 const signature: Signature = {
   name: "Update",
@@ -8,19 +9,21 @@ const signature: Signature = {
   result: { kind: "slice", element: { kind: "int64" } },
 };
 
+const update = compileSignature(signature);
+
 test("validated arguments are independent from the objects passed by the caller", () => {
   const input = { count: 2n };
-  const args = prepareArguments(signature, [input]);
+  const args = update.encode([input]);
   input.count = 3n;
   expect(args).toEqual({ arg0: { field0: 2n } });
-  expect(() => prepareArguments(signature, [{}])).toThrow("argument 1.count is required");
-  expect(() => prepareArguments(signature, [{ count: 1 }])).toThrow("argument 1.count must be int");
+  expect(() => update.encode([{}])).toThrow("argument 1.count is required");
+  expect(() => update.encode([{ count: 1 }])).toThrow("argument 1.count must be int");
 });
 
 test("result decoding preserves nil, empty slices and full-width integers", () => {
-  expect(decodeResult(signature.result, undefined)).toBeNull();
-  expect(decodeResult(signature.result, { values: [] })).toEqual([]);
-  expect(decodeResult(signature.result, { values: [(1n << 63n) - 1n] })).toEqual([(1n << 63n) - 1n]);
+  expect(update.decode(undefined)).toBeNull();
+  expect(update.decode({ values: [] })).toEqual([]);
+  expect(update.decode({ values: [(1n << 63n) - 1n] })).toEqual([(1n << 63n) - 1n]);
 });
 
 test("input initialization inspects nested fields once and snapshots buffers", () => {
@@ -33,7 +36,8 @@ test("input initialization inspects nested fields once and snapshots buffers", (
     ],
     result: { kind: "void" },
   };
-  const input = prepareArguments(send, [
+  const upload = compileSignature(send);
+  const input = upload.encode([
     [
       {
         get body() {
@@ -46,7 +50,7 @@ test("input initialization inspects nested fields once and snapshots buffers", (
   data[0] = 0;
   expect(reads).toBe(1);
   expect(input).toEqual({ arg0: { values: [{ field0: new Uint8Array([1, 255]) }] } });
-  expect(() => prepareArguments(send, [[{ body: [] }]])).toThrow("argument 1[0].body");
+  expect(() => upload.encode([[{ body: [] }]])).toThrow("argument 1[0].body");
 });
 
 test("rejects ambiguous JS values before protobuf normalization", () => {
@@ -55,9 +59,85 @@ test("rejects ambiguous JS values before protobuf normalization", () => {
     params: [{ kind: "pointer", element: { kind: "int32" } }, { kind: "int64" }, { kind: "float32" }],
     result: { kind: "void" },
   };
-  expect(prepareArguments(call, [null, 1n, 0])).toEqual({ arg0: undefined, arg1: 1n, arg2: 0 });
-  expect(() => prepareArguments(call, [undefined, 1n, 0])).toThrow("argument 1");
-  expect(() => prepareArguments(call, ["42", 1n, 0])).toThrow("argument 1");
-  expect(() => prepareArguments(call, [0, 42, 0])).toThrow("argument 2");
-  expect(() => prepareArguments(call, [0, 42n, 1e-100])).toThrow("argument 3");
+  const send = compileSignature(call);
+  expect(send.encode([null, 1n, 0])).toEqual({ arg0: undefined, arg1: 1n, arg2: 0 });
+  expect(() => send.encode([undefined, 1n, 0])).toThrow("argument 1");
+  expect(() => send.encode(["42", 1n, 0])).toThrow("argument 1");
+  expect(() => send.encode([0, 42, 0])).toThrow("argument 2");
+  expect(() => send.encode([0, 42n, 1e-100])).toThrow("argument 3");
+});
+
+test("compiled codecs keep their original descriptors until a new revision is bound", () => {
+  const scalar: { kind: "int32" | "bool" } = { kind: "int32" };
+  const original: Signature = { name: "Echo", params: [scalar], result: scalar };
+  const before = compileSignature(original);
+  scalar.kind = "bool";
+  const after = compileSignature(original);
+  expect(before.encode([1])).toEqual({ arg0: 1 });
+  expect(before.decode(1)).toBe(1);
+  expect(() => before.encode([true])).toThrow("must be int32");
+  expect(() => after.decode(1)).toThrow("must be bool");
+  expect(after.encode([false])).toEqual({ arg0: false });
+});
+
+test("nullable map elements preserve nil, zero and prototype keys", () => {
+  const type = { kind: "map", element: { kind: "pointer", element: { kind: "int32" } } } as const;
+  const codec = compileSignature({ name: "Map", params: [type], result: type });
+  const value = { ["__proto__"]: 0, constructor: null, prototype: 1 };
+  expect(codec.decode(codec.encode([value]).arg0)).toStrictEqual(value);
+  expect(codec.decode({ values: [{ field1: "absent" }] })).toEqual({ absent: null });
+  expect(() => codec.encode([{ entry: undefined }])).toThrow('argument 1["entry"] must be int32');
+  expect(() => codec.encode([{ ["\ud800"]: 1 }])).toThrow("invalid string key");
+  expect(() => codec.encode([new Map()])).toThrow("string-keyed record");
+});
+
+test("nullable array wrappers preserve field presence and reject sparse input", () => {
+  const type = { kind: "array", length: 2, element: { kind: "pointer", element: { kind: "bool" } } } as const;
+  const codec = compileSignature({ name: "Pair", params: [type], result: type });
+  const inherited = Object.create({ field0: false });
+  expect(codec.decode({ values: [inherited, { field0: false }] })).toEqual([null, false]);
+  expect(() => codec.decode({ values: [{}] })).toThrow("Go worker result must have length 2");
+  expect(() => codec.encode([[null]])).toThrow("argument 1 must have length 2");
+  const pair: boolean[] = [];
+  pair[1] = true;
+  expect(() => codec.encode([pair])).toThrow("argument 1[0] is required");
+});
+
+test("variadic inputs distinguish omitted tails and validate each call", () => {
+  const codec = compileSignature({
+    name: "Log",
+    params: [{ kind: "string" }, { kind: "slice", element: { kind: "float32" } }],
+    variadic: true,
+    result: { kind: "void" },
+  });
+  expect(() => codec.encode([])).toThrow("at least 1 argument");
+  expect(codec.encode(["a"])).toStrictEqual({ arg0: "a", arg1: undefined });
+  expect(codec.encode(["a", 0, -0])).toStrictEqual({ arg0: "a", arg1: { values: [0, -0] } });
+  expect(() => codec.encode(["a", 1, 1e-100])).toThrow("argument 2[1] must be float32");
+  expect(codec.decode(undefined)).toBeUndefined();
+});
+
+test("worker revisions compile signatures once and reject invalid values before startup", async () => {
+  let reads = 0;
+  let starts = 0;
+  const descriptor = {
+    get kind(): "uint8" {
+      reads++;
+      return "uint8";
+    },
+  };
+  const worker = createWorker(
+    () => {
+      starts++;
+      throw new Error("unexpected worker startup");
+    },
+    { schema: "", signatures: [{ name: "Send", params: [descriptor], result: { kind: "void" } }] },
+  );
+  const boundReads = reads;
+  expect(boundReads).toBeGreaterThan(0);
+  for (const input of [-1, 256, 1.5]) {
+    await expect(worker.call("Send", [input])).rejects.toThrow("argument 1 must be uint8");
+  }
+  expect(reads).toBe(boundReads);
+  expect(starts).toBe(0);
 });

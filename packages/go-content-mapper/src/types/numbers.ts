@@ -33,8 +33,12 @@ const checks = Object.fromEntries(
   Object.entries(numericRules).map(([kind, rule]) => [kind, checker(rule)]),
 ) as Record<NumericKind, ReturnType<typeof checker>>;
 
-export function checkedNumber<K extends NumericKind>(kind: K, value: unknown, path: string): Primitive<K> {
-  const result = checks[kind](value);
-  if (result === undefined) throw new TypeError(`${path} must be ${kind}`);
-  return result as Primitive<K>;
+export function numericCheck<K extends NumericKind>(kind: K) {
+  if (!Object.hasOwn(checks, kind)) throw new TypeError("Unknown numeric type " + kind);
+  const check = checks[kind];
+  return (value: unknown, path: { toString(): string }): Primitive<K> => {
+    const result = check(value);
+    if (result === undefined) throw new TypeError(`${path} must be ${kind}`);
+    return result as Primitive<K>;
+  };
 }

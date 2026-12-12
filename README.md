@@ -3,7 +3,54 @@
 Import Go functions into TypeScript and execute them using a native Go worker.
 The TypeScript Content Mapper derives declarations from Go source for type
 checking and editor navigation. A Node preload handles development imports,
-and the build CLI bundles an application alongside its compiled workers.
+and production uses precompiled workers through a separate Node preload.
+
+## Node ESM applications
+
+Install the packed `go-content-mapper` dependency in the application. Keep
+TypeScript 7.1.1-rc and Go on the build host. Add this top-level entry to
+`tsconfig.json` alongside the existing compiler options.
+
+```json
+{
+  "contentMappers": [{ "package": "go-content-mapper", "extensions": [".go"] }]
+}
+```
+
+With `rootDir` set to `src` and `outDir` to `dist`, run the development entry
+with `node --watch --import go-content-mapper/register src/main.ts`.
+
+For a TypeScript build use these commands.
+
+```sh
+tsc --runExternalCode
+go-mapper build
+node --import go-content-mapper/prebuilt dist/main.js
+```
+
+SWC can emit ESM with TypeScript configured for type checking only. Keep
+relative Go imports intact and use a layout that mirrors the source tree.
+
+```sh
+tsc --noEmit --runExternalCode
+swc src -d dist --strip-leading-paths
+go-mapper build
+node --import go-content-mapper/prebuilt dist/main.js
+```
+
+The build reads emitted JavaScript and writes its artifacts under `.go/`
+in the output directory. It handles relative static imports, re-exports
+and literal dynamic imports. Use `--project` to select a tsconfig,
+`--out-dir` to override its output directory (default `dist`), and
+`--root-dir` to specify which source directory corresponds to that output.
+For SWC retaining the `src` prefix, the entry is `dist/src/main.js`.
+
+Deploy the entire output directory including `.go/` with the production
+dependencies. Build workers for the target OS and architecture. The preload
+looks for the nearest registration above each importer within its package.
+Keep the registration and its importers within the same package boundary.
+When upgrading from rewritten imports, use a clean output directory and
+force a fresh JavaScript emit before building the workers.
 
 ## Development
 
@@ -18,8 +65,8 @@ npm run verify
 `npm run verify` runs the same format, lint, build, type-check, and test
 steps as CI. Use `npm run format` to apply formatting.
 
-`npm run build` compiles the workspace package and the Go analyzer. The
-current build workflow resolves Go packages in this repository's Go module.
+`npm run build` compiles the workspace package and stages portable Go sources.
+Use `npm pack --workspace go-content-mapper` to create a local tarball.
 
 ## Call deadlines
 

@@ -1,0 +1,41 @@
+export type Transport = "json" | "connect";
+
+export type ValueType =
+  | { kind: "int" | "int32" | "int64" | "bool" | "string" }
+  | { kind: "slice"; element: ValueType }
+  | { kind: "struct"; fields?: Field[] };
+
+export interface Field {
+  name: string;
+  value: ValueType;
+}
+
+export type Value = null | number | bigint | boolean | string | Value[] | { [key: string]: Value };
+
+export interface Signature {
+  name: string;
+  params: ValueType[];
+  result: ValueType;
+}
+
+export interface ModuleExports {
+  names: string[];
+  unsupported?: { name: string; reason: string }[];
+}
+
+export interface MappedModule extends ModuleExports {
+  text: string;
+  mappings: [number, number, number, number, number, number][];
+}
+
+export interface WorkerModule {
+  schema?: string;
+  signatures: Signature[];
+}
+
+export interface AnalyzedModule extends MappedModule, WorkerModule {
+  package: string;
+  worker: string;
+  schemaNs?: number;
+  signatures: (Signature & { file: string })[];
+}

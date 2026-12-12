@@ -1,0 +1,6 @@
+/.go-mapper/
+/node_modules/
+/packages/*/dist/
+/dist/
+/tests/fixture-*/
+*.tsbuildinfo

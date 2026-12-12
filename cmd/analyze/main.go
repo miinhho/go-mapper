@@ -1,0 +1,201 @@
+package main
+
+import (
+	"bytes"
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"go/ast"
+	"go/types"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"text/template"
+	"time"
+
+	"golang.org/x/tools/go/packages"
+
+	"github.com/miinhho/go-mapper/internal/bridge"
+)
+
+//go:embed worker.go.tmpl
+var workerSource string
+
+var workerTemplate = template.Must(template.New("worker").Parse(workerSource))
+
+type request struct {
+	File      string
+	Content   *string
+	Runtime   bool
+	Transport string
+}
+
+type function struct {
+	bridge.Signature
+	object *types.Func
+}
+
+type unsupportedExport struct {
+	Name   string `json:"name"`
+	Reason string `json:"reason"`
+	object *types.Func
+}
+
+type module struct {
+	Text        string              `json:"text"`
+	Mappings    [][6]int            `json:"mappings"`
+	Names       []string            `json:"names"`
+	Unsupported []unsupportedExport `json:"unsupported,omitempty"`
+	Signatures  []bridge.Signature  `json:"signatures,omitempty"`
+	Package     string              `json:"package,omitempty"`
+	Worker      string              `json:"worker,omitempty"`
+	Schema      string              `json:"schema,omitempty"`
+	SchemaNs    int64               `json:"schemaNs,omitempty"`
+}
+
+func main() {
+	var req request
+	if err := json.NewDecoder(os.Stdin).Decode(&req); err != nil {
+		fail(err)
+	}
+	result, err := analyze(req)
+	if err != nil {
+		fail(err)
+	}
+	if err := json.NewEncoder(os.Stdout).Encode(result); err != nil {
+		fail(err)
+	}
+}
+
+func fail(err error) {
+	fmt.Fprintln(os.Stderr, err)
+	os.Exit(1)
+}
+
+func analyze(req request) (module, error) {
+	config := &packages.Config{Dir: filepath.Dir(req.File), Mode: packages.LoadSyntax}
+	if req.Content != nil {
+		config.Overlay = map[string][]byte{req.File: []byte(*req.Content)}
+	}
+	loaded, err := packages.Load(config, ".")
+	if err != nil {
+		return module{}, err
+	}
+	if len(loaded) != 1 {
+		return module{}, fmt.Errorf("expected one Go package for %s", req.File)
+	}
+	pkg := loaded[0]
+	if len(pkg.Errors) > 0 {
+		return module{}, pkg.Errors[0]
+	}
+	if pkg.Name == "main" {
+		return module{}, fmt.Errorf("cannot import a Go main package: %s", req.File)
+	}
+	for _, file := range pkg.Syntax {
+		if pkg.Fset.PositionFor(file.Pos(), false).Filename == req.File {
+			return makeModule(pkg, file, req)
+		}
+	}
+	return module{}, fmt.Errorf("file is excluded from the active Go build: %s", req.File)
+}
+
+func makeModule(pkg *packages.Package, file *ast.File, req request) (module, error) {
+	functions, unsupported := exports(pkg, file)
+	result := renderModule(pkg, req.File, functions, unsupported)
+	if !req.Runtime {
+		return result, nil
+	}
+
+	result.Package = pkg.PkgPath
+	for _, source := range pkg.Syntax {
+		if source != file {
+			siblings, _ := exports(pkg, source)
+			functions = append(functions, siblings...)
+		}
+	}
+	slices.SortFunc(functions, func(a, b function) int { return strings.Compare(a.Name, b.Name) })
+	for _, fn := range functions {
+		result.Signatures = append(result.Signatures, fn.Signature)
+	}
+	if req.Transport == "connect" {
+		start := time.Now()
+		var err error
+		result.Schema, err = makeSchema(result.Signatures)
+		if err != nil {
+			return module{}, err
+		}
+		result.SchemaNs = time.Since(start).Nanoseconds()
+	}
+	var worker bytes.Buffer
+	data := struct {
+		Package   string
+		Functions []function
+		Schema    string
+	}{pkg.PkgPath, functions, result.Schema}
+	if err := workerTemplate.Execute(&worker, data); err != nil {
+		return module{}, err
+	}
+	result.Worker = worker.String()
+	return result, nil
+}
+
+func exports(pkg *packages.Package, file *ast.File) ([]function, []unsupportedExport) {
+	var functions []function
+	var unsupported []unsupportedExport
+	for _, decl := range file.Decls {
+		declaration, ok := decl.(*ast.FuncDecl)
+		if !ok || declaration.Recv != nil || !declaration.Name.IsExported() {
+			continue
+		}
+		object := pkg.TypesInfo.Defs[declaration.Name].(*types.Func)
+		fn, err := analyzeFunction(pkg, object)
+		if err != nil {
+			unsupported = append(unsupported, unsupportedExport{Name: object.Name(), Reason: err.Error(), object: object})
+			continue
+		}
+		functions = append(functions, fn)
+	}
+	return functions, unsupported
+}
+
+func analyzeFunction(pkg *packages.Package, object *types.Func) (function, error) {
+	sig := object.Signature()
+	if sig.Variadic() {
+		return function{}, fmt.Errorf("variadic parameters are unsupported")
+	}
+	if sig.TypeParams().Len() > 0 {
+		return function{}, fmt.Errorf("generic functions are unsupported")
+	}
+	results := sig.Results()
+	if results.Len() == 0 || results.Len() > 2 ||
+		(results.Len() == 2 && !types.Identical(results.At(1).Type(), types.Universe.Lookup("error").Type())) {
+		return function{}, fmt.Errorf("expected a return type of T or (T, error)")
+	}
+	qualifier := types.RelativeTo(pkg.Types)
+	seen := make(map[types.Type]bool)
+	result, err := valueType(results.At(0).Type(), qualifier, seen)
+	if err != nil {
+		return function{}, fmt.Errorf("return type: %w", err)
+	}
+	fn := function{
+		Signature: bridge.Signature{
+			Name: object.Name(), Params: []bridge.Value{}, Result: result,
+			File: pkg.Fset.PositionFor(object.Pos(), false).Filename,
+		},
+		object: object,
+	}
+	for i := range sig.Params().Len() {
+		param := sig.Params().At(i)
+		wire, err := valueType(param.Type(), qualifier, seen)
+		if err != nil {
+			name := fmt.Sprintf("#%d", i+1)
+			if param.Name() != "" && param.Name() != "_" {
+				name = param.Name()
+			}
+			return function{}, fmt.Errorf("parameter %s: %w", name, err)
+		}
+		fn.Params = append(fn.Params, wire)
+	}
+	return fn, nil
+}

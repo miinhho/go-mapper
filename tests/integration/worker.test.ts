@@ -1,0 +1,91 @@
+import { join } from "node:path";
+import { expect, test } from "vitest";
+import { goProject, waitUntil } from "../support/go-project.js";
+import { runNode } from "../support/process.js";
+
+function childAlive(pid: number) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ESRCH") return false;
+    throw error;
+  }
+}
+
+test.each(["json", "connect"])("%s shares, restarts, and rebuilds a Go worker", async (transport) => {
+  const { directory } = await goProject({ lifecycle: true });
+  const result = runNode(["--import", "go-content-mapper/register", join(directory, "run.ts")], {
+    env: { ...process.env, GO_MAPPER_TRANSPORT: transport },
+  });
+  expect(result.status, result.stdout + result.stderr).toBe(0);
+  const { first, restarted, edited, value } = JSON.parse(result.stdout) as {
+    first: number; restarted: number; edited: number; value: number;
+  };
+  expect(value).toBe(42);
+  await waitUntil(() => ![first, restarted, edited].some(childAlive), "all Go workers to exit");
+});
+
+interface Integer {
+  bigint: string;
+}
+
+interface Rejection {
+  status: string;
+  reason: string;
+}
+
+interface Observed {
+  sum: number;
+  overflow: number;
+  quotient: number;
+  double: number;
+  version: string;
+  rejections: Rejection[];
+  min: Integer;
+  max: Integer;
+  slices: unknown[];
+  shapes: unknown[];
+  native: [Integer, Integer, unknown, Rejection[], unknown];
+}
+
+test.each(["json", "connect"])("%s preserves integers and structured values", (transport) => {
+  const result = runNode(["--import", "go-content-mapper/register", "tests/fixtures/native.ts"], {
+    env: { ...process.env, GO_MAPPER_TRANSPORT: transport },
+  });
+  expect(result.status, result.stdout + result.stderr).toBe(0);
+  const { sum, overflow, quotient, double, version, rejections, min, max, slices, shapes, native } =
+    JSON.parse(result.stdout) as Observed;
+  expect([sum, overflow, quotient, double]).toEqual([30, -2_147_483_648, 5, 42]);
+  expect(version).toMatch(/^go\d/);
+  expect(rejections).toEqual([
+    { status: "rejected", reason: "argument 1 must be int32" },
+    { status: "rejected", reason: "argument 1 must be int32" },
+    { status: "rejected", reason: "division by zero" },
+    { status: "rejected", reason: "argument 1 must be int64" },
+  ]);
+  expect([min, max]).toEqual([{ bigint: "-9223372036854775808" }, { bigint: "9223372036854775807" }]);
+  expect(slices).toEqual([null, [], [-4, 0, 2_147_483_647]]);
+  expect(shapes).toEqual([
+    { labels: null, counts: null, flags: null },
+    { labels: [], counts: [], flags: [] },
+    { labels: ["", "한글"], counts: [{ bigint: "0" }, min], flags: [false, true] },
+  ].map((input) => ({
+    ...input, items: [{ count: max, note: "" }], mask: [], ready: false, native: { bigint: "0" },
+  })));
+  const [nativeMin, nativeMax, roundTrip, badInput, emptyStruct] = native;
+  const largest = BigInt(nativeMax.bigint);
+  expect([2147483647n, 9223372036854775807n]).toContain(largest);
+  expect(BigInt(nativeMin.bigint)).toBe(-largest - 1n);
+  expect(roundTrip).toEqual({
+    items: [{ count: max, note: "한글" }],
+    labels: [], counts: [min], flags: null, mask: [], native: nativeMax, ready: true,
+  });
+  expect(badInput).toEqual([
+    { status: "rejected", reason: expect.stringMatching(/outside the range of int|must be int/) },
+    { status: "rejected", reason: "native must be nonnegative" },
+    { status: "rejected", reason: "argument 1.items[0].count must be int64" },
+    { status: "rejected", reason: "argument 1.items[0].note is required" },
+  ]);
+  expect(emptyStruct).toEqual({});
+});

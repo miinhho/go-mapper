@@ -1,0 +1,12 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "module": "nodenext",
+    "target": "es2024",
+    "types": ["node"],
+    "noEmit": true
+  },
+  "include": ["bench/**/*.ts", "tests/**/*.ts", "tools/**/*.ts", "vitest.config.ts"],
+  "exclude": ["tests/fixtures/invalid.ts", "tests/fixture-*"],
+  "contentMappers": [{ "package": "go-content-mapper", "extensions": [".go"] }]
+}

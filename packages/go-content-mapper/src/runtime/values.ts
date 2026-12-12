@@ -2,6 +2,11 @@ import { checkedNumber } from "./numbers.js";
 import type { Signature, Value, ValueType } from "../contract.js";
 
 export function prepareArguments(signature: Signature, args: readonly unknown[]): Value[] {
+  if (signature.variadic) {
+    const fixed = signature.params.length - 1;
+    if (args.length < fixed) throw new TypeError(`${signature.name} needs at least ${fixed} arguments`);
+    args = [...args.slice(0, fixed), args.length === fixed ? null : args.slice(fixed)];
+  }
   if (args.length !== signature.params.length) {
     throw new TypeError(`${signature.name} needs ${signature.params.length} arguments`);
   }

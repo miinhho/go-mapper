@@ -7,6 +7,10 @@ and production uses precompiled workers through a separate Node preload.
 
 Try the [Fastify CSV service](examples/fastify) to see a Go import in a Node API.
 
+Go functions returning no values or only `error` become `Promise<void>`.
+A non-nil trailing error rejects the promise. Typed variadic parameters
+accept separate arguments. Omitting the tail passes a nil slice.
+
 ## Numeric values
 
 Pass ordinary numbers for signed and unsigned integers up to 32 bits, and

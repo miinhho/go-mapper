@@ -113,6 +113,10 @@ func (w *moduleWriter) function(fn function) {
 		if i > 0 {
 			w.WriteString(", ")
 		}
+		rest := fn.Variadic && i == len(fn.Params)-1
+		if rest {
+			w.WriteString("...")
+		}
 		param := sig.Params().At(i)
 		if names[i] == param.Name() {
 			w.name(names[i], param)
@@ -120,11 +124,21 @@ func (w *moduleWriter) function(fn function) {
 			w.WriteString(names[i])
 		}
 		w.WriteString(": ")
-		w.writeType(param.Type(), wire)
+		if rest {
+			w.WriteString("globalThis.Array<")
+			w.writeType(param.Type().(*types.Slice).Elem(), *wire.Element)
+			w.WriteString(">")
+		} else {
+			w.writeType(param.Type(), wire)
+		}
 	}
 	w.mode = `"output"`
 	w.WriteString("): globalThis.Promise<")
-	w.writeType(sig.Results().At(0).Type(), fn.Result)
+	if fn.Result.Kind == "void" {
+		w.WriteString("void")
+	} else {
+		w.writeType(sig.Results().At(0).Type(), fn.Result)
+	}
 	w.WriteString(">;\n")
 }
 

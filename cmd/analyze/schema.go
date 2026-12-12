@@ -59,12 +59,13 @@ func makeSchema(functions []bridge.Signature) (string, error) {
 			}
 			request.Field = append(request.Field, arg)
 		}
-		result, err := messages.field(file, "value", 1, fn.Result)
-		if err != nil {
-			return "", err
-		}
-		response := &descriptorpb.DescriptorProto{
-			Name: proto.String(method + "Response"), Field: []*descriptorpb.FieldDescriptorProto{result},
+		response := &descriptorpb.DescriptorProto{Name: proto.String(method + "Response")}
+		if fn.Result.Kind != "void" {
+			result, err := messages.field(file, "value", 1, fn.Result)
+			if err != nil {
+				return "", err
+			}
+			response.Field = []*descriptorpb.FieldDescriptorProto{result}
 		}
 		file.MessageType = append(file.MessageType, request, response)
 		service.Method = append(service.Method, &descriptorpb.MethodDescriptorProto{

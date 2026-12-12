@@ -68,6 +68,9 @@ func serveConnect(fn Function, method protoreflect.MethodDescriptor, stream conn
 		return connect.NewError(connect.CodeFailedPrecondition, err.Error())
 	}
 	output := dynamicpb.NewMessage(method.Output())
+	if fn.Result.Kind == "void" {
+		return stream.Send(output)
+	}
 	field := method.Output().Fields().Get(0)
 	wire, err := encodeProto(fn.Result, reflect.ValueOf(value), field)
 	if err != nil {

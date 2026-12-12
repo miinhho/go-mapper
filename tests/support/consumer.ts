@@ -26,6 +26,7 @@ export async function consumer() {
     JSON.stringify({
       name: "fixture",
       private: true,
+      scripts: { build: "go-mapper build" },
       type: "module",
       devDependencies: { typescript: "7.1.1-rc" },
     }),
@@ -44,6 +45,8 @@ export async function consumer() {
   return {
     directory,
     put,
+    npm,
+    build: (...args: string[]) => run([npm, "run", "build", "--", ...args]),
     run,
     mod,
     read: (name: string) => readFile(join(directory, name), "utf8"),

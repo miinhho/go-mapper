@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 export const root = fileURLToPath(new URL("../../", import.meta.url));
 export const compiler = fileURLToPath(new URL("../../node_modules/typescript/bin/tsc", import.meta.url));
 export const bundleCli = fileURLToPath(
-  new URL("../../packages/go-content-mapper/dist/cli/build.js", import.meta.url),
+  new URL("../../packages/go-content-mapper/dist/cli/bundle.js", import.meta.url),
 );
 
 export function runNode(

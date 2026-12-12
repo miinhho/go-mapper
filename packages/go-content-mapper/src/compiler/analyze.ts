@@ -1,13 +1,12 @@
 import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
-import type { AnalyzedModule, MappedModule, Transport } from "../contract.js";
+import type { AnalyzedModule, MappedModule } from "../contract.js";
 import { analyzer, root } from "./workspace.js";
 
 interface AnalysisOptions {
   content?: string;
   runtime?: boolean;
-  transport?: Transport;
 }
 
 export function analyze(file: string, options: AnalysisOptions & { runtime: true }): AnalyzedModule;

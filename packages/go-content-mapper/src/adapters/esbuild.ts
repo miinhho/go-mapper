@@ -17,7 +17,7 @@ interface BundledWorker {
 }
 
 async function compileWorker(module: AnalyzedModule): Promise<BundledWorker> {
-  const artifact = await buildWorker(module.worker, "connect", { trimpath: true });
+  const artifact = await buildWorker(module.worker, { trimpath: true });
   try {
     const bytes = await readFile(artifact.binary);
     const digest = createHash("sha256").update(bytes).digest("hex");
@@ -41,7 +41,7 @@ export function goModulePlugin({
         packages.clear();
       });
       plugin.onLoad({ filter: /\.go$/ }, async ({ path }) => {
-        const module = analyze(path, { runtime: true, transport: "connect" });
+        const module = analyze(path, { runtime: true });
         if (module.names.length === 0) return { contents: moduleSource(module) };
         const key = JSON.stringify([dirname(path), module.package]);
         let artifact = packages.get(key);

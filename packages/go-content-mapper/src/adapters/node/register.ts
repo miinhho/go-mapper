@@ -15,16 +15,12 @@ registerHooks({
 
     const path = fileURLToPath(file);
     const stamp = packageStamp(path);
-    const transport = process.env.GO_MAPPER_TRANSPORT ?? "json";
-    if (transport !== "json" && transport !== "connect") {
-      throw new Error("Unknown Go bridge: " + transport);
-    }
-    const { names, unsupported, ...module } = analyze(path, { runtime: true, transport });
+    const { names, unsupported, ...module } = analyze(path, { runtime: true });
     const source = moduleSource(
       { names, unsupported },
       {
         imports: `import { bind } from ${JSON.stringify(runtime)};`,
-        expression: `bind(${JSON.stringify({ path, stamp, transport, module })})`,
+        expression: `bind(${JSON.stringify({ path, stamp, module })})`,
       },
     );
     return { format: "module", shortCircuit: true, source };

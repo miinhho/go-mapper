@@ -25,10 +25,9 @@ var workerSource string
 var workerTemplate = template.Must(template.New("worker").Parse(workerSource))
 
 type request struct {
-	File      string
-	Content   *string
-	Runtime   bool
-	Transport string
+	File    string
+	Content *string
+	Runtime bool
 }
 
 type function struct {
@@ -118,15 +117,13 @@ func makeModule(pkg *packages.Package, file *ast.File, req request) (module, err
 	for _, fn := range functions {
 		result.Signatures = append(result.Signatures, fn.Signature)
 	}
-	if req.Transport == "connect" {
-		start := time.Now()
-		var err error
-		result.Schema, err = makeSchema(result.Signatures)
-		if err != nil {
-			return module{}, err
-		}
-		result.SchemaNs = time.Since(start).Nanoseconds()
+	start := time.Now()
+	var err error
+	result.Schema, err = makeSchema(result.Signatures)
+	if err != nil {
+		return module{}, err
 	}
+	result.SchemaNs = time.Since(start).Nanoseconds()
 	var worker bytes.Buffer
 	data := struct {
 		Package   string

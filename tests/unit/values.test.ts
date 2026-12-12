@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import type { Signature } from "../../packages/go-content-mapper/dist/contract.js";
-import { decodeResult, prepareArguments } from "../../packages/go-content-mapper/dist/runtime/values.js";
+import { decodeResult } from "../../packages/go-content-mapper/dist/runtime/connect-client.js";
+import { prepareArguments } from "../../packages/go-content-mapper/dist/runtime/values.js";
 
 const signature: Signature = {
   name: "Update",
@@ -18,7 +19,7 @@ test("validated arguments are independent from the objects passed by the caller"
 });
 
 test("result decoding preserves nil, empty slices and full-width integers", () => {
-  expect(decodeResult(signature.result, undefined, true)).toBeNull();
-  expect(decodeResult(signature.result, { values: [] }, true)).toEqual([]);
-  expect(decodeResult(signature.result, ["9223372036854775807"])).toEqual([(1n << 63n) - 1n]);
+  expect(decodeResult(signature.result, undefined)).toBeNull();
+  expect(decodeResult(signature.result, { values: [] })).toEqual([]);
+  expect(decodeResult(signature.result, { values: [(1n << 63n) - 1n] })).toEqual([(1n << 63n) - 1n]);
 });

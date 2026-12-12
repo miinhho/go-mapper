@@ -2,7 +2,6 @@ import { execFile } from "node:child_process";
 import { mkdtemp, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import type { Transport } from "../contract.js";
 import { cache, executable, root } from "./workspace.js";
 
 const run = promisify(execFile);
@@ -14,11 +13,7 @@ export interface WorkerArtifact {
   remove(): Promise<void>;
 }
 
-export async function buildWorker(
-  worker: string,
-  transport: Transport,
-  { trimpath = false } = {},
-): Promise<WorkerArtifact> {
+export async function buildWorker(worker: string, { trimpath = false } = {}): Promise<WorkerArtifact> {
   const directory = await mkdtemp(join(cache, "worker-"));
   const source = join(directory, "main.go");
   const binary = join(directory, "worker" + executable);
@@ -29,7 +24,7 @@ export async function buildWorker(
   };
   try {
     await writeFile(source, worker);
-    const flags = transport === "connect" ? ["-tags", "gomapper_connect"] : [];
+    const flags: string[] = [];
     if (trimpath) flags.push("-trimpath");
     const started = performance.now();
     await run("go", ["build", ...flags, "-o", binary, source], { cwd: root, windowsHide: true });

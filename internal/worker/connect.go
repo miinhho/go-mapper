@@ -1,5 +1,3 @@
-//go:build gomapper_connect
-
 package worker
 
 import (

@@ -45,7 +45,6 @@ async function packagedApp(entry: string, workerCount: number) {
     Object.entries(process.env).filter(([key]) => !/^(PATH|NODE_PATH|NODE_OPTIONS|GO.*)$/i.test(key)),
   );
   env.PATH = emptyPath;
-  env.GO_MAPPER_TRANSPORT = "unused-in-a-prebuilt-app";
   const app = (...args: string[]) =>
     runNode([join(installDirectory, "app.mjs"), ...args], { cwd: inputDirectory, env });
   return { app, input, installDirectory, files };

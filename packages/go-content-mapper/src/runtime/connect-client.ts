@@ -1,8 +1,8 @@
 import type { Agent } from "node:http";
 import type { DescMethodUnary } from "@bufbuild/protobuf";
-import type { Value, ValueType, WorkerModule } from "../../contract.js";
-import { decodeResult } from "../values.js";
-import type { WorkerClient } from "../worker-process.js";
+import type { Value, ValueType, WorkerModule } from "../contract.js";
+import { prepareArgument } from "./values.js";
+import type { WorkerClient } from "./worker-process.js";
 
 export async function connectClient(
   module: WorkerModule,
@@ -14,7 +14,6 @@ export async function connectClient(
   const { createConnectTransport } = await import("@connectrpc/connect-node");
   const { createFileRegistry, fromBinary } = await import("@bufbuild/protobuf");
   const { FileDescriptorProtoSchema } = await import("@bufbuild/protobuf/wkt");
-  if (!module.schema) throw new Error("Missing Go worker descriptor");
   const descriptor = fromBinary(FileDescriptorProtoSchema, Buffer.from(module.schema, "base64"));
   const service = createFileRegistry(descriptor, () => undefined).getService("gomapper.Worker");
   if (!service) throw new Error("Missing Go worker service");
@@ -40,7 +39,7 @@ export async function connectClient(
         { authorization },
         input,
       );
-      return decodeResult(signature.result, "value" in message ? message.value : undefined, true);
+      return decodeResult(signature.result, "value" in message ? message.value : undefined);
     } catch (error) {
       if (error instanceof ConnectError) throw new Error(error.rawMessage, { cause: error });
       throw error;
@@ -68,5 +67,35 @@ function encodeProto(type: ValueType, value: Value): unknown {
     }
     default:
       return value;
+  }
+}
+
+export function decodeResult(type: ValueType, value: unknown): Value {
+  switch (type.kind) {
+    case "slice": {
+      if (value === undefined) return null;
+      if (
+        value === null ||
+        typeof value !== "object" ||
+        !("values" in value) ||
+        !Array.isArray(value.values)
+      ) {
+        throw new TypeError("Invalid slice returned by Go worker");
+      }
+      return value.values.map((item) => decodeResult(type.element, item));
+    }
+    case "struct": {
+      if (value === null || typeof value !== "object")
+        throw new TypeError("Invalid structure returned by Go worker");
+      const fields = value as Record<string, unknown>;
+      return Object.fromEntries(
+        (type.fields ?? []).map(({ name, value: member }, i) => [
+          name,
+          decodeResult(member, fields["field" + i]),
+        ]),
+      );
+    }
+    default:
+      return prepareArgument(type, value, "Go worker result");
   }
 }

@@ -7,7 +7,7 @@ export function prepareArguments(signature: Signature, args: readonly unknown[])
   return signature.params.map((type, i) => prepareArgument(type, args[i], `argument ${i + 1}`));
 }
 
-function prepareArgument(type: ValueType, value: unknown, path: string): Value {
+export function prepareArgument(type: ValueType, value: unknown, path: string): Value {
   switch (type.kind) {
     case "int32":
       if (typeof value === "number" && Number.isInteger(value) && value >= -2147483648 && value <= 2147483647)
@@ -48,35 +48,4 @@ function prepareArgument(type: ValueType, value: unknown, path: string): Value {
       throw new TypeError(`${path} must be an object`);
   }
   throw new TypeError(`${path} must be ${type.kind}`);
-}
-
-export function decodeResult(type: ValueType, value: unknown, protobuf = false): Value {
-  switch (type.kind) {
-    case "slice": {
-      const items = protobuf ? (value as { values?: unknown } | undefined)?.values : value;
-      if (items == null) return null;
-      if (!Array.isArray(items)) throw new TypeError("Invalid slice returned by Go worker");
-      return items.map((item) => decodeResult(type.element, item, protobuf));
-    }
-    case "struct": {
-      if (value === null || typeof value !== "object")
-        throw new TypeError("Invalid structure returned by Go worker");
-      const fields = value as Record<string, unknown>;
-      return Object.fromEntries(
-        (type.fields ?? []).map(({ name, value: member }, i) => [
-          name,
-          decodeResult(member, fields[protobuf ? `field${i}` : name], protobuf),
-        ]),
-      );
-    }
-    case "int":
-    case "int64":
-      return prepareArgument(
-        type,
-        typeof value === "string" && !protobuf ? BigInt(value) : value,
-        "Go worker result",
-      );
-    default:
-      return prepareArgument(type, value, "Go worker result");
-  }
 }

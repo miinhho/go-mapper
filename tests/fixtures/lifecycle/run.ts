@@ -4,6 +4,17 @@ import { setTimeout as delay } from "node:timers/promises";
 import { Crash, PID, Value, Wait, Waiting } from "./api.go";
 import { SiblingPID } from "./helper.go";
 
+process.env.GO_MAPPER_TEST_FAIL_START = "1";
+const opening = await Promise.allSettled([PID(), PID()]);
+assert.deepEqual(
+  opening.map((result) => result.status),
+  ["rejected", "rejected"],
+);
+for (const result of opening) {
+  if (result.status === "rejected") assert.match(String(result.reason), /Go worker stopped \(17\)/);
+}
+delete process.env.GO_MAPPER_TEST_FAIL_START;
+
 const first = await Promise.all([PID(), PID(), SiblingPID(), Value()]);
 assert.deepEqual(first, [first[0], first[0], first[0], 30]);
 

@@ -6,6 +6,12 @@ import (
 	"time"
 )
 
+func init() {
+	if os.Getenv("GO_MAPPER_TEST_FAIL_START") == "1" {
+		os.Exit(17)
+	}
+}
+
 func Echo(value Number) Number { return value }
 func Value() int32             { return siblingValue() }
 func PID() int32               { return int32(os.Getpid()) }

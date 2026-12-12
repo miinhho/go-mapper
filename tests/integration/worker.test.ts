@@ -13,11 +13,9 @@ function childAlive(pid: number) {
   }
 }
 
-test.each(["json", "connect"])("%s shares, restarts, and rebuilds a Go worker", async (transport) => {
+test("shares, restarts, and rebuilds a Go worker", async () => {
   const { directory } = await goProject({ lifecycle: true });
-  const result = runNode(["--import", "go-content-mapper/register", join(directory, "run.ts")], {
-    env: { ...process.env, GO_MAPPER_TRANSPORT: transport },
-  });
+  const result = runNode(["--import", "go-content-mapper/register", join(directory, "run.ts")]);
   expect(result.status, result.stdout + result.stderr).toBe(0);
   const { first, restarted, edited, value } = JSON.parse(result.stdout) as {
     first: number;
@@ -52,10 +50,8 @@ interface Observed {
   native: [Integer, Integer, unknown, Rejection[], unknown];
 }
 
-test.each(["json", "connect"])("%s preserves integers and structured values", (transport) => {
-  const result = runNode(["--import", "go-content-mapper/register", "tests/fixtures/native.ts"], {
-    env: { ...process.env, GO_MAPPER_TRANSPORT: transport },
-  });
+test("preserves integers and structured values", () => {
+  const result = runNode(["--import", "go-content-mapper/register", "tests/fixtures/native.ts"]);
   expect(result.status, result.stdout + result.stderr).toBe(0);
   const { sum, overflow, quotient, double, version, rejections, min, max, slices, shapes, native } =
     JSON.parse(result.stdout) as Observed;

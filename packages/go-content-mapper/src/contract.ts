@@ -1,5 +1,3 @@
-export type Transport = "json" | "connect";
-
 export type ValueType =
   | { kind: "int" | "int32" | "int64" | "bool" | "string" }
   | { kind: "slice"; element: ValueType }
@@ -29,7 +27,7 @@ export interface MappedModule extends ModuleExports {
 }
 
 export interface WorkerModule {
-  schema?: string;
+  schema: string;
   signatures: Signature[];
 }
 

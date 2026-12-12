@@ -53,4 +53,13 @@ func TestEditorSession(t *testing.T) {
 	if load("v3") == withImport {
 		t.Fatal("reused package with external inputs")
 	}
+	put("value.txt", "first")
+	put("b.go", "package editor\nimport _ \"embed\"\n//go:embed value.txt\nvar data string\n")
+	load("v4")
+	if err := os.Remove(filepath.Join(dir, "value.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := session.load(config, "v4"); err == nil {
+		t.Fatal("missing embed input was hidden by a stale package")
+	}
 }

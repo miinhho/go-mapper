@@ -1,5 +1,5 @@
 import { analyze } from "../compiler/analyze.js";
-import { watchGoSources } from "../compiler/sources.js";
+import { watchGoSources } from "./project.js";
 import { readMessages, writeMessage } from "./framing.js";
 
 function transform({ fileName, content }: { fileName: string; content: string }) {

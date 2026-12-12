@@ -5,77 +5,84 @@ import { goProject, waitUntil } from "../support/go-project.js";
 import { editor, startCompiler, stop } from "../support/tsc.js";
 import type { Location } from "../support/tsc.js";
 
-test("tsc watch recalculates an imported signature after a sibling edit and recovery", async () => {
-  const { directory, put, helper } = await goProject();
-  const child = startCompiler([
-    "--watch",
-    "--pretty",
-    "false",
-    "--preserveWatchOutput",
-    "--runExternalCode",
-    "-p",
-    join(directory, "tsconfig.json"),
-  ]);
-  let output = "";
-  child.stdout.on("data", (chunk: Buffer) => {
-    output += chunk.toString();
-  });
-  child.stderr.on("data", (chunk: Buffer) => {
-    output += chunk.toString();
-  });
-  try {
-    await waitUntil(() => output.includes("Found 0 errors"), "initial watch result");
-    const initial = output.length;
-    await put("helper.go", helper("int64"));
-    await waitUntil(() => /TS2345/.test(output.slice(initial)), "updated Go alias");
-    const edited = output.length;
-    await put("helper.go", helper());
-    await waitUntil(() => output.slice(edited).includes("Found 0 errors"), "recovered watch result");
-  } catch (error) {
-    throw new Error(`${String(error)}\n${output}`, { cause: error });
-  } finally {
-    await stop(child);
-  }
-});
+test.each([false, true])(
+  "tsc watch tracks helper edits and recovery (sibling package: %s)",
+  async (sibling) => {
+    const { directory, app, go, put, helper } = await goProject({ sibling });
+    const child = startCompiler([
+      "--watch",
+      "--pretty",
+      "false",
+      "--preserveWatchOutput",
+      "--runExternalCode",
+      "-p",
+      join(directory, app, "tsconfig.json"),
+    ]);
+    let output = "";
+    child.stdout.on("data", (chunk: Buffer) => {
+      output += chunk.toString();
+    });
+    child.stderr.on("data", (chunk: Buffer) => {
+      output += chunk.toString();
+    });
+    try {
+      await waitUntil(() => output.includes("Found 0 errors"), "initial watch result");
+      const initial = output.length;
+      await put(go + "helper.go", helper("int64"));
+      await waitUntil(() => /TS2345/.test(output.slice(initial)), "updated Go alias");
+      const edited = output.length;
+      await put(go + "helper.go", helper());
+      await waitUntil(() => output.slice(edited).includes("Found 0 errors"), "recovered watch result");
+    } catch (error) {
+      throw new Error(`${String(error)}\n${output}`, { cause: error });
+    } finally {
+      await stop(child);
+    }
+  },
+);
 
-test("editor diagnostics follow saved dependencies and unsaved Go overlays", async () => {
-  const { directory, put, api, helper } = await goProject();
-  const rpc = await editor();
-  const uri = (file: string) => pathToFileURL(join(directory, file)).href;
-  const notifyChange = () =>
-    rpc.notify("workspace/didChangeWatchedFiles", { changes: [{ uri: uri("helper.go"), type: 2 }] });
-  const issues = async () => (await rpc.diagnostics(uri("entry.ts"))).map((item) => Number(item.code));
-  try {
-    rpc.notify("textDocument/didOpen", {
-      textDocument: {
-        uri: uri("entry.ts"),
-        languageId: "typescript",
-        version: 1,
-        text: 'import { Echo } from "./api.go";\nconst output: number = await Echo(10);\nconsole.log(output);\n',
-      },
-    });
-    await waitUntil(async () => (await issues()).length === 0, "initial editor diagnostics");
-    await put("helper.go", helper("int64"));
-    notifyChange();
-    await waitUntil(async () => (await issues()).includes(2345), "saved Go signature update");
-    await put("helper.go", helper());
-    notifyChange();
-    await waitUntil(async () => (await issues()).length === 0, "cleared diagnostics");
+test.each([false, true])(
+  "editor tracks saved helpers and unsaved Go overlays (sibling package: %s)",
+  async (sibling) => {
+    const { directory, api, app, go, entry, alias, put, helper } = await goProject({ sibling });
+    const rpc = await editor();
+    const uri = (file: string) => pathToFileURL(join(directory, file)).href;
+    const notifyChange = () =>
+      rpc.notify("workspace/didChangeWatchedFiles", { changes: [{ uri: uri(go + "helper.go"), type: 2 }] });
+    const issues = async () =>
+      (await rpc.diagnostics(uri(app + "entry.ts"))).map((item) => Number(item.code));
+    try {
+      rpc.notify("textDocument/didOpen", {
+        textDocument: {
+          uri: uri(app + "entry.ts"),
+          languageId: "typescript",
+          version: 1,
+          text: entry,
+        },
+      });
+      await waitUntil(async () => (await issues()).length === 0, "initial editor diagnostics");
+      await put(go + "helper.go", helper("int64"));
+      notifyChange();
+      await waitUntil(async () => (await issues()).includes(2345), "saved Go signature update");
+      await put(go + "helper.go", helper());
+      notifyChange();
+      await waitUntil(async () => (await issues()).length === 0, "cleared diagnostics");
 
-    rpc.notify("textDocument/didOpen", {
-      textDocument: { uri: uri("api.go"), languageId: "go", version: 1, text: api },
-    });
-    rpc.notify("textDocument/didChange", {
-      textDocument: { uri: uri("api.go"), version: 2 },
-      contentChanges: [{ text: api.replace("Echo(value Number) Number", "Echo(value int64) int64") }],
-    });
-    await waitUntil(async () => (await issues()).includes(2345), "unsaved Go signature update");
-    rpc.notify("textDocument/didClose", { textDocument: { uri: uri("api.go") } });
-    await waitUntil(async () => (await issues()).length === 0, "discarded Go overlay");
-  } finally {
-    await rpc.close();
-  }
-});
+      rpc.notify("textDocument/didOpen", {
+        textDocument: { uri: uri(go + "api.go"), languageId: "go", version: 1, text: api },
+      });
+      rpc.notify("textDocument/didChange", {
+        textDocument: { uri: uri(go + "api.go"), version: 2 },
+        contentChanges: [{ text: api.replaceAll(alias, "int64") }],
+      });
+      await waitUntil(async () => (await issues()).includes(2345), "unsaved Go signature update");
+      rpc.notify("textDocument/didClose", { textDocument: { uri: uri(go + "api.go") } });
+      await waitUntil(async () => (await issues()).length === 0, "discarded Go overlay");
+    } finally {
+      await rpc.close();
+    }
+  },
+);
 
 test("named Go types and renamed fields resolve to declarations across sibling files", async () => {
   const { directory, put } = await goProject();

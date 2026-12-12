@@ -1,0 +1,15 @@
+version: "2"
+
+formatters:
+  enable:
+    - gofmt
+  exclusions:
+    paths:
+      - '^\.go-mapper/'
+      - '^node_modules/'
+
+linters:
+  exclusions:
+    paths:
+      - '^\.go-mapper/'
+      - '^node_modules/'

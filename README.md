@@ -7,15 +7,16 @@ and the build CLI bundles an application alongside its compiled workers.
 
 ## Development
 
-Use Node.js 24.13.1 or newer and Go 1.26 or newer. The workspace pins the
-TypeScript version used by the Content Mapper integration.
+Use Node.js 24.13.1 or newer, Go 1.26 or newer, and golangci-lint v2.16.0.
+The workspace pins the TypeScript version used by the Content Mapper integration.
 
 ```sh
 npm ci
-npm run check
-npm test
-npm run test:go
+npm run verify
 ```
+
+`npm run verify` runs the same format, lint, build, type-check, and test
+steps as CI. Use `npm run format` to apply formatting.
 
 `npm run build` compiles the workspace package and the Go analyzer. The
 current build workflow resolves Go packages in this repository's Go module.
@@ -23,6 +24,7 @@ current build workflow resolves Go packages in this repository's Go module.
 ## Bundle an application
 
 ```sh
+npm run build
 npm run bundle -- path/to/entry.ts --out-dir dist
 node dist/app.mjs
 ```

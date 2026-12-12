@@ -3,7 +3,9 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "workspaces": ["packages/go-content-mapper"],
+  "workspaces": [
+    "packages/go-content-mapper"
+  ],
   "engines": {
     "node": ">=24.13.1"
   },
@@ -11,13 +13,19 @@
     "build:analyzer": "node tools/build-analyzer.ts",
     "build": "npm run build --workspace go-content-mapper && npm run build:analyzer",
     "bundle": "node packages/go-content-mapper/dist/cli/build.js build",
-    "check": "npm run build && tsc --noEmit --runExternalCode",
-    "test": "npm run build && vitest run",
+    "check": "tsc --noEmit --runExternalCode",
+    "test": "vitest run && npm run test:go",
     "test:go": "go test ./... && go test -tags gomapper_connect ./...",
-    "bench": "npm run build && node bench/calls.ts"
+    "bench": "npm run build && node bench/calls.ts",
+    "format": "oxfmt && golangci-lint fmt",
+    "format:check": "oxfmt --check",
+    "lint": "oxlint --deny-warnings && golangci-lint run && golangci-lint run --build-tags gomapper_connect",
+    "verify": "npm run format:check && npm run lint && npm run build && npm run check && npm test"
   },
   "devDependencies": {
     "@types/node": "24.19.5",
+    "oxfmt": "0.82.0",
+    "oxlint": "1.97.0",
     "typescript": "7.1.1-rc",
     "vitest": "5.1.2"
   }

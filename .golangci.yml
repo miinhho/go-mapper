@@ -6,10 +6,10 @@ formatters:
   exclusions:
     paths:
       - '^\.go-mapper/'
-      - '^node_modules/'
+      - "^node_modules/"
 
 linters:
   exclusions:
     paths:
       - '^\.go-mapper/'
-      - '^node_modules/'
+      - "^node_modules/"

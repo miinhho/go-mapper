@@ -28,18 +28,31 @@ const results: {
 const ms = (value: number) => Number(value.toFixed(3));
 function percentiles(samples: number[]) {
   samples.sort((a, b) => a - b);
-  return { p50: ms(samples[Math.ceil(samples.length * 0.50) - 1]), p95: ms(samples[Math.ceil(samples.length * 0.95) - 1]) };
+  return {
+    p50: ms(samples[Math.ceil(samples.length * 0.5) - 1]),
+    p95: ms(samples[Math.ceil(samples.length * 0.95) - 1]),
+  };
 }
 
 async function open(mode: Transport) {
   const module = analyze(path, { runtime: true, transport: mode });
   const call = bind({ path, stamp, module, transport: mode });
   const timings = await call.measureStartup();
-  return { call, timings, descriptorBytes: Buffer.from(module.schema ?? "", "base64").length,
-    descriptorMs: ms((module.schemaNs ?? 0) / 1e6) };
+  return {
+    call,
+    timings,
+    descriptorBytes: Buffer.from(module.schema ?? "", "base64").length,
+    descriptorMs: ms((module.schemaNs ?? 0) / 1e6),
+  };
 }
 
-async function timed(samples: number[], call: ReturnType<typeof bind>, name: string, args: unknown[], expected: unknown) {
+async function timed(
+  samples: number[],
+  call: ReturnType<typeof bind>,
+  name: string,
+  args: unknown[],
+  expected: unknown,
+) {
   const start = performance.now();
   const value = await call(name, args);
   samples.push(performance.now() - start);
@@ -61,8 +74,13 @@ try {
     if (scratch.has(mode)) process.env.GOCACHE = scratch.get(mode);
     const { call, timings, descriptorMs, descriptorBytes } = await open(mode);
     const row = {
-      mode, coldBuildMs: coldBuild.get(mode), cachedBuildMs: ms(timings.buildMs),
-      spawnToReadyMs: ms(timings.startupMs), binaryBytes: timings.binaryBytes, descriptorBytes, descriptorMs,
+      mode,
+      coldBuildMs: coldBuild.get(mode),
+      cachedBuildMs: ms(timings.buildMs),
+      spawnToReadyMs: ms(timings.startupMs),
+      binaryBytes: timings.binaryBytes,
+      descriptorBytes,
+      descriptorMs,
     };
     results.push({ row, call, add: [], array: [], concurrent: [] });
   }
@@ -87,10 +105,24 @@ try {
       await Promise.all(Array.from({ length: parallel }, () => timed(concurrent, call, "Add", [10, 20], 30)));
     }
   }
-  console.log(JSON.stringify({ rounds, arrayElements: values.length, parallel, batches,
-    methods: results.map(({ row, add, array, concurrent }) => ({
-    ...row, addMs: percentiles(add), arrayMs: percentiles(array), parallelAddMs: percentiles(concurrent),
-  })) }, null, 2));
+  console.log(
+    JSON.stringify(
+      {
+        rounds,
+        arrayElements: values.length,
+        parallel,
+        batches,
+        methods: results.map(({ row, add, array, concurrent }) => ({
+          ...row,
+          addMs: percentiles(add),
+          arrayMs: percentiles(array),
+          parallelAddMs: percentiles(concurrent),
+        })),
+      },
+      null,
+      2,
+    ),
+  );
 } finally {
   await closeWorkers();
   if (stdCache === undefined) delete process.env.GOCACHE;

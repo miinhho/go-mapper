@@ -43,7 +43,9 @@ export interface Diagnostic {
 export async function editor() {
   const child = startCompiler(["--lsp", "--stdio"]);
   let stderr = "";
-  child.stderr.on("data", (chunk: Buffer) => { stderr += chunk.toString(); });
+  child.stderr.on("data", (chunk: Buffer) => {
+    stderr += chunk.toString();
+  });
   let nextId = 0;
   const pending = new Map<number, (message: Packet) => void>();
   const send = (message: object) => writeMessage(child.stdin, { jsonrpc: "2.0", ...message });
@@ -51,32 +53,35 @@ export async function editor() {
     const message = packet as Packet;
     if (message.id === undefined) return;
     if (message.method) {
-      const result = message.method === "workspace/configuration" ? message.params?.items?.map(() => null) ?? [] : null;
+      const result =
+        message.method === "workspace/configuration" ? (message.params?.items?.map(() => null) ?? []) : null;
       send({ id: message.id, result });
     } else {
       pending.get(message.id)?.(message);
     }
   });
   const notify = (method: string, params: object) => send({ method, params });
-  const request = <T = unknown>(method: string, params?: object): Promise<T> => new Promise((resolve, reject) => {
-    const id = ++nextId;
-    const timer = setTimeout(() => {
-      pending.delete(id);
-      reject(new Error(`LSP did not answer ${method}\n${stderr}`));
-    }, 20_000);
-    pending.set(id, (message) => {
-      clearTimeout(timer);
-      pending.delete(id);
-      if (message.error) reject(new Error(message.error.message));
-      else resolve(message.result as T);
+  const request = <T = unknown>(method: string, params?: object): Promise<T> =>
+    new Promise((resolve, reject) => {
+      const id = ++nextId;
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        reject(new Error(`LSP did not answer ${method}\n${stderr}`));
+      }, 20_000);
+      pending.set(id, (message) => {
+        clearTimeout(timer);
+        pending.delete(id);
+        if (message.error) reject(new Error(message.error.message));
+        else resolve(message.result as T);
+      });
+      send({ id, method, params });
     });
-    send({ id, method, params });
-  });
 
   try {
     const rootUri = pathToFileURL(root).href;
     await request("initialize", {
-      processId: process.pid, rootUri,
+      processId: process.pid,
+      rootUri,
       workspaceFolders: [{ uri: rootUri, name: "go-mapper" }],
       capabilities: { workspace: { didChangeWatchedFiles: { dynamicRegistration: true } } },
       initializationOptions: { runExternalCode: true },
@@ -90,7 +95,8 @@ export async function editor() {
     notify,
     request,
     async diagnostics(uri: string) {
-      return (await request<{ items: Diagnostic[] }>("textDocument/diagnostic", { textDocument: { uri } })).items;
+      return (await request<{ items: Diagnostic[] }>("textDocument/diagnostic", { textDocument: { uri } }))
+        .items;
     },
     async close() {
       try {

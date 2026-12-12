@@ -27,7 +27,11 @@ const revisions = new Set<Revision>();
 
 function makeRevision(stamp: string, module: AnalyzedModule, transport: Transport): Revision {
   const revision: Revision = {
-    stamp, module, transport, active: 0, retired: false,
+    stamp,
+    module,
+    transport,
+    active: 0,
+    retired: false,
     signatures: new Map(module.signatures.map((item) => [item.name, item])),
   };
   revisions.add(revision);
@@ -44,7 +48,8 @@ function getSession(revision: Revision): Promise<WorkerSession> {
     revision.artifact = undefined;
     throw error;
   });
-  const createClient: ClientFactory = transport === "connect" ? (...options) => connectClient(module, ...options) : jsonClient;
+  const createClient: ClientFactory =
+    transport === "connect" ? (...options) => connectClient(module, ...options) : jsonClient;
   const opening = revision.artifact.then((artifact) => startWorker(artifact.binary, createClient, forget));
   revision.session = opening;
   opening.catch(forget);
@@ -75,7 +80,12 @@ process.once("beforeExit", () => {
   closeWorkers().catch((error) => process.emitWarning(error));
 });
 
-export function bind({ path, stamp, module, transport }: {
+export function bind({
+  path,
+  stamp,
+  module,
+  transport,
+}: {
   path: string;
   stamp: string;
   module: AnalyzedModule;

@@ -28,14 +28,18 @@ async function compileWorker(module: AnalyzedModule): Promise<BundledWorker> {
 }
 
 /** Bundle calls to a Go worker. Emit each worker beside the JavaScript that imports it. */
-export function goModulePlugin({ emitWorker }: {
+export function goModulePlugin({
+  emitWorker,
+}: {
   emitWorker(name: string, bytes: Uint8Array): void | Promise<void>;
 }): Plugin {
   return {
     name: "go-content-mapper",
     setup(plugin) {
       const packages = new Map<string, Promise<BundledWorker>>();
-      plugin.onStart(() => { packages.clear(); });
+      plugin.onStart(() => {
+        packages.clear();
+      });
       plugin.onLoad({ filter: /\.go$/ }, async ({ path }) => {
         const module = analyze(path, { runtime: true, transport: "connect" });
         if (module.names.length === 0) return { contents: moduleSource(module) };

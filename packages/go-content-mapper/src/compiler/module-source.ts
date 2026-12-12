@@ -1,6 +1,9 @@
 import type { ModuleExports } from "../contract.js";
 
-export function moduleSource({ names, unsupported = [] }: ModuleExports, binding?: { imports: string; expression: string }): string {
+export function moduleSource(
+  { names, unsupported = [] }: ModuleExports,
+  binding?: { imports: string; expression: string },
+): string {
   const lines = ["export {};"];
   if (names.length > 0) {
     if (!binding) throw new Error("Go exports require a runtime binding");
@@ -10,7 +13,9 @@ export function moduleSource({ names, unsupported = [] }: ModuleExports, binding
     }
   }
   for (const { name, reason } of unsupported) {
-    lines.push(`export const ${name} = globalThis.Object.freeze({ unsupportedGoExport: ${JSON.stringify(reason)} });`);
+    lines.push(
+      `export const ${name} = globalThis.Object.freeze({ unsupportedGoExport: ${JSON.stringify(reason)} });`,
+    );
   }
   return lines.join("\n");
 }

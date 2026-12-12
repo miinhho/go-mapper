@@ -11,7 +11,11 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { Signature, Value } from "../contract.js";
 
 export type WorkerClient = (signature: Signature, args: Value[], signal: AbortSignal) => Promise<Value>;
-export type ClientFactory = (baseUrl: string, agent: Agent, authorization: string) => WorkerClient | Promise<WorkerClient>;
+export type ClientFactory = (
+  baseUrl: string,
+  agent: Agent,
+  authorization: string,
+) => WorkerClient | Promise<WorkerClient>;
 
 export interface WorkerSession {
   pid?: number;
@@ -31,7 +35,11 @@ function disconnected(error: unknown): boolean {
   return false;
 }
 
-export async function startWorker(binary: string, createClient: ClientFactory, onExit: () => void): Promise<WorkerSession> {
+export async function startWorker(
+  binary: string,
+  createClient: ClientFactory,
+  onExit: () => void,
+): Promise<WorkerSession> {
   const directory = await mkdtemp(join(tmpdir(), "go-mapper-session-"));
   const ready = join(directory, "ready");
   const token = randomBytes(24).toString("hex");
@@ -39,13 +47,16 @@ export async function startWorker(binary: string, createClient: ClientFactory, o
   const controller = new AbortController();
   const started = performance.now();
   const child = spawn(binary, [], {
-    cwd: process.cwd(), windowsHide: true,
+    cwd: process.cwd(),
+    windowsHide: true,
     env: { ...process.env, GO_MAPPER_READY: ready, GO_MAPPER_TOKEN: token },
     stdio: ["pipe", "inherit", "inherit"],
   });
   child.stdin.on("error", () => {});
   let failure: Error | undefined;
-  child.once("error", (error) => { failure = error; });
+  child.once("error", (error) => {
+    failure = error;
+  });
   const closed = new Promise<void>((done) => {
     child.once("close", (code, signal) => {
       failure ??= new Error("Go worker stopped (" + (signal ?? code) + ")");
@@ -66,7 +77,7 @@ export async function startWorker(binary: string, createClient: ClientFactory, o
     }
   };
   let stopping: Promise<void> | undefined;
-  const stop = () => stopping ??= shutdown();
+  const stop = () => (stopping ??= shutdown());
 
   try {
     let address;
@@ -98,7 +109,11 @@ export async function startWorker(binary: string, createClient: ClientFactory, o
   }
 }
 
-export async function invokeWorker(session: WorkerSession, signature: Signature, args: Value[]): Promise<Value> {
+export async function invokeWorker(
+  session: WorkerSession,
+  signature: Signature,
+  args: Value[],
+): Promise<Value> {
   const signal = AbortSignal.any([session.signal, AbortSignal.timeout(timeout)]);
   try {
     return await session.send(signature, args, signal);

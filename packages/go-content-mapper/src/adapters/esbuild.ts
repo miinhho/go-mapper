@@ -6,6 +6,7 @@ import type { Metafile, Plugin } from "esbuild";
 import type { AnalyzedModule, WorkerModule } from "../contract.js";
 import { analyze } from "../compiler/analyze.js";
 import { moduleSource } from "../compiler/module-source.js";
+import { buildWatchInputs } from "../compiler/sources.js";
 import { buildWorker } from "../compiler/worker-build.js";
 import { executable } from "../compiler/workspace.js";
 
@@ -62,7 +63,7 @@ export function goModulePlugin(): Plugin {
       });
       plugin.onLoad({ filter: /\.go$/, namespace: "file" }, ({ path }) => {
         const module = analyze(path, { runtime: true });
-        const { directories: watchDirs, files: watchFiles } = module.dependencies;
+        const { watchDirs, watchFiles } = buildWatchInputs(path, module.dependencies);
         if (module.names.length === 0) {
           return { contents: moduleSource(module), watchDirs, watchFiles };
         }

@@ -14,10 +14,11 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { build } from "esbuild";
+import { build, context } from "esbuild";
+import type { BuildResult } from "esbuild";
 import { goModulePlugin } from "go-content-mapper/esbuild";
 import { expect, onTestFinished, test } from "vitest";
-import { goProject } from "../support/go-project.js";
+import { goProject, waitUntil } from "../support/go-project.js";
 import { bundleCli, runNode } from "../support/process.js";
 
 async function packagedApp(entry: string, workerCount: number) {
@@ -211,4 +212,66 @@ test("the esbuild plugin writes runnable Go worker assets directly", async () =>
   if (process.platform !== "win32") expect((await stat(join(scratch, workers[0]))).mode & 0o111).toBe(0o111);
   const result = runNode([join(scratch, "entry.mjs")]);
   expect(result).toMatchObject({ status: 0, stdout: expect.stringMatching(/^30\r?\n$/) });
+});
+
+test("esbuild watch rebuilds for newly embedded files and edits to go.work", async () => {
+  const { directory, put } = await goProject();
+  await put(
+    "assets.go",
+    `package fixture
+import "embed"
+//go:embed data/*.txt
+var embedded embed.FS
+func Count() (int32, error) {
+  items, err := embedded.ReadDir("data")
+  return int32(len(items)), err
+}
+`,
+  );
+  await put("data/first.txt", "first");
+  await put("entry.ts", 'import { Count } from "./assets.go";\nconsole.log(await Count());\n');
+  const workspace = "go 1.26.0\nuse ../..\n";
+  await put("go.work", workspace);
+  const revisions: BuildResult[] = [];
+  const watcher = await context({
+    absWorkingDir: directory,
+    bundle: true,
+    entryPoints: ["entry.ts"],
+    format: "esm",
+    outdir: "bundle",
+    platform: "node",
+    write: false,
+    plugins: [
+      goModulePlugin(),
+      {
+        name: "record-builds",
+        setup(plugin) {
+          plugin.onEnd((result) => {
+            revisions.push(result);
+          });
+        },
+      },
+    ],
+  });
+
+  const revision = async (index: number) => {
+    await waitUntil(() => revisions.length > index, "esbuild revision " + (index + 1));
+    const build = revisions[index];
+    expect(build.errors).toEqual([]);
+    const worker = build.outputFiles?.find((file) => /[/\\]worker-/.test(file.path));
+    expect(worker).toBeDefined();
+    return worker?.path;
+  };
+
+  try {
+    await watcher.watch();
+    const firstWorker = await revision(0);
+    await put("data/second.txt", "second");
+    const secondWorker = await revision(1);
+    expect(secondWorker).not.toBe(firstWorker);
+    await put("go.work", workspace + "// workspace edited\n");
+    expect(await revision(2)).toBe(secondWorker);
+  } finally {
+    await watcher.dispose();
+  }
 });

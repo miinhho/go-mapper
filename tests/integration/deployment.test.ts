@@ -1,8 +1,23 @@
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, mkdtemp, readdir, rm, rmdir, writeFile } from "node:fs/promises";
+import {
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  realpath,
+  rename,
+  rm,
+  rmdir,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { build } from "esbuild";
+import { goModulePlugin } from "go-content-mapper/esbuild";
 import { expect, onTestFinished, test } from "vitest";
+import { goProject } from "../support/go-project.js";
 import { bundleCli, runNode } from "../support/process.js";
 
 async function packagedApp(entry: string, workerCount: number) {
@@ -26,12 +41,13 @@ async function packagedApp(entry: string, workerCount: number) {
   await mkdir(emptyPath);
   const build = runNode([bundleCli, "build", entry, "--out-dir", buildDirectory]);
   expect(build.status, build.stdout + build.stderr).toBe(0);
-  const files = await readdir(buildDirectory);
-  for (const file of files) disposable.add(join(buildDirectory, file));
+  const published = await readdir(buildDirectory);
+  for (const file of published) disposable.add(join(buildDirectory, file));
+  const files = published.filter((file) => file !== ".go-mapper-build");
   expect(files).toHaveLength(workerCount + 1);
   expect(files).toContain("app.mjs");
   for (const file of files) {
-    if (file !== "app.mjs") expect(file).toMatch(/^worker-[a-f0-9]{64}(?:\.exe)?$/);
+    if (file !== "app.mjs") expect(file).toMatch(/^worker-[A-Z0-9]{8}(?:\.exe)?$/);
     const destination = join(installDirectory, file);
     disposable.add(destination);
     await copyFile(join(buildDirectory, file), destination);
@@ -86,4 +102,113 @@ test("packaged calls preserve native integers and structure arguments", async ()
   expect(roundTrip.native).toEqual(nativeMax);
   expect(roundTrip.items).toEqual([{ count: { bigint: "9223372036854775807" }, note: "한글" }]);
   expect(rejected[1].reason).toBe("native must be nonnegative");
+});
+
+test("checks the selected entry and replaces only managed bundle output", async () => {
+  const { directory, helper, put } = await goProject();
+  const scratch = await mkdtemp(join(await realpath(tmpdir()), "go-mapper-rebuild-"));
+  onTestFinished(async () => {
+    expect(dirname(await realpath(scratch))).toBe(await realpath(tmpdir()));
+    await rm(scratch, { recursive: true, force: true });
+  });
+  const output = join(scratch, "app");
+  const entry = join(directory, "entry.ts");
+  const runBuild = (...flags: string[]) =>
+    runNode([bundleCli, "build", entry, "--out-dir", output, ...flags]);
+  const runApp = () => runNode([join(output, "app.mjs")]);
+  const workerFiles = async () => (await readdir(output)).filter((file) => file.startsWith("worker-"));
+  const program = 'import { Value } from "./api.go";\nconsole.log(await Value());\n';
+  const invalid =
+    'import { Value } from "./api.go";\nconst value: string = await Value();\nconsole.log(value);\n';
+
+  await put("entry.ts", invalid);
+  const failedFirst = runBuild();
+  expect(failedFirst.status).toBe(1);
+  expect(failedFirst.stderr).toContain("TS2322");
+  await expect(readdir(output)).rejects.toMatchObject({ code: "ENOENT" });
+
+  await put("entry.ts", program);
+  await put("other.ts", "export {};\n");
+  await put("tsconfig.other.json", JSON.stringify({ files: ["other.ts"] }));
+  const excluded = runBuild("--project", join(directory, "tsconfig.other.json"));
+  expect(excluded.status).toBe(1);
+  expect(excluded.stderr).toContain("does not include");
+
+  await put("entry.ts", 'import { GetValue } from "go-fixture-value";\nconsole.log(await GetValue());\n');
+  await put("value-alias.ts", 'export { Value as GetValue } from "./api.go";\n');
+  await put(
+    "tsconfig.alias.json",
+    JSON.stringify({
+      extends: "./tsconfig.json",
+      compilerOptions: { paths: { "go-fixture-value": ["./value-alias.ts"] } },
+    }),
+  );
+  const built = runBuild("--project", join(directory, "tsconfig.alias.json"));
+  expect(built.status, built.stderr).toBe(0);
+  expect(runApp()).toMatchObject({ status: 0, stdout: expect.stringMatching(/^30\r?\n$/) });
+  const firstWorkers = await workerFiles();
+  expect(firstWorkers).toHaveLength(1);
+
+  await put("entry.ts", invalid);
+  const failedUpdate = runBuild();
+  expect(failedUpdate.status).toBe(1);
+  expect(failedUpdate.stderr).toContain("TS2322");
+  expect(await workerFiles()).toEqual(firstWorkers);
+  expect(runApp()).toMatchObject({ status: 0, stdout: expect.stringMatching(/^30\r?\n$/) });
+
+  const [firstWorker] = firstWorkers;
+  const legacyName = (bytes: Uint8Array) =>
+    "worker-" +
+    createHash("sha256").update(bytes).digest("hex") +
+    (firstWorker.endsWith(".exe") ? ".exe" : "");
+  const legacyWorker = legacyName(await readFile(join(output, firstWorker)));
+  await rename(join(output, firstWorker), join(output, legacyWorker));
+  const app = join(output, "app.mjs");
+  await writeFile(app, (await readFile(app, "utf8")).replaceAll(firstWorker, legacyWorker));
+  const obsolete = Buffer.from("obsolete legacy worker");
+  await writeFile(join(output, legacyName(obsolete)), obsolete);
+  await rm(join(output, ".go-mapper-build"));
+  expect(await workerFiles()).toHaveLength(2);
+
+  await put("entry.ts", program);
+  await put("helper.go", helper().replace("return 30", "return 42"));
+  const rebuilt = runBuild();
+  expect(rebuilt.status, rebuilt.stderr).toBe(0);
+  expect(runApp()).toMatchObject({ status: 0, stdout: expect.stringMatching(/^42\r?\n$/) });
+  const updatedWorkers = await workerFiles();
+  expect(updatedWorkers).toHaveLength(1);
+  expect(updatedWorkers).not.toEqual(firstWorkers);
+
+  const unrelated = join(output, "keep.txt");
+  await writeFile(unrelated, "keep");
+  const refused = runBuild();
+  expect(refused.status).toBe(1);
+  expect(refused.stderr).toContain("does not manage");
+  expect(await readFile(unrelated, "utf8")).toBe("keep");
+  expect(await workerFiles()).toEqual(updatedWorkers);
+});
+
+test("the esbuild plugin writes runnable Go worker assets directly", async () => {
+  const { directory, put } = await goProject();
+  await put("entry.ts", 'import { Value } from "./api.go";\nconsole.log(await Value());\n');
+  const scratch = await mkdtemp(join(await realpath(tmpdir()), "go-mapper-plugin-"));
+  onTestFinished(async () => {
+    expect(dirname(await realpath(scratch))).toBe(await realpath(tmpdir()));
+    await rm(scratch, { recursive: true, force: true });
+  });
+  await build({
+    absWorkingDir: directory,
+    bundle: true,
+    entryPoints: ["entry.ts"],
+    format: "esm",
+    outExtension: { ".js": ".mjs" },
+    outdir: scratch,
+    platform: "node",
+    plugins: [goModulePlugin()],
+  });
+  const workers = (await readdir(scratch)).filter((file) => file.startsWith("worker-"));
+  expect(workers).toHaveLength(1);
+  if (process.platform !== "win32") expect((await stat(join(scratch, workers[0]))).mode & 0o111).toBe(0o111);
+  const result = runNode([join(scratch, "entry.mjs")]);
+  expect(result).toMatchObject({ status: 0, stdout: expect.stringMatching(/^30\r?\n$/) });
 });

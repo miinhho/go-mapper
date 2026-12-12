@@ -29,6 +29,10 @@ npm run bundle -- path/to/entry.ts --out-dir dist
 node dist/app.mjs
 ```
 
+The build uses the nearest `tsconfig.json` and requires it to include the entry point.
+Pass `--project <tsconfig>` to specify a different project. Use a dedicated
+output directory for each application so a rebuild can replace its previous bundle.
+
 Deploy the JavaScript bundle with the worker executables it references. The
 target needs Node.js and compatible worker binaries for its OS and
 architecture.

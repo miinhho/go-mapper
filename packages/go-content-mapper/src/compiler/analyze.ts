@@ -18,13 +18,25 @@ export function analyze(file: string, options: AnalysisOptions = {}): MappedModu
 
 function invokeAnalyzer(file: string, options: AnalysisOptions & { dependenciesOnly?: boolean }) {
   const original = realpathSync(resolve(file));
-  const output = execFileSync(analyzer, [], {
-    cwd: root,
-    encoding: "utf8",
-    input: JSON.stringify({ file: original, ...options }),
-    stdio: ["pipe", "pipe", "pipe"],
-    windowsHide: true,
-  });
+  const maxBuffer = 8 * 1024 * 1024;
+  let output: string;
+  try {
+    output = execFileSync(analyzer, [], {
+      cwd: root,
+      maxBuffer,
+      encoding: "utf8",
+      input: JSON.stringify({ file: original, ...options }),
+      stdio: ["pipe", "pipe", "pipe"],
+      windowsHide: true,
+    });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOBUFS") {
+      throw new Error("Go analyzer output exceeds 8 MiB. Reduce exported types or split the package.", {
+        cause: error,
+      });
+    }
+    throw error;
+  }
   return JSON.parse(output) as unknown;
 }
 

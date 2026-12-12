@@ -14,6 +14,9 @@ import (
 )
 
 func main() {
+	{{- range .Structs}}
+	value{{.StructID}} := {{template "definition" .}}
+	{{- end}}
 	if err := worker.Serve([]worker.Function{
 		{{- range .Functions}}
 		worker.Bind(
@@ -31,6 +34,9 @@ func main() {
 	}
 }
 {{define "value" -}}
+{{if .StructID}}value{{.StructID}}{{else}}{{template "definition" .}}{{end}}
+{{- end}}
+{{define "definition" -}}
 bridge.Value{
 	Kind: {{printf "%q" .Kind}},
 	{{- with .Element}}

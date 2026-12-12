@@ -131,6 +131,7 @@ func makeWorkerModule(pkg *packages.Package, file *ast.File, dependencies source
 		}
 	}
 	slices.SortFunc(functions, func(a, b function) int { return strings.Compare(a.Name, b.Name) })
+	structs := indexStructs(functions)
 	result.Signatures = make([]bridge.Signature, 0, len(functions))
 	for _, fn := range functions {
 		result.Signatures = append(result.Signatures, fn.Signature)
@@ -146,8 +147,9 @@ func makeWorkerModule(pkg *packages.Package, file *ast.File, dependencies source
 	data := struct {
 		Package   string
 		Functions []function
+		Structs   []bridge.Value
 		Schema    string
-	}{pkg.PkgPath, functions, result.Schema}
+	}{pkg.PkgPath, functions, structs, result.Schema}
 	if err := workerTemplate.Execute(&worker, data); err != nil {
 		return runtimeModule{}, err
 	}
@@ -196,8 +198,8 @@ func analyzeFunction(pkg *packages.Package, object *types.Func) (function, error
 		return function{}, fmt.Errorf("expected a return type of T or (T, error)")
 	}
 	qualifier := types.RelativeTo(pkg.Types)
-	seen := make(map[types.Type]bool)
-	result, err := valueType(results.At(0).Type(), qualifier, seen)
+	walk := typeWalk{seen: make(map[types.Type]bool), cache: make(map[types.Type]mappedType)}
+	result, err := walk.visit(results.At(0).Type(), qualifier)
 	if err != nil {
 		return function{}, fmt.Errorf("return type: %w", err)
 	}
@@ -210,7 +212,7 @@ func analyzeFunction(pkg *packages.Package, object *types.Func) (function, error
 	}
 	for i := range sig.Params().Len() {
 		param := sig.Params().At(i)
-		wire, err := valueType(param.Type(), qualifier, seen)
+		wire, err := walk.visit(param.Type(), qualifier)
 		if err != nil {
 			name := fmt.Sprintf("#%d", i+1)
 			if param.Name() != "" && param.Name() != "_" {

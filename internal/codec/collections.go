@@ -1,0 +1,139 @@
+package codec
+
+import (
+	"fmt"
+	"reflect"
+	"unicode/utf8"
+
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/types/dynamicpb"
+
+	"github.com/miinhho/go-mapper/internal/contract"
+)
+
+func compileCollection(typ contract.Value, target reflect.Type, desc protoreflect.MessageDescriptor) (conversion, error) {
+	fields := desc.Fields()
+	if typ.Element == nil || fields.Len() != 1 || !fields.Get(0).IsList() {
+		return conversion{}, fmt.Errorf("invalid %s wrapper for %v", typ.Kind, target)
+	}
+	items := fields.Get(0)
+	if typ.Kind == "map" {
+		return compileMap(*typ.Element, target, desc, items)
+	}
+	array := typ.Kind == "array"
+	if array && typ.Length != nil && int64(target.Len()) != *typ.Length {
+		return conversion{}, fmt.Errorf("conflicting array length for %v", target)
+	}
+	child, err := compileItem(*typ.Element, target.Elem(), items)
+	if err != nil {
+		return conversion{}, err
+	}
+	return conversion{
+		decode: func(input protoreflect.Value, out reflect.Value) error {
+			list := input.Message().Get(items).List()
+			if array {
+				if list.Len() != out.Len() {
+					return fmt.Errorf("expected array length %d", out.Len())
+				}
+			} else {
+				out.Set(reflect.MakeSlice(target, list.Len(), list.Len()))
+			}
+			for i := range list.Len() {
+				if err := child.decode(list.Get(i), out.Index(i)); err != nil {
+					return fmt.Errorf("slice element %d: %w", i, err)
+				}
+			}
+			return nil
+		},
+		encode: func(value reflect.Value) (protoreflect.Value, error) {
+			wrapper := dynamicpb.NewMessage(desc)
+			list := wrapper.Mutable(items).List()
+			for i := range value.Len() {
+				item, err := child.encode(value.Index(i))
+				if err != nil {
+					return protoreflect.Value{}, fmt.Errorf("slice element %d: %w", i, err)
+				}
+				list.Append(item)
+			}
+			return protoreflect.ValueOfMessage(wrapper), nil
+		},
+	}, nil
+}
+
+// Repeated protobuf values cannot be absent. Nullable elements use a
+// one-field entry message to keep a nil element distinct from zero.
+func compileItem(typ contract.Value, target reflect.Type, items protoreflect.FieldDescriptor) (conversion, error) {
+	if !typ.Nullable() {
+		return compileValue(typ, target, items)
+	}
+	entry := items.Message()
+	if entry == nil || entry.Fields().Len() != 1 {
+		return conversion{}, fmt.Errorf("invalid nullable element wrapper")
+	}
+	child, err := Compile(typ, target, entry.Fields().Get(0))
+	if err != nil {
+		return conversion{}, err
+	}
+	return conversion{
+		decode: func(input protoreflect.Value, out reflect.Value) error { return child.read(input.Message(), out) },
+		encode: func(value reflect.Value) (protoreflect.Value, error) {
+			msg := dynamicpb.NewMessage(entry)
+			if err := child.Encode(msg, value); err != nil {
+				return protoreflect.Value{}, err
+			}
+			return protoreflect.ValueOfMessage(msg), nil
+		},
+	}, nil
+}
+
+func compileMap(elem contract.Value, target reflect.Type, desc protoreflect.MessageDescriptor, items protoreflect.FieldDescriptor) (conversion, error) {
+	entry := items.Message()
+	if target.Key() != reflect.TypeFor[string]() || entry == nil || entry.Fields().Len() != 2 {
+		return conversion{}, fmt.Errorf("invalid map entry for %v", target)
+	}
+	keyField := entry.Fields().Get(1)
+	if !keyField.HasPresence() || keyField.Kind() != protoreflect.StringKind {
+		return conversion{}, fmt.Errorf("expected string map key")
+	}
+	child, err := Compile(elem, target.Elem(), entry.Fields().Get(0))
+	if err != nil {
+		return conversion{}, err
+	}
+	return conversion{
+		decode: func(input protoreflect.Value, out reflect.Value) error {
+			list := input.Message().Get(items).List()
+			out.Set(reflect.MakeMapWithSize(target, list.Len()))
+			for i := range list.Len() {
+				msg := list.Get(i).Message()
+				if !msg.Has(keyField) {
+					return fmt.Errorf("missing map key at %d", i)
+				}
+				key := msg.Get(keyField).String()
+				value, err := child.Decode(msg)
+				if err != nil {
+					return fmt.Errorf("map key %q: %w", key, err)
+				}
+				out.SetMapIndex(reflect.ValueOf(key), value)
+			}
+			return nil
+		},
+		encode: func(value reflect.Value) (protoreflect.Value, error) {
+			wrapper := dynamicpb.NewMessage(desc)
+			list := wrapper.Mutable(items).List()
+			iter := value.MapRange()
+			for iter.Next() {
+				key := iter.Key().String()
+				if !utf8.ValidString(key) {
+					return protoreflect.Value{}, fmt.Errorf("invalid UTF-8 map key")
+				}
+				msg := dynamicpb.NewMessage(entry)
+				if err := child.Encode(msg, iter.Value()); err != nil {
+					return protoreflect.Value{}, fmt.Errorf("map key %q: %w", key, err)
+				}
+				msg.Set(keyField, protoreflect.ValueOfString(key))
+				list.Append(protoreflect.ValueOfMessage(msg))
+			}
+			return protoreflect.ValueOfMessage(wrapper), nil
+		},
+	}, nil
+}

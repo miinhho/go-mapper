@@ -82,3 +82,11 @@ func TestCollectionDescriptors(t *testing.T) {
 		}
 	}
 }
+
+func TestMissingElement(t *testing.T) {
+	for _, kind := range []string{"pointer", "array", "slice", "map"} {
+		if _, err := Schema([]contract.Signature{{Result: contract.Value{Kind: kind}}}); err == nil {
+			t.Fatal(kind)
+		}
+	}
+}

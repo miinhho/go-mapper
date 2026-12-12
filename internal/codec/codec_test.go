@@ -1,16 +1,13 @@
 package codec
 
 import (
-	"encoding/base64"
 	"fmt"
 	"reflect"
 	"strings"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/reflect/protodesc"
 	"google.golang.org/protobuf/reflect/protoreflect"
-	"google.golang.org/protobuf/types/descriptorpb"
 	"google.golang.org/protobuf/types/dynamicpb"
 
 	"github.com/miinhho/go-mapper/internal/contract"
@@ -23,19 +20,11 @@ func fieldFor(t *testing.T, typ contract.Value) protoreflect.FieldDescriptor {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bytes, err := base64.StdEncoding.DecodeString(schema)
+	service, err := protobuf.Service(schema)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var file descriptorpb.FileDescriptorProto
-	if err := proto.Unmarshal(bytes, &file); err != nil {
-		t.Fatal(err)
-	}
-	desc, err := protodesc.NewFile(&file, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return desc.Services().Get(0).Methods().Get(0).Input().Fields().Get(0)
+	return service.Methods().Get(0).Input().Fields().Get(0)
 }
 
 func TestSharedCodec(t *testing.T) {

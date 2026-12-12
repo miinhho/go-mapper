@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protodesc"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/descriptorpb"
 
@@ -51,12 +52,38 @@ func Schema(functions []contract.Signature) (string, error) {
 	return base64.StdEncoding.EncodeToString(wire), err
 }
 
+// Service links the serialized descriptor once when the worker starts.
+func Service(schema string) (protoreflect.ServiceDescriptor, error) {
+	wire, err := base64.StdEncoding.DecodeString(schema)
+	if err != nil {
+		return nil, err
+	}
+	var descriptor descriptorpb.FileDescriptorProto
+	if err := proto.Unmarshal(wire, &descriptor); err != nil {
+		return nil, err
+	}
+	file, err := protodesc.NewFile(&descriptor, nil)
+	if err != nil {
+		return nil, err
+	}
+	if file.Services().Len() != 1 {
+		return nil, fmt.Errorf("expected one worker service")
+	}
+	return file.Services().Get(0), nil
+}
+
 type structMessages map[int]string
 
 func (messages structMessages) field(file *descriptorpb.FileDescriptorProto, name string, number int32, value contract.Value) (*descriptorpb.FieldDescriptorProto, error) {
 	result := &descriptorpb.FieldDescriptorProto{
 		Name: proto.String(name), Number: proto.Int32(number),
 		Label: descriptorpb.FieldDescriptorProto_LABEL_OPTIONAL.Enum(),
+	}
+	switch value.Kind {
+	case "pointer", "map", "slice", "array":
+		if value.Element == nil {
+			return nil, fmt.Errorf("missing %s element", value.Kind)
+		}
 	}
 	if value.Kind == "pointer" {
 		return messages.field(file, name, number, *value.Element)

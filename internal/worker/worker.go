@@ -2,54 +2,18 @@ package worker
 
 import (
 	"errors"
-
 	"io"
 	"net"
 	"net/http"
 	"os"
-	"reflect"
 	"time"
 
-	"github.com/miinhho/go-mapper/internal/contract"
+	"github.com/miinhho/go-mapper/internal/binding"
 )
-
-type Function struct {
-	contract.Signature
-	target reflect.Value
-	params []reflect.Type
-}
-
-func Bind(signature contract.Signature, callable any) Function {
-	target := reflect.ValueOf(callable)
-	typ := target.Type()
-	params := make([]reflect.Type, typ.NumIn())
-	for i := range params {
-		params[i] = typ.In(i)
-	}
-	return Function{Signature: signature, target: target, params: params}
-}
-
-func (fn Function) call(args []reflect.Value) (any, error) {
-	call := fn.target.Call
-	if fn.target.Type().IsVariadic() {
-		call = fn.target.CallSlice
-	}
-	results := call(args)
-	if fn.Result.Kind == "void" {
-		if len(results) == 0 || results[0].IsNil() {
-			return nil, nil
-		}
-		return nil, results[0].Interface().(error)
-	}
-	if len(results) == 2 && !results[1].IsNil() {
-		return nil, results[1].Interface().(error)
-	}
-	return results[0].Interface(), nil
-}
 
 const maxPayload = 1 << 20
 
-func Serve(functions []Function, schema string) error {
+func Serve(functions []binding.Function, schema string) error {
 	router := http.NewServeMux()
 	if err := mountConnect(router, functions, schema); err != nil {
 		return err

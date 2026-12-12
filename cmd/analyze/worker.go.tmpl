@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"{{.Package}}/gomapperworker/internal/binding"
 
 	{{- if .Functions}}
 	"{{.Package}}/gomapperworker/internal/contract"
@@ -17,16 +18,17 @@ func main() {
 	{{- range .Structs}}
 	value{{.StructID}} := {{template "definition" .}}
 	{{- end}}
-	if err := worker.Serve([]worker.Function{
+	if err := worker.Serve([]binding.Function{
 		{{- range .Functions}}
-		worker.Bind(
-			contract.Signature{
+		{
+			Signature: contract.Signature{
+				Variadic: {{.Variadic}},
 				Name: {{printf "%q" .Name}},
 				Params: []contract.Value{ {{range .Params}}{{template "value" .}}, {{end}}},
 				Result: {{template "value" .Result}},
 			},
-			target.{{.Name}},
-		),
+			Target: target.{{.Name}},
+		},
 		{{- end}}
 	}, {{printf "%q" .Schema}}); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -39,6 +41,9 @@ func main() {
 {{define "definition" -}}
 contract.Value{
 	Kind: {{printf "%q" .Kind}},
+	{{- with .Length}}
+	Length: new(int64({{.}})),
+	{{- end}}
 	{{- with .Element}}
 	Element: &{{template "value" .}},
 	{{- end}}

@@ -45,6 +45,9 @@ are lost. Go rejects invalid dates and unrepresentable offsets.
 | `map[string]T`          | `Record<string, T> \| null` |
 | `*T` for non-nullable T | `T \| null`                 |
 
+Struct fields with JSON tags keep their mapped names. `omitempty` and
+`omitzero` leave the fields required, including when passing zero values.
+
 Use plain objects for maps and explicit `null` for nil. Calls copy values
 across the process boundary. Pointer identity and mutations are local to
 the worker. Pointers to nullable values, recursive types and non-string

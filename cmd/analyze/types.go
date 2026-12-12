@@ -149,15 +149,20 @@ func (w *typeWalk) structType(typ *types.Struct, qualify types.Qualifier) (mappe
 		if !field.Exported() || tag == "-" {
 			continue
 		}
-		name, _, options := strings.Cut(tag, ",")
+		name, options, hasOptions := strings.Cut(tag, ",")
 		if name == "" {
 			name = field.Name()
 		}
 		if field.Embedded() {
 			return mappedType{}, fmt.Errorf("embedded field %s is unsupported", field.Name())
 		}
-		if options {
-			return mappedType{}, fmt.Errorf("field %s uses unsupported JSON tag options", field.Name())
+		if hasOptions {
+			// JSON omission rules do not affect required fields on the protobuf bridge.
+			for option := range strings.SplitSeq(options, ",") {
+				if option != "omitempty" && option != "omitzero" {
+					return mappedType{}, fmt.Errorf("field %s uses unsupported JSON tag options", field.Name())
+				}
+			}
 		}
 		if !utf8.ValidString(name) {
 			return mappedType{}, fmt.Errorf("field %s has an invalid UTF-8 property name", field.Name())

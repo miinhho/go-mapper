@@ -9,7 +9,7 @@ import { publishBundle } from "./publish-bundle.js";
 
 async function buildApp(entry: string, outDir: string, project?: string) {
   const input = await realpath(resolve(entry));
-  await checkEntry(input, project);
+  const tsconfig = await checkEntry(input, project);
   const { outputFiles } = await build({
     entryPoints: { app: input },
     platform: "node",
@@ -18,6 +18,7 @@ async function buildApp(entry: string, outDir: string, project?: string) {
     bundle: true,
     write: false,
     outdir: outDir,
+    tsconfig,
     outExtension: { ".js": ".mjs" },
     assetNames: "worker-[hash]",
     plugins: [goModulePlugin()],

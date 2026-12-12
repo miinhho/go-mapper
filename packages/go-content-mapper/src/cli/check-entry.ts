@@ -29,6 +29,7 @@ export async function checkEntry(entry: string, explicitProject?: string) {
       throw new Error(`TypeScript project ${project} does not include ${entry}`);
     }
     await run(process.execPath, [compiler, ...options, "-p", project], { windowsHide: true });
+    return project;
   } catch (error) {
     if (error instanceof Error && "stdout" in error && "stderr" in error) {
       const diagnostics = `${error.stdout}${error.stderr}`.trim();

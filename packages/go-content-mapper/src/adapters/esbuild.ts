@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { chmod, readFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Plugin } from "esbuild";
+import type { Metafile, Plugin } from "esbuild";
 import type { AnalyzedModule, WorkerModule } from "../contract.js";
 import { analyze } from "../compiler/analyze.js";
 import { moduleSource } from "../compiler/module-source.js";
@@ -21,11 +21,34 @@ async function compileWorker(module: AnalyzedModule) {
   }
 }
 
+async function makeWorkersExecutable({ outputs }: Metafile, workingDirectory: string) {
+  const executables = new Set<string>();
+  for (const output of Object.values(outputs)) {
+    for (const dependency of output.imports) {
+      if (dependency.kind !== "file-loader") continue;
+      const inputs = outputs[dependency.path]?.inputs ?? {};
+      if (Object.keys(inputs).some((input) => input.startsWith(workerNamespace + ":"))) {
+        executables.add(resolve(workingDirectory, dependency.path));
+      }
+    }
+  }
+  await Promise.all([...executables].map((file) => chmod(file, 0o755)));
+}
+
 /** Bundle Go calls and emit the associated native executables as esbuild file assets. */
 export function goModulePlugin(): Plugin {
   return {
     name: "go-content-mapper",
     setup(plugin) {
+      if (plugin.initialOptions.write !== false && process.platform !== "win32") {
+        const workingDirectory = plugin.initialOptions.absWorkingDir ?? process.cwd();
+        plugin.initialOptions.metafile = true;
+        plugin.onEnd(async (result) => {
+          if (!result.errors.length && result.metafile)
+            await makeWorkersExecutable(result.metafile, workingDirectory);
+        });
+      }
+
       const workers = new Map<string, AnalyzedModule>();
       plugin.onStart(() => workers.clear());
       plugin.onResolve({ filter: /^go-mapper-worker:/ }, ({ path }) => ({

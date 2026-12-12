@@ -6,12 +6,16 @@ import {
   readFile,
   readdir,
   realpath,
+  rename,
   rm,
   rmdir,
+  stat,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { build } from "esbuild";
+import { goModulePlugin } from "go-content-mapper/esbuild";
 import { expect, onTestFinished, test } from "vitest";
 import { goProject } from "../support/go-project.js";
 import { bundleCli, runNode } from "../support/process.js";
@@ -130,7 +134,16 @@ test("checks the selected entry and replaces only managed bundle output", async 
   expect(excluded.status).toBe(1);
   expect(excluded.stderr).toContain("does not include");
 
-  const built = runBuild("--project", join(directory, "tsconfig.json"));
+  await put("entry.ts", 'import { GetValue } from "go-fixture-value";\nconsole.log(await GetValue());\n');
+  await put("value-alias.ts", 'export { Value as GetValue } from "./api.go";\n');
+  await put(
+    "tsconfig.alias.json",
+    JSON.stringify({
+      extends: "./tsconfig.json",
+      compilerOptions: { paths: { "go-fixture-value": ["./value-alias.ts"] } },
+    }),
+  );
+  const built = runBuild("--project", join(directory, "tsconfig.alias.json"));
   expect(built.status, built.stderr).toBe(0);
   expect(runApp()).toMatchObject({ status: 0, stdout: expect.stringMatching(/^30\r?\n$/) });
   const firstWorkers = await workerFiles();
@@ -142,6 +155,20 @@ test("checks the selected entry and replaces only managed bundle output", async 
   expect(failedUpdate.stderr).toContain("TS2322");
   expect(await workerFiles()).toEqual(firstWorkers);
   expect(runApp()).toMatchObject({ status: 0, stdout: expect.stringMatching(/^30\r?\n$/) });
+
+  const [firstWorker] = firstWorkers;
+  const legacyName = (bytes: Uint8Array) =>
+    "worker-" +
+    createHash("sha256").update(bytes).digest("hex") +
+    (firstWorker.endsWith(".exe") ? ".exe" : "");
+  const legacyWorker = legacyName(await readFile(join(output, firstWorker)));
+  await rename(join(output, firstWorker), join(output, legacyWorker));
+  const app = join(output, "app.mjs");
+  await writeFile(app, (await readFile(app, "utf8")).replaceAll(firstWorker, legacyWorker));
+  const obsolete = Buffer.from("obsolete legacy worker");
+  await writeFile(join(output, legacyName(obsolete)), obsolete);
+  await rm(join(output, ".go-mapper-build"));
+  expect(await workerFiles()).toHaveLength(2);
 
   await put("entry.ts", program);
   await put("helper.go", helper().replace("return 30", "return 42"));
@@ -159,4 +186,29 @@ test("checks the selected entry and replaces only managed bundle output", async 
   expect(refused.stderr).toContain("does not manage");
   expect(await readFile(unrelated, "utf8")).toBe("keep");
   expect(await workerFiles()).toEqual(updatedWorkers);
+});
+
+test("the esbuild plugin writes runnable Go worker assets directly", async () => {
+  const { directory, put } = await goProject();
+  await put("entry.ts", 'import { Value } from "./api.go";\nconsole.log(await Value());\n');
+  const scratch = await mkdtemp(join(await realpath(tmpdir()), "go-mapper-plugin-"));
+  onTestFinished(async () => {
+    expect(dirname(await realpath(scratch))).toBe(await realpath(tmpdir()));
+    await rm(scratch, { recursive: true, force: true });
+  });
+  await build({
+    absWorkingDir: directory,
+    bundle: true,
+    entryPoints: ["entry.ts"],
+    format: "esm",
+    outExtension: { ".js": ".mjs" },
+    outdir: scratch,
+    platform: "node",
+    plugins: [goModulePlugin()],
+  });
+  const workers = (await readdir(scratch)).filter((file) => file.startsWith("worker-"));
+  expect(workers).toHaveLength(1);
+  if (process.platform !== "win32") expect((await stat(join(scratch, workers[0]))).mode & 0o111).toBe(0o111);
+  const result = runNode([join(scratch, "entry.mjs")]);
+  expect(result).toMatchObject({ status: 0, stdout: expect.stringMatching(/^30\r?\n$/) });
 });

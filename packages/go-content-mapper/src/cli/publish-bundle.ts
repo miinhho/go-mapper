@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   lstat,
   mkdir,
@@ -39,7 +40,15 @@ async function hasPreviousBundle(directory: string) {
       return true;
   } else if (assets.length > 0 && assets.every((name) => legacyWorker.test(name))) {
     const app = await readFile(join(directory, "app.mjs"), "utf8");
-    if (assets.every((name) => app.includes(JSON.stringify("./" + name)))) return true;
+    if (assets.some((name) => app.includes(JSON.stringify("./" + name)))) {
+      for (const name of assets) {
+        const digest = createHash("sha256")
+          .update(await readFile(join(directory, name)))
+          .digest("hex");
+        if (name.slice("worker-".length, "worker-".length + digest.length) !== digest) throw occupied();
+      }
+      return true;
+    }
   }
   throw occupied();
 }

@@ -94,8 +94,15 @@ func decodeProto(typ bridge.Value, input protoreflect.Value, out reflect.Value) 
 		return fmt.Errorf("missing %s", typ.Kind)
 	}
 	switch typ.Kind {
-	case "int", "int32", "int64":
+	case "int", "int8", "int16", "int32", "int64":
 		return setInteger(out, input.Int())
+	case "uint", "uint8", "uint16", "uint32", "uint64":
+		if out.OverflowUint(input.Uint()) {
+			return fmt.Errorf("%d is outside the range of %s", input.Uint(), out.Type())
+		}
+		out.SetUint(input.Uint())
+	case "float32", "float64":
+		out.SetFloat(input.Float())
 	case "bool":
 		out.SetBool(input.Bool())
 	case "string":
@@ -125,7 +132,15 @@ func decodeProto(typ bridge.Value, input protoreflect.Value, out reflect.Value) 
 
 func encodeProto(typ bridge.Value, value reflect.Value, field protoreflect.FieldDescriptor) (protoreflect.Value, error) {
 	switch typ.Kind {
-	case "int32":
+	case "uint8", "uint16", "uint32":
+		return protoreflect.ValueOfUint32(uint32(value.Uint())), nil
+	case "uint", "uint64":
+		return protoreflect.ValueOfUint64(value.Uint()), nil
+	case "float32":
+		return protoreflect.ValueOfFloat32(float32(value.Float())), nil
+	case "float64":
+		return protoreflect.ValueOfFloat64(value.Float()), nil
+	case "int8", "int16", "int32":
 		return protoreflect.ValueOfInt32(int32(value.Int())), nil
 	case "int", "int64":
 		return protoreflect.ValueOfInt64(value.Int()), nil

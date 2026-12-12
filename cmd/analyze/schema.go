@@ -17,11 +17,20 @@ type scalarRule struct {
 }
 
 var scalars = map[string]scalarRule{
-	"bool":   {"boolean", descriptorpb.FieldDescriptorProto_TYPE_BOOL, true},
-	"int":    {"bigint", descriptorpb.FieldDescriptorProto_TYPE_INT64, true},
-	"int32":  {"number", descriptorpb.FieldDescriptorProto_TYPE_INT32, true},
-	"int64":  {"bigint", descriptorpb.FieldDescriptorProto_TYPE_INT64, true},
-	"string": {"string", descriptorpb.FieldDescriptorProto_TYPE_STRING, false},
+	"bool":    {"boolean", descriptorpb.FieldDescriptorProto_TYPE_BOOL, true},
+	"int8":    {"number", descriptorpb.FieldDescriptorProto_TYPE_INT32, true},
+	"int16":   {"number", descriptorpb.FieldDescriptorProto_TYPE_INT32, true},
+	"int32":   {"number", descriptorpb.FieldDescriptorProto_TYPE_INT32, true},
+	"int64":   {"bigint", descriptorpb.FieldDescriptorProto_TYPE_INT64, true},
+	"int":     {"bigint", descriptorpb.FieldDescriptorProto_TYPE_INT64, true},
+	"uint8":   {"number", descriptorpb.FieldDescriptorProto_TYPE_UINT32, true},
+	"uint16":  {"number", descriptorpb.FieldDescriptorProto_TYPE_UINT32, true},
+	"uint32":  {"number", descriptorpb.FieldDescriptorProto_TYPE_UINT32, true},
+	"uint64":  {"bigint", descriptorpb.FieldDescriptorProto_TYPE_UINT64, true},
+	"uint":    {"bigint", descriptorpb.FieldDescriptorProto_TYPE_UINT64, true},
+	"float32": {"number", descriptorpb.FieldDescriptorProto_TYPE_FLOAT, true},
+	"float64": {"number", descriptorpb.FieldDescriptorProto_TYPE_DOUBLE, true},
+	"string":  {"string", descriptorpb.FieldDescriptorProto_TYPE_STRING, false},
 }
 
 func scalar(kind string) (scalarRule, bool) {

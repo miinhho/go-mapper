@@ -10,6 +10,7 @@
   ],
   "type": "module",
   "exports": {
+    "./types": "./dist/types.js",
     "./runtime": "./dist/runtime/prebuilt.js",
     "./prebuilt": "./dist/adapters/node/prebuilt.js",
     "./register": "./dist/adapters/node/register.js",

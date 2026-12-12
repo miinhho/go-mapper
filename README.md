@@ -7,6 +7,22 @@ and production uses precompiled workers through a separate Node preload.
 
 Try the [Fastify CSV service](examples/fastify) to see a Go import in a Node API.
 
+## Numeric values
+
+Pass ordinary numbers for signed and unsigned integers up to 32 bits, and
+bigints for `int`, `uint`, `int64` and `uint64`. Use bigint literals directly
+to preserve precision. The worker checks the native word size. Integer
+arguments are checked before conversion. Go arithmetic keeps its usual semantics.
+
+Results are primitives with TypeScript brands. For example, an `int32` result
+is assignable to `number`, and arithmetic produces a plain number. Import
+`int32` from `go-content-mapper/types` to check a value explicitly. Named
+records accept primitive fields by default and expose branded fields on return.
+
+Floats use numbers. Finite `float32` inputs round to single precision and
+are rejected if rounding would produce infinity or turn a nonzero value into
+zero. Both float types support explicit infinities and NaN.
+
 ## Node ESM applications
 
 Install the packed `go-content-mapper` dependency in the application. It includes

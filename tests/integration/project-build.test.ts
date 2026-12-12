@@ -94,7 +94,7 @@ test("incremental tsc and the installed CLI produce a movable Node ESM applicati
 test("the default project drops stale bindings after its last runtime import disappears", async () => {
   const { put, tsc, build, run, directory } = await consumer();
   await put("src/count.go", "package count\nfunc Count() int32 {return 8}\n");
-  await put("src/main.ts", 'import {Count} from "./count.go"; console.log(await Count());');
+  await put("src/main.ts", String.raw`import {Count} from "./count\x2ego"; console.log(await Count());`);
   expect(() => build()).toThrow(/Run tsc/);
   tsc();
   build();

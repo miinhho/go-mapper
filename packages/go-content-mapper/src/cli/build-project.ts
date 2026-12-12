@@ -56,7 +56,6 @@ export async function buildProject(project?: string) {
   const changes: Change[] = [];
   for (const { source, output } of files) {
     const original = await readOutput(out, output);
-    if (!original.includes(".go") && !original.includes("\\u")) continue;
     if (
       /\brequire\(["'][.]{1,2}\/[^"'\n]+\.go["']\)/.test(original) &&
       (output.endsWith(".cjs") || original.includes("Object.defineProperty(exports,"))

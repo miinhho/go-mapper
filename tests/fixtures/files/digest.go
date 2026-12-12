@@ -17,7 +17,7 @@ func FileDigest(path string) (Digest, error) {
 	if err != nil {
 		return Digest{}, err
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	hash := sha256.New()
 	size, err := io.Copy(hash, file)

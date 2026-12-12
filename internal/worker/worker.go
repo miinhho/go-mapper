@@ -53,7 +53,7 @@ func Serve(functions []Function, schema string) error {
 	if err != nil {
 		return err
 	}
-	defer listener.Close()
+	defer func() { _ = listener.Close() }()
 	token := "Bearer " + os.Getenv("GO_MAPPER_TOKEN")
 	server := &http.Server{
 		ReadHeaderTimeout: 5 * time.Second,

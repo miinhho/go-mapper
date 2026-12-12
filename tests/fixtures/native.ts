@@ -11,7 +11,7 @@ import {
   type Result,
 } from "./native_result/shape.go";
 
-if (Clock.unsupportedGoExport !== "return type: Go type time.Time has no mapped fields") {
+if (Clock.unsupportedGoExport !== "return type: type time.Time has no mapped Go fields") {
   throw new Error("Clock would lose its opaque Go state");
 }
 

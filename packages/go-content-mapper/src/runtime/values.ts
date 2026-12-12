@@ -26,9 +26,10 @@ function prepareArgument(type: ValueType, value: unknown, path: string): Value {
     case "slice":
       if (value === null) return null;
       if (Array.isArray(value)) {
-        const items = new Array<Value>(value.length);
-        for (let i = 0; i < items.length; i += 1) {
-          items[i] = prepareArgument(type.element, value[i], `${path}[${i}]`);
+        const items: Value[] = [];
+        const length = value.length;
+        for (let i = 0; i < length; i += 1) {
+          items.push(prepareArgument(type.element, value[i], `${path}[${i}]`));
         }
         return items;
       }

@@ -80,7 +80,7 @@ func renderModule(pkg *packages.Package, file string, functions []function, unsu
 	for _, item := range unsupported {
 		writer.WriteString("export declare const ")
 		writer.name(item.Name, item.object)
-		fmt.Fprintf(&writer, ": { readonly unsupportedGoExport: %s };\n", quoteTS(item.Reason))
+		writer.WriteString(": { readonly unsupportedGoExport: " + quoteTS(item.Reason) + " };\n")
 	}
 	result.Text = writer.String()
 	result.Mappings = writer.mappings
@@ -114,7 +114,7 @@ func (w *moduleWriter) function(fn function) {
 func (w *moduleWriter) writeType(typ types.Type, wire bridge.Value) {
 	if declaration, ok := w.types[typeObject(typ)]; ok {
 		if declaration.file != w.file {
-			fmt.Fprintf(w, "import(%s).", quoteTS("./"+filepath.Base(declaration.file)))
+			w.WriteString("import(" + quoteTS("./"+filepath.Base(declaration.file)) + ").")
 		}
 		w.WriteString(declaration.object.Name())
 		return

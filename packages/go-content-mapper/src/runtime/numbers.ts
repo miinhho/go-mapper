@@ -11,17 +11,7 @@ type SmallInteger = keyof typeof bounds;
 type WideInteger = "int" | "uint" | "int64" | "uint64";
 export type NumericKind = SmallInteger | WideInteger | "float32" | "float64";
 export type Primitive<K extends NumericKind> = K extends WideInteger ? bigint : number;
-declare const goNumber: unique symbol;
-export type Branded<K extends NumericKind> = Primitive<K> & { readonly [goNumber]: K };
-export type Numeric<K extends NumericKind, Mode extends "input" | "output"> = Mode extends "input"
-  ? Primitive<K>
-  : Branded<K>;
-
-export function checkedNumber<K extends NumericKind>(
-  kind: K,
-  value: unknown,
-  path: string,
-): Numeric<K, "output"> {
+export function checkedNumber<K extends NumericKind>(kind: K, value: unknown, path: string): Primitive<K> {
   let valid = false;
   switch (kind) {
     case "int":
@@ -48,5 +38,5 @@ export function checkedNumber<K extends NumericKind>(
     }
   }
   if (!valid) throw new TypeError(`${path} must be ${kind}`);
-  return value as Numeric<K, "output">;
+  return value as Primitive<K>;
 }

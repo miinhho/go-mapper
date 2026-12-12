@@ -1,31 +1,54 @@
-import { checkedNumber, type Numeric, type NumericKind, type Primitive } from "./runtime/numbers.js";
-export type { Branded, Numeric } from "./runtime/numbers.js";
-function numeric<K extends NumericKind>(kind: K): (value: Primitive<K>) => Numeric<K, "output"> {
-  return (value: Primitive<K>): Numeric<K, "output"> => checkedNumber(kind, value, "value");
-}
+import { checkedNumber, type NumericKind, type Primitive } from "./runtime/numbers.js";
 
-export type int8 = Numeric<"int8", "output">;
+declare const goNumber: unique symbol;
+type Brand<K extends NumericKind> = { readonly [goNumber]: K };
+
+// Concrete intersections keep the Go name visible to the language service.
+export type int8 = number & Brand<"int8">;
 export const int8 = numeric("int8");
-export type int16 = Numeric<"int16", "output">;
+export type int16 = number & Brand<"int16">;
 export const int16 = numeric("int16");
-export type int32 = Numeric<"int32", "output">;
+export type int32 = number & Brand<"int32">;
 export const int32 = numeric("int32");
-export type int64 = Numeric<"int64", "output">;
+export type int64 = bigint & Brand<"int64">;
 export const int64 = numeric("int64");
-export type int = Numeric<"int", "output">;
+export type int = bigint & Brand<"int">;
 export const int = numeric("int");
-export type uint8 = Numeric<"uint8", "output">;
+export type uint8 = number & Brand<"uint8">;
 export const uint8 = numeric("uint8");
-export type uint16 = Numeric<"uint16", "output">;
+export type uint16 = number & Brand<"uint16">;
 export const uint16 = numeric("uint16");
-export type uint32 = Numeric<"uint32", "output">;
+export type uint32 = number & Brand<"uint32">;
 export const uint32 = numeric("uint32");
-export type uint64 = Numeric<"uint64", "output">;
+export type uint64 = bigint & Brand<"uint64">;
 export const uint64 = numeric("uint64");
-export type uint = Numeric<"uint", "output">;
+export type uint = bigint & Brand<"uint">;
 export const uint = numeric("uint");
-export type float32 = Numeric<"float32", "output">;
+export type float32 = number & Brand<"float32">;
 export const float32 = numeric("float32");
-export type float64 = Numeric<"float64", "output">;
+export type float64 = number & Brand<"float64">;
 export const float64 = numeric("float64");
 export { uint8 as byte, int32 as rune };
+
+interface NumericResults {
+  int8: int8;
+  int16: int16;
+  int32: int32;
+  int64: int64;
+  int: int;
+  uint8: uint8;
+  uint16: uint16;
+  uint32: uint32;
+  uint64: uint64;
+  uint: uint;
+  float32: float32;
+  float64: float64;
+}
+export type Branded<K extends NumericKind> = NumericResults[K];
+export type Numeric<K extends NumericKind, Mode extends "input" | "output"> = Mode extends "input"
+  ? Primitive<K>
+  : Branded<K>;
+
+function numeric<K extends NumericKind>(kind: K) {
+  return (value: Primitive<K>): Branded<K> => checkedNumber(kind, value, "value") as Branded<K>;
+}

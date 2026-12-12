@@ -28,7 +28,7 @@ func TestDeclarationPositionsAndSharedTypes(t *testing.T) {
 		t.Fatal("alias and original should share field analysis")
 	}
 	result := renderModule(pkg, "rows.go", functions, unsupported)
-	if !strings.Contains(result.Text, `{ "X": $go.Numeric<"int32", _$Mode>; "label": string; };`) || !strings.Contains(result.Text, ` = Row<_$Mode>;`) || !strings.Contains(result.Text, `Promise<Alias<"output">>`) {
+	if !strings.Contains(result.Text, `{ "X": $go.Numeric<"int32", _$Mode>; "label": string; };`) || !strings.Contains(result.Text, ` = RowInput<_$Mode>;`) || !strings.Contains(result.Text, `Promise<Alias>`) {
 		t.Fatal(result.Text)
 	}
 	for _, span := range result.Mappings {

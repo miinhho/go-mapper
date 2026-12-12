@@ -4,7 +4,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { onTestFinished } from "vitest";
 import { root } from "./process.js";
 
-export async function goProject({ lifecycle = false } = {}) {
+export async function goProject({ lifecycle = false, sibling = false } = {}) {
   const directory = await mkdtemp(join(root, "tests", "fixture-"));
   const files = new Set<string>();
   const folders = new Set<string>();
@@ -20,31 +20,52 @@ export async function goProject({ lifecycle = false } = {}) {
   };
   onTestFinished(async () => {
     for (const file of files) await rm(file, { force: true });
-    for (const folder of [...folders].sort((a, b) => b.length - a.length)) await rmdir(folder);
-    await rmdir(directory);
+    // On Windows a compiler watcher can briefly hold the directory after shutdown.
+    for (const folder of [...folders, directory].sort((a, b) => b.length - a.length)) {
+      await waitUntil(
+        async () => {
+          try {
+            await rmdir(folder);
+            return true;
+          } catch (error) {
+            if (error instanceof Error && "code" in error && error.code === "EBUSY") return false;
+            throw error;
+          }
+        },
+        "release of " + folder,
+        2_000,
+      );
+    }
   });
+  const app = sibling ? "app/" : "";
+  const go = sibling ? "shared/" : "";
   await put(
-    "tsconfig.json",
+    app + "tsconfig.json",
     JSON.stringify({
-      extends: "../../tsconfig.json",
+      extends: sibling ? "../../../tsconfig.json" : "../../tsconfig.json",
       include: ["entry.ts"],
       exclude: [],
       contentMappers: [{ package: "go-content-mapper", extensions: [".go"] }],
     }),
   );
   const fixture = join(root, "tests", "fixtures", "lifecycle");
-  const api = await readFile(join(fixture, "api.go"), "utf8");
+  // Private aliases are inlined, so the generated API has no import of helper.go.
+  const alias = sibling ? "numberAlias" : "Number";
+  const api = (await readFile(join(fixture, "api.go"), "utf8")).replaceAll("Number", alias);
   const initial = await readFile(join(fixture, "helper.go"), "utf8");
-  const helper = (type = "int32") => initial.replace("Number = int32", `Number = ${type}`);
-  await put(
-    "entry.ts",
-    'import { Echo } from "./api.go";\nconst output: number = await Echo(10);\nconsole.log(output);\n',
-  );
-  await put("api.go", api);
-  await put("helper.go", initial);
+  const helper = (type = "int32") => initial.replace("Number = int32", `${alias} = ${type}`);
+  const specifier = sibling ? "../shared/api.go" : "./api.go";
+  const entry = `import { Echo } from "${specifier}";\nconst output: number = await Echo(10);\nconsole.log(output);\n`;
+  await put(app + "entry.ts", entry);
+  await put(go + "api.go", api);
+  await put(go + "helper.go", helper());
   if (lifecycle) await put("run.ts", await readFile(join(fixture, "run.ts"), "utf8"));
   return {
     directory,
+    app,
+    go,
+    entry,
+    alias,
     importPath: "github.com/miinhho/go-mapper/tests/" + basename(directory),
     put,
     api,

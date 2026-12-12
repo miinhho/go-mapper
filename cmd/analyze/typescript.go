@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/miinhho/go-mapper/internal/bridge"
@@ -123,6 +124,19 @@ func (w *moduleWriter) writeType(typ types.Type, wire bridge.Value) {
 		}
 	}
 	switch wire.Kind {
+	case "bytes":
+		w.WriteString("globalThis.Uint8Array | null")
+	case "pointer":
+		w.writeType(typ.Underlying().(*types.Pointer).Elem(), *wire.Element)
+		w.WriteString(" | null")
+	case "map":
+		w.WriteString("globalThis.Record<string, ")
+		w.writeType(typ.Underlying().(*types.Map).Elem(), *wire.Element)
+		w.WriteString("> | null")
+	case "array":
+		w.WriteString("globalThis.Array<")
+		w.writeType(typ.Underlying().(*types.Array).Elem(), *wire.Element)
+		w.WriteString("> & { length: " + strconv.FormatInt(*wire.Length, 10) + " }")
 	case "slice":
 		w.WriteString("globalThis.Array<")
 		w.writeType(typ.Underlying().(*types.Slice).Elem(), *wire.Element)

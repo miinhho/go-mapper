@@ -84,7 +84,14 @@ func (messages structMessages) field(file *descriptorpb.FileDescriptorProto, nam
 		Name: proto.String(name), Number: proto.Int32(number),
 		Label: descriptorpb.FieldDescriptorProto_LABEL_OPTIONAL.Enum(),
 	}
-	if value.Kind != "slice" && value.Kind != "struct" {
+	if value.Kind == "pointer" {
+		return messages.field(file, name, number, *value.Element)
+	}
+	if value.Kind == "bytes" {
+		result.Type = descriptorpb.FieldDescriptorProto_TYPE_BYTES.Enum()
+		return result, nil
+	}
+	if value.Kind != "slice" && value.Kind != "array" && value.Kind != "map" && value.Kind != "struct" {
 		rule, ok := scalar(value.Kind)
 		if !ok {
 			return nil, fmt.Errorf("missing scalar mapping for %q", value.Kind)
@@ -103,7 +110,21 @@ func (messages structMessages) field(file *descriptorpb.FileDescriptorProto, nam
 	if value.StructID != 0 {
 		messages[value.StructID] = result.GetTypeName()
 	}
-	if value.Kind == "slice" {
+	if value.Kind == "map" || ((value.Kind == "array" || value.Kind == "slice") && value.Element.Nullable()) {
+		// Repeated protobuf fields cannot contain null. An entry message preserves presence.
+		fields := []bridge.Field{{Name: "value", Value: *value.Element}}
+		if value.Kind == "map" {
+			fields = append(fields, bridge.Field{Name: "key", Value: bridge.Value{Kind: "string"}})
+		}
+		entry, err := messages.field(file, "values", 1, bridge.Value{Kind: "struct", Fields: fields})
+		if err != nil {
+			return nil, err
+		}
+		entry.Label = descriptorpb.FieldDescriptorProto_LABEL_REPEATED.Enum()
+		message.Field = []*descriptorpb.FieldDescriptorProto{entry}
+		return result, nil
+	}
+	if value.Kind == "slice" || value.Kind == "array" {
 		list, err := messages.field(file, "values", 1, *value.Element)
 		if err != nil {
 			return nil, err

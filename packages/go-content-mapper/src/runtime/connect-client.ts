@@ -39,7 +39,7 @@ export async function connectClient(
         { authorization },
         input,
       );
-      return decodeResult(signature.result, "value" in message ? message.value : undefined);
+      return decodeResult(signature.result, present(message, "value"));
     } catch (error) {
       if (error instanceof ConnectError) throw new Error(error.rawMessage, { cause: error });
       throw error;
@@ -47,13 +47,38 @@ export async function connectClient(
   };
 }
 
+// Proto2 scalar defaults may be inherited. Only an explicitly present value
+// distinguishes a pointer to zero or an empty buffer from nil.
+function present(message: object, key: string): unknown {
+  return Object.hasOwn(message, key) ? (message as Record<string, unknown>)[key] : undefined;
+}
+
+function nullable(type: ValueType) {
+  return type.kind === "map" || type.kind === "pointer" || type.kind === "slice" || type.kind === "bytes";
+}
+
 function encodeProto(type: ValueType, value: Value): unknown {
+  if (value === null) return undefined;
   switch (type.kind) {
-    case "slice": {
-      if (value === null) return undefined;
-      const items = value as Value[];
+    case "pointer":
+      return encodeProto(type.element, value);
+    case "map":
       return {
-        values: type.element.kind === "struct" ? items.map((item) => encodeProto(type.element, item)) : items,
+        values: Object.entries(value as Record<string, Value>).map(([key, item]) => ({
+          field0: encodeProto(type.element, item),
+          field1: key,
+        })),
+      };
+    case "array":
+    case "slice": {
+      const items = value as Value[];
+      if (nullable(type.element))
+        return { values: items.map((item) => ({ field0: encodeProto(type.element, item) })) };
+      return {
+        values:
+          type.element.kind === "struct" || type.element.kind === "array"
+            ? items.map((item) => encodeProto(type.element, item))
+            : items,
       };
     }
     case "struct": {
@@ -71,9 +96,13 @@ function encodeProto(type: ValueType, value: Value): unknown {
 }
 
 export function decodeResult(type: ValueType, value: unknown): Value {
+  if (value === undefined && nullable(type)) return null;
   switch (type.kind) {
+    case "pointer":
+      return decodeResult(type.element, value);
+    case "map":
+    case "array":
     case "slice": {
-      if (value === undefined) return null;
       if (
         value === null ||
         typeof value !== "object" ||
@@ -82,7 +111,15 @@ export function decodeResult(type: ValueType, value: unknown): Value {
       ) {
         throw new TypeError("Invalid slice returned by Go worker");
       }
-      return value.values.map((item) => decodeResult(type.element, item));
+      if (type.kind === "map")
+        return Object.fromEntries(
+          value.values.map((entry) => [entry.field1, decodeResult(type.element, present(entry, "field0"))]),
+        );
+      if (type.kind === "array" && value.values.length !== type.length)
+        throw new TypeError("Invalid array length returned by Go worker");
+      return value.values.map((item) =>
+        decodeResult(type.element, nullable(type.element) ? present(item, "field0") : item),
+      );
     }
     case "struct": {
       if (value === null || typeof value !== "object")
@@ -91,7 +128,7 @@ export function decodeResult(type: ValueType, value: unknown): Value {
       return Object.fromEntries(
         (type.fields ?? []).map(({ name, value: member }, i) => [
           name,
-          decodeResult(member, fields["field" + i]),
+          decodeResult(member, present(fields, "field" + i)),
         ]),
       );
     }

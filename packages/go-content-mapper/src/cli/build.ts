@@ -26,7 +26,13 @@ async function buildApp(entry: string, outDir: string) {
     bundle: true,
     write: false,
     outfile: "app.mjs",
-    plugins: [goModulePlugin({ emitWorker: (name, bytes) => { workers.set(name, bytes); } })],
+    plugins: [
+      goModulePlugin({
+        emitWorker: (name, bytes) => {
+          workers.set(name, bytes);
+        },
+      }),
+    ],
   });
   if (outputFiles.length !== 1) throw new Error("Expected a single Node application bundle");
   await mkdir(outDir, { recursive: true });

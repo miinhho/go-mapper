@@ -14,7 +14,11 @@ export interface WorkerArtifact {
   remove(): Promise<void>;
 }
 
-export async function buildWorker(worker: string, transport: Transport, { trimpath = false } = {}): Promise<WorkerArtifact> {
+export async function buildWorker(
+  worker: string,
+  transport: Transport,
+  { trimpath = false } = {},
+): Promise<WorkerArtifact> {
   const directory = await mkdtemp(join(cache, "worker-"));
   const source = join(directory, "main.go");
   const binary = join(directory, "worker" + executable);

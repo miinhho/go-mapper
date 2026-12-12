@@ -41,11 +41,13 @@ async function packagedApp(entry: string, workerCount: number) {
     disposable.add(destination);
     await writeFile(destination, source);
   };
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
-    !/^(PATH|NODE_PATH|NODE_OPTIONS|GO.*)$/i.test(key)));
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !/^(PATH|NODE_PATH|NODE_OPTIONS|GO.*)$/i.test(key)),
+  );
   env.PATH = emptyPath;
   env.GO_MAPPER_TRANSPORT = "unused-in-a-prebuilt-app";
-  const app = (...args: string[]) => runNode([join(installDirectory, "app.mjs"), ...args], { cwd: inputDirectory, env });
+  const app = (...args: string[]) =>
+    runNode([join(installDirectory, "app.mjs"), ...args], { cwd: inputDirectory, env });
   return { app, input, installDirectory, files };
 }
 
@@ -55,11 +57,15 @@ test("a packaged worker reads and hashes files without a Go toolchain or node_mo
   await input("data.bin", bytes);
   await input("empty.bin", Buffer.alloc(0));
 
-  for (const [file, expected] of [["data.bin", bytes], ["empty.bin", Buffer.alloc(0)]] as const) {
+  for (const [file, expected] of [
+    ["data.bin", bytes],
+    ["empty.bin", Buffer.alloc(0)],
+  ] as const) {
     const result = app(file);
     expect(result.status, result.stderr).toBe(0);
     expect(JSON.parse(result.stdout)).toEqual({
-      size: String(expected.length), sha256: createHash("sha256").update(expected).digest("hex"),
+      size: String(expected.length),
+      sha256: createHash("sha256").update(expected).digest("hex"),
     });
   }
   const missing = app("absent.bin");
@@ -72,9 +78,11 @@ test("packaged calls preserve native integers and structure arguments", async ()
   const { app } = await packagedApp("tests/fixtures/native.ts", 2);
   const result = app();
   expect(result.status, result.stderr).toBe(0);
-  const [, nativeMax, roundTrip, rejected] = (JSON.parse(result.stdout) as {
-    native: [unknown, unknown, { ready: boolean; native: unknown; items: unknown[] }, { reason: string }[]];
-  }).native;
+  const [, nativeMax, roundTrip, rejected] = (
+    JSON.parse(result.stdout) as {
+      native: [unknown, unknown, { ready: boolean; native: unknown; items: unknown[] }, { reason: string }[]];
+    }
+  ).native;
   expect(roundTrip.ready).toBe(true);
   expect(roundTrip.native).toEqual(nativeMax);
   expect(roundTrip.items).toEqual([{ count: { bigint: "9223372036854775807" }, note: "한글" }]);

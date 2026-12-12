@@ -32,15 +32,24 @@ function respond(message: unknown) {
   try {
     switch (request.method) {
       case "initialize":
-        return writeMessage(process.stdout, { ...response, result: { positionEncoding: "utf-8", diagnosticSource: "go" } });
+        return writeMessage(process.stdout, {
+          ...response,
+          result: { positionEncoding: "utf-8", diagnosticSource: "go" },
+        });
       case "openProject":
-        return writeMessage(process.stdout, { ...response, result: watchGoSources(request.params.configFileName) });
+        return writeMessage(process.stdout, {
+          ...response,
+          result: watchGoSources(request.params.configFileName),
+        });
       case "closeProject":
         return writeMessage(process.stdout, { ...response, result: {} });
       case "transform":
         return writeMessage(process.stdout, { ...response, result: transform(request.params) });
       default:
-        return writeMessage(process.stdout, { ...response, error: { code: -32601, message: "Unknown mapper method" } });
+        return writeMessage(process.stdout, {
+          ...response,
+          error: { code: -32601, message: "Unknown mapper method" },
+        });
     }
   } catch (error) {
     writeMessage(process.stdout, { ...response, error: { code: -32603, message: String(error) } });

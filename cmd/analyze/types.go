@@ -40,7 +40,7 @@ func valueType(typ types.Type, qualify types.Qualifier, seen map[types.Type]bool
 			return bridge.Value{}, err
 		}
 		if underlying.NumFields() != 0 && len(value.Fields) == 0 {
-			return bridge.Value{}, fmt.Errorf("Go type %s has no mapped fields", types.TypeString(typ, qualify))
+			return bridge.Value{}, fmt.Errorf("type %s has no mapped Go fields", types.TypeString(typ, qualify))
 		}
 		return value, nil
 	}

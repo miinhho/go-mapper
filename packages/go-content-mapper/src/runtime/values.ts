@@ -10,7 +10,8 @@ export function prepareArguments(signature: Signature, args: readonly unknown[])
 function prepareArgument(type: ValueType, value: unknown, path: string): Value {
   switch (type.kind) {
     case "int32":
-      if (typeof value === "number" && Number.isInteger(value) && value >= -2147483648 && value <= 2147483647) return value;
+      if (typeof value === "number" && Number.isInteger(value) && value >= -2147483648 && value <= 2147483647)
+        return value;
       break;
     case "int":
     case "int64":
@@ -25,9 +26,10 @@ function prepareArgument(type: ValueType, value: unknown, path: string): Value {
     case "slice":
       if (value === null) return null;
       if (Array.isArray(value)) {
-        const items = new Array<Value>(value.length);
-        for (let i = 0; i < items.length; i += 1) {
-          items[i] = prepareArgument(type.element, value[i], `${path}[${i}]`);
+        const items: Value[] = [];
+        const length = value.length;
+        for (let i = 0; i < length; i += 1) {
+          items.push(prepareArgument(type.element, value[i], `${path}[${i}]`));
         }
         return items;
       }
@@ -35,11 +37,13 @@ function prepareArgument(type: ValueType, value: unknown, path: string): Value {
     case "struct":
       if (value !== null && typeof value === "object" && !Array.isArray(value)) {
         const fields = value as Record<string, unknown>;
-        return Object.fromEntries((type.fields ?? []).map(({ name, value: member }) => {
-          const property = `${path}.${name}`;
-          if (!Object.hasOwn(fields, name)) throw new TypeError(`${property} is required`);
-          return [name, prepareArgument(member, fields[name], property)];
-        }));
+        return Object.fromEntries(
+          (type.fields ?? []).map(({ name, value: member }) => {
+            const property = `${path}.${name}`;
+            if (!Object.hasOwn(fields, name)) throw new TypeError(`${property} is required`);
+            return [name, prepareArgument(member, fields[name], property)];
+          }),
+        );
       }
       throw new TypeError(`${path} must be an object`);
   }
@@ -55,15 +59,23 @@ export function decodeResult(type: ValueType, value: unknown, protobuf = false):
       return items.map((item) => decodeResult(type.element, item, protobuf));
     }
     case "struct": {
-      if (value === null || typeof value !== "object") throw new TypeError("Invalid structure returned by Go worker");
+      if (value === null || typeof value !== "object")
+        throw new TypeError("Invalid structure returned by Go worker");
       const fields = value as Record<string, unknown>;
-      return Object.fromEntries((type.fields ?? []).map(({ name, value: member }, i) => [
-        name, decodeResult(member, fields[protobuf ? `field${i}` : name], protobuf),
-      ]));
+      return Object.fromEntries(
+        (type.fields ?? []).map(({ name, value: member }, i) => [
+          name,
+          decodeResult(member, fields[protobuf ? `field${i}` : name], protobuf),
+        ]),
+      );
     }
     case "int":
     case "int64":
-      return prepareArgument(type, typeof value === "string" && !protobuf ? BigInt(value) : value, "Go worker result");
+      return prepareArgument(
+        type,
+        typeof value === "string" && !protobuf ? BigInt(value) : value,
+        "Go worker result",
+      );
     default:
       return prepareArgument(type, value, "Go worker result");
   }

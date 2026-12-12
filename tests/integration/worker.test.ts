@@ -20,7 +20,10 @@ test.each(["json", "connect"])("%s shares, restarts, and rebuilds a Go worker", 
   });
   expect(result.status, result.stdout + result.stderr).toBe(0);
   const { first, restarted, edited, value } = JSON.parse(result.stdout) as {
-    first: number; restarted: number; edited: number; value: number;
+    first: number;
+    restarted: number;
+    edited: number;
+    value: number;
   };
   expect(value).toBe(42);
   await waitUntil(() => ![first, restarted, edited].some(childAlive), "all Go workers to exit");
@@ -66,20 +69,31 @@ test.each(["json", "connect"])("%s preserves integers and structured values", (t
   ]);
   expect([min, max]).toEqual([{ bigint: "-9223372036854775808" }, { bigint: "9223372036854775807" }]);
   expect(slices).toEqual([null, [], [-4, 0, 2_147_483_647]]);
-  expect(shapes).toEqual([
-    { labels: null, counts: null, flags: null },
-    { labels: [], counts: [], flags: [] },
-    { labels: ["", "한글"], counts: [{ bigint: "0" }, min], flags: [false, true] },
-  ].map((input) => ({
-    ...input, items: [{ count: max, note: "" }], mask: [], ready: false, native: { bigint: "0" },
-  })));
+  expect(shapes).toEqual(
+    [
+      { labels: null, counts: null, flags: null },
+      { labels: [], counts: [], flags: [] },
+      { labels: ["", "한글"], counts: [{ bigint: "0" }, min], flags: [false, true] },
+    ].map((input) => ({
+      ...input,
+      items: [{ count: max, note: "" }],
+      mask: [],
+      ready: false,
+      native: { bigint: "0" },
+    })),
+  );
   const [nativeMin, nativeMax, roundTrip, badInput, emptyStruct] = native;
   const largest = BigInt(nativeMax.bigint);
   expect([2147483647n, 9223372036854775807n]).toContain(largest);
   expect(BigInt(nativeMin.bigint)).toBe(-largest - 1n);
   expect(roundTrip).toEqual({
     items: [{ count: max, note: "한글" }],
-    labels: [], counts: [min], flags: null, mask: [], native: nativeMax, ready: true,
+    labels: [],
+    counts: [min],
+    flags: null,
+    mask: [],
+    native: nativeMax,
+    ready: true,
   });
   expect(badInput).toEqual([
     { status: "rejected", reason: expect.stringMatching(/outside the range of int|must be int/) },

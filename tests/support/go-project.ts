@@ -15,22 +15,34 @@ export async function goProject({ lifecycle = false } = {}) {
     for (const file of files) await rm(join(directory, file), { force: true });
     await rmdir(directory);
   });
-  await put("tsconfig.json", JSON.stringify({
-    extends: "../../tsconfig.json", include: ["entry.ts"], exclude: [],
-    contentMappers: [{ package: "go-content-mapper", extensions: [".go"] }],
-  }));
+  await put(
+    "tsconfig.json",
+    JSON.stringify({
+      extends: "../../tsconfig.json",
+      include: ["entry.ts"],
+      exclude: [],
+      contentMappers: [{ package: "go-content-mapper", extensions: [".go"] }],
+    }),
+  );
   const fixture = join(root, "tests", "fixtures", "lifecycle");
   const api = await readFile(join(fixture, "api.go"), "utf8");
   const initial = await readFile(join(fixture, "helper.go"), "utf8");
   const helper = (type = "int32") => initial.replace("Number = int32", `Number = ${type}`);
-  await put("entry.ts", 'import { Echo } from "./api.go";\nconst output: number = await Echo(10);\nconsole.log(output);\n');
+  await put(
+    "entry.ts",
+    'import { Echo } from "./api.go";\nconst output: number = await Echo(10);\nconsole.log(output);\n',
+  );
   await put("api.go", api);
   await put("helper.go", initial);
   if (lifecycle) await put("run.ts", await readFile(join(fixture, "run.ts"), "utf8"));
   return { directory, put, api, helper };
 }
 
-export async function waitUntil(check: () => boolean | Promise<boolean>, description: string, timeout = 40_000) {
+export async function waitUntil(
+  check: () => boolean | Promise<boolean>,
+  description: string,
+  timeout = 40_000,
+) {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
     if (await check()) return;

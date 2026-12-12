@@ -33,8 +33,11 @@ export function bindPrebuilt(url: URL, module: WorkerModule) {
 
 process.once("beforeExit", async () => {
   const sessions = await Promise.allSettled([...workers.values()].map((worker) => worker.session));
-  const stopped = await Promise.allSettled(sessions.flatMap((result) =>
-    result.status === "fulfilled" && result.value ? [result.value.stop()] : []));
+  const stopped = await Promise.allSettled(
+    sessions.flatMap((result) =>
+      result.status === "fulfilled" && result.value ? [result.value.stop()] : [],
+    ),
+  );
   for (const result of stopped) {
     if (result.status === "rejected") process.emitWarning(result.reason);
   }

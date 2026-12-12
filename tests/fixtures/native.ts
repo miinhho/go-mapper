@@ -1,15 +1,30 @@
 import { Add, Divide, EchoInt64, EchoSlice, GoVersion } from "./arithmetic/math.go";
 import { Double } from "./arithmetic/helpers.go";
-import { Clock, Empty, NativeBounds, NativeCount, RoundTrip, Shape, type Item, type Result } from "./native_result/shape.go";
+import {
+  Clock,
+  Empty,
+  NativeBounds,
+  NativeCount,
+  RoundTrip,
+  Shape,
+  type Item,
+  type Result,
+} from "./native_result/shape.go";
 
-if (Clock.unsupportedGoExport !== "return type: Go type time.Time has no mapped fields") {
+if (Clock.unsupportedGoExport !== "return type: type time.Time has no mapped Go fields") {
   throw new Error("Clock would lose its opaque Go state");
 }
 
 const [smallest, largest] = (await NativeBounds())!;
 const items: Item[] = [{ count: (1n << 63n) - 1n, note: "한글" }];
 const input: Result = {
-  items, labels: [], counts: [-(1n << 63n)], flags: null, mask: [], ready: false, native: largest,
+  items,
+  labels: [],
+  counts: [-(1n << 63n)],
+  flags: null,
+  mask: [],
+  ready: false,
+  native: largest,
 };
 const roundTrip = RoundTrip(input);
 items[0].note = "changed after the call";
@@ -22,8 +37,23 @@ const rejected = Promise.allSettled([
 ]);
 
 const invalid = Promise.allSettled([Add(1.5, 2), Add(2_147_483_648, 0), Divide(20, 0), EchoInt64(1n << 63n)]);
-const [sum, overflow, quotient, double, version, rejections, min, max, nil, empty, populated,
-  shapeNil, shapeEmpty, shapeFull, native] = await Promise.all([
+const [
+  sum,
+  overflow,
+  quotient,
+  double,
+  version,
+  rejections,
+  min,
+  max,
+  nil,
+  empty,
+  populated,
+  shapeNil,
+  shapeEmpty,
+  shapeFull,
+  native,
+] = await Promise.all([
   Add(10, 20),
   Add(2_147_483_647, 1),
   Divide(20, 4),
@@ -40,12 +70,24 @@ const [sum, overflow, quotient, double, version, rejections, min, max, nil, empt
   Shape(["", "한글"], [0n, -(1n << 63n)], [false, true]),
   Promise.all([NativeCount(smallest), NativeCount(largest), roundTrip, rejected, Empty({})]),
 ]);
-console.log(JSON.stringify({
-  sum, overflow, quotient, double, version, rejections, min, max,
-  slices: [nil, empty, populated],
-  shapes: [shapeNil, shapeEmpty, shapeFull],
-  native,
-}, (_, value: unknown) => {
-  if (value instanceof Error) return value.message;
-  return typeof value === "bigint" ? { bigint: value.toString() } : value;
-}));
+console.log(
+  JSON.stringify(
+    {
+      sum,
+      overflow,
+      quotient,
+      double,
+      version,
+      rejections,
+      min,
+      max,
+      slices: [nil, empty, populated],
+      shapes: [shapeNil, shapeEmpty, shapeFull],
+      native,
+    },
+    (_, value: unknown) => {
+      if (value instanceof Error) return value.message;
+      return typeof value === "bigint" ? { bigint: value.toString() } : value;
+    },
+  ),
+);

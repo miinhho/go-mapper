@@ -4,10 +4,13 @@ import { moduleSource } from "../../packages/go-content-mapper/dist/compiler/mod
 
 test("the public esbuild plugin emits callable Go exports", () => {
   expect(goModulePlugin({ emitWorker() {} }).name).toBe("go-content-mapper");
-  const contents = moduleSource({ names: ["Read"] }, {
-    imports: 'import { bind } from "./binding.js";',
-    expression: "bind()",
-  });
+  const contents = moduleSource(
+    { names: ["Read"] },
+    {
+      imports: 'import { bind } from "./binding.js";',
+      expression: "bind()",
+    },
+  );
   expect(contents).toContain('export const Read = (...args) => call("Read", args);');
 });
 

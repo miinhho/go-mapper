@@ -7,16 +7,20 @@ const ignored = new Set(["node_modules", "vendor", "testdata"]);
 
 export function packageStamp(file: string) {
   const directory = dirname(file);
-  const local = readdirSync(directory).filter((name) => name.endsWith(".go")).sort();
+  const local = readdirSync(directory)
+    .filter((name) => name.endsWith(".go"))
+    .sort();
   const files = local.map((name) => join(directory, name));
   for (let current = directory; ; current = dirname(current)) {
     for (const name of configFiles) files.push(join(current, name));
     if (dirname(current) === current) break;
   }
-  return JSON.stringify(files.flatMap((path) => {
-    const info = statSync(path, { bigint: true, throwIfNoEntry: false });
-    return info?.isFile() ? [[path, String(info.mtimeNs), String(info.size)]] : [];
-  }));
+  return JSON.stringify(
+    files.flatMap((path) => {
+      const info = statSync(path, { bigint: true, throwIfNoEntry: false });
+      return info?.isFile() ? [[path, String(info.mtimeNs), String(info.size)]] : [];
+    }),
+  );
 }
 
 export function watchGoSources(configFileName?: string) {

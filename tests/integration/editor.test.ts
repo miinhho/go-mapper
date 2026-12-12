@@ -7,10 +7,22 @@ import type { Location } from "../support/tsc.js";
 
 test("tsc watch recalculates an imported signature after a sibling edit and recovery", async () => {
   const { directory, put, helper } = await goProject();
-  const child = startCompiler(["--watch", "--pretty", "false", "--preserveWatchOutput", "--runExternalCode", "-p", join(directory, "tsconfig.json")]);
+  const child = startCompiler([
+    "--watch",
+    "--pretty",
+    "false",
+    "--preserveWatchOutput",
+    "--runExternalCode",
+    "-p",
+    join(directory, "tsconfig.json"),
+  ]);
   let output = "";
-  child.stdout.on("data", (chunk: Buffer) => { output += chunk.toString(); });
-  child.stderr.on("data", (chunk: Buffer) => { output += chunk.toString(); });
+  child.stdout.on("data", (chunk: Buffer) => {
+    output += chunk.toString();
+  });
+  child.stderr.on("data", (chunk: Buffer) => {
+    output += chunk.toString();
+  });
   try {
     await waitUntil(() => output.includes("Found 0 errors"), "initial watch result");
     const initial = output.length;
@@ -30,13 +42,18 @@ test("editor diagnostics follow saved dependencies and unsaved Go overlays", asy
   const { directory, put, api, helper } = await goProject();
   const rpc = await editor();
   const uri = (file: string) => pathToFileURL(join(directory, file)).href;
-  const notifyChange = () => rpc.notify("workspace/didChangeWatchedFiles", { changes: [{ uri: uri("helper.go"), type: 2 }] });
+  const notifyChange = () =>
+    rpc.notify("workspace/didChangeWatchedFiles", { changes: [{ uri: uri("helper.go"), type: 2 }] });
   const issues = async () => (await rpc.diagnostics(uri("entry.ts"))).map((item) => Number(item.code));
   try {
-    rpc.notify("textDocument/didOpen", { textDocument: {
-      uri: uri("entry.ts"), languageId: "typescript", version: 1,
-      text: 'import { Echo } from "./api.go";\nconst output: number = await Echo(10);\nconsole.log(output);\n',
-    } });
+    rpc.notify("textDocument/didOpen", {
+      textDocument: {
+        uri: uri("entry.ts"),
+        languageId: "typescript",
+        version: 1,
+        text: 'import { Echo } from "./api.go";\nconst output: number = await Echo(10);\nconsole.log(output);\n',
+      },
+    });
     await waitUntil(async () => (await issues()).length === 0, "initial editor diagnostics");
     await put("helper.go", helper("int64"));
     notifyChange();
@@ -45,7 +62,9 @@ test("editor diagnostics follow saved dependencies and unsaved Go overlays", asy
     notifyChange();
     await waitUntil(async () => (await issues()).length === 0, "cleared diagnostics");
 
-    rpc.notify("textDocument/didOpen", { textDocument: { uri: uri("api.go"), languageId: "go", version: 1, text: api } });
+    rpc.notify("textDocument/didOpen", {
+      textDocument: { uri: uri("api.go"), languageId: "go", version: 1, text: api },
+    });
     rpc.notify("textDocument/didChange", {
       textDocument: { uri: uri("api.go"), version: 2 },
       contentChanges: [{ text: api.replace("Echo(value Number) Number", "Echo(value int64) int64") }],
@@ -70,19 +89,24 @@ const count: bigint = await NativeCount(1n);
 const passed: Diagnostic = await Pass(inferred);
 `;
   await put("diagnostic.go", types);
-  await put("inspection.go", `package fixture
+  await put(
+    "inspection.go",
+    `package fixture
 
 func Inspect() Diagnostic { return Diagnostic{Line: 1} }
 func NativeCount(value int) int { return value }
 func Pass(value Diagnostic) Diagnostic { return value }
 func MapCount(value map[string]int) int { return len(value) }
-`);
+`,
+  );
   await put("entry.ts", entry);
   const rpc = await editor();
   const document = { uri: pathToFileURL(join(directory, "entry.ts")).href };
   const errors = async () => (await rpc.diagnostics(document.uri)).filter(({ severity }) => severity === 1);
   try {
-    rpc.notify("textDocument/didOpen", { textDocument: { ...document, languageId: "typescript", version: 1, text: entry } });
+    rpc.notify("textDocument/didOpen", {
+      textDocument: { ...document, languageId: "typescript", version: 1, text: entry },
+    });
     expect(await errors()).toEqual([]);
 
     for (const [line, spelling, originalLine, column, length] of [

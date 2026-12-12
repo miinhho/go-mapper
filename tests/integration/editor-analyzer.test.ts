@@ -13,7 +13,7 @@ test("a single analyzer handles siblings, diagnostics, edits and discarded overl
       text: expect.stringContaining('Echo(value: import("./helper.go").Number)'),
     });
     expect(await transform("helper.go", helper())).toMatchObject({
-      text: expect.stringContaining("export type Number = number"),
+      text: expect.stringContaining('= $go.Numeric<"int32", _$Mode>'),
     });
     expect(await transform("api.go", "package fixture\nfunc (")).toMatchObject({ error: expect.any(String) });
     expect(await transform("api.go", api.replaceAll("Number", "int64"))).toMatchObject({
@@ -22,7 +22,7 @@ test("a single analyzer handles siblings, diagnostics, edits and discarded overl
     expect(await transform("api.go", api)).toEqual(saved);
     await put("helper.go", helper("int64"));
     expect(await transform("helper.go", helper("int64"))).toMatchObject({
-      text: expect.stringContaining("export type Number = bigint"),
+      text: expect.stringContaining('= $go.Numeric<"int64", _$Mode>'),
     });
     await put("extra.go", "package fixture\nfunc PID() int32 {return 0}");
     expect(await transform("api.go", api)).toMatchObject({ error: expect.stringContaining("redeclared") });

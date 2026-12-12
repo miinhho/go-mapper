@@ -23,9 +23,18 @@ func TestScalarContract(t *testing.T) {
 		packed bool
 	}{
 		{types.Bool, "boolean", protoreflect.BoolKind, true},
-		{types.Int, "bigint", protoreflect.Int64Kind, true},
+		{types.Int8, "number", protoreflect.Int32Kind, true},
+		{types.Int16, "number", protoreflect.Int32Kind, true},
 		{types.Int32, "number", protoreflect.Int32Kind, true},
 		{types.Int64, "bigint", protoreflect.Int64Kind, true},
+		{types.Int, "bigint", protoreflect.Int64Kind, true},
+		{types.Uint8, "number", protoreflect.Uint32Kind, true},
+		{types.Uint16, "number", protoreflect.Uint32Kind, true},
+		{types.Uint32, "number", protoreflect.Uint32Kind, true},
+		{types.Uint64, "bigint", protoreflect.Uint64Kind, true},
+		{types.Uint, "bigint", protoreflect.Uint64Kind, true},
+		{types.Float32, "number", protoreflect.FloatKind, true},
+		{types.Float64, "number", protoreflect.DoubleKind, true},
 		{types.String, "string", protoreflect.StringKind, false},
 	}
 	if len(tests) != len(scalars) {

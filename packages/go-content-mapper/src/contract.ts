@@ -1,5 +1,6 @@
+import type { NumericKind } from "./runtime/numbers.js";
 export type ValueType =
-  | { kind: "int" | "int32" | "int64" | "bool" | "string" }
+  | { kind: NumericKind | "bool" | "string" }
   | { kind: "slice"; element: ValueType }
   | { kind: "struct"; fields?: Field[] };
 

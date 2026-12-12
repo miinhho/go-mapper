@@ -25,6 +25,7 @@ type moduleWriter struct {
 	strings.Builder
 	pkg      *packageAnalysis
 	file     string
+	mode     string
 	mappings [][6]int
 }
 
@@ -47,7 +48,8 @@ func renderModule(pkg *packageAnalysis, file string, functions []function, unsup
 		}
 	}
 	slices.Sort(local)
-	writer.WriteString("export {};\n")
+	writer.WriteString(`import type * as $go from "go-content-mapper/types";` + "\n")
+	writer.mode = "_$Mode"
 	for _, name := range local {
 		object := scope.Lookup(name).(*types.TypeName)
 		if typeObject(object.Type()) == nil {
@@ -59,7 +61,7 @@ func renderModule(pkg *packageAnalysis, file string, functions []function, unsup
 		}
 		writer.WriteString("export type ")
 		writer.name(name, object)
-		writer.WriteString(" = ")
+		writer.WriteString(`<_$Mode extends "input" | "output" = "input" | "output"> = `)
 		typ := object.Type().Underlying()
 		if alias, ok := object.Type().(*types.Alias); ok {
 			typ = alias.Rhs()
@@ -82,6 +84,7 @@ func renderModule(pkg *packageAnalysis, file string, functions []function, unsup
 
 func (w *moduleWriter) function(fn function) {
 	sig := fn.object.Signature()
+	w.mode = ""
 	w.WriteString("export declare function ")
 	w.name(fn.Name, fn.object)
 	w.WriteByte('(')
@@ -99,6 +102,7 @@ func (w *moduleWriter) function(fn function) {
 		w.WriteString(": ")
 		w.writeType(param.Type(), wire)
 	}
+	w.mode = `"output"`
 	w.WriteString("): globalThis.Promise<")
 	w.writeType(sig.Results().At(0).Type(), fn.Result)
 	w.WriteString(">;\n")
@@ -112,6 +116,9 @@ func (w *moduleWriter) writeType(typ types.Type, wire bridge.Value) {
 				w.WriteString("import(" + quoteTS("./"+filepath.Base(path)) + ").")
 			}
 			w.WriteString(object.Name())
+			if w.mode != "" {
+				w.WriteString("<" + w.mode + ">")
+			}
 			return
 		}
 	}
@@ -142,7 +149,14 @@ func (w *moduleWriter) writeType(typ types.Type, wire bridge.Value) {
 		}
 		w.WriteString("}")
 	default:
-		w.WriteString(scalars[wire.Kind].typeScript)
+		primitive := scalars[wire.Kind].typeScript
+		if w.mode == "" || (primitive != "number" && primitive != "bigint") {
+			w.WriteString(primitive)
+		} else if w.mode == `"output"` {
+			w.WriteString("$go." + wire.Kind)
+		} else {
+			w.WriteString("$go.Numeric<" + quoteTS(wire.Kind) + ", " + w.mode + ">")
+		}
 	}
 }
 

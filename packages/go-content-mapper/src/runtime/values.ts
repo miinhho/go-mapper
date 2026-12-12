@@ -1,3 +1,4 @@
+import { checkedNumber } from "./numbers.js";
 import type { Signature, Value, ValueType } from "../contract.js";
 
 export function prepareArguments(signature: Signature, args: readonly unknown[]): Value[] {
@@ -9,14 +10,8 @@ export function prepareArguments(signature: Signature, args: readonly unknown[])
 
 export function prepareArgument(type: ValueType, value: unknown, path: string): Value {
   switch (type.kind) {
-    case "int32":
-      if (typeof value === "number" && Number.isInteger(value) && value >= -2147483648 && value <= 2147483647)
-        return value;
-      break;
-    case "int":
-    case "int64":
-      if (typeof value === "bigint" && BigInt.asIntN(64, value) === value) return value;
-      break;
+    default:
+      return checkedNumber(type.kind, value, path);
     case "bool":
       if (typeof value === "boolean") return value;
       break;

@@ -37,10 +37,12 @@ export interface SourceDependencies {
   files: string[];
 }
 
-export interface AnalyzedModule extends MappedModule, WorkerModule {
+export interface RuntimeMetadata extends WorkerModule {
   package: string;
   worker: string;
   dependencies: SourceDependencies;
   schemaNs?: number;
   signatures: (Signature & { file: string })[];
 }
+
+export interface AnalyzedModule extends ModuleExports, RuntimeMetadata {}

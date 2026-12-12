@@ -1,8 +1,8 @@
 import { realpathSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import type { AnalyzedModule, SourceDependencies } from "../../contract.js";
+import type { RuntimeMetadata, SourceDependencies } from "../../contract.js";
 import { analyzeRevision } from "../../compiler/analyze.js";
-import type { AnalyzedRevision } from "../../compiler/analyze.js";
+import type { RuntimeRevision } from "../../compiler/analyze.js";
 import { buildWorker } from "../../compiler/worker-build.js";
 import type { WorkerArtifact } from "../../compiler/worker-build.js";
 import { packageStamp } from "../../compiler/sources.js";
@@ -13,7 +13,7 @@ interface Revision {
   dependencies: SourceDependencies;
   active: number;
   retired: boolean;
-  signatures: Map<string, AnalyzedModule["signatures"][number]>;
+  signatures: Map<string, RuntimeMetadata["signatures"][number]>;
   worker: ReturnType<typeof createWorker>;
   artifact?: Promise<WorkerArtifact>;
 }
@@ -21,7 +21,7 @@ interface Revision {
 const packages = new Map<string, Revision>();
 const revisions = new Set<Revision>();
 
-function makeRevision(analysis: AnalyzedRevision): Revision {
+function makeRevision(analysis: RuntimeRevision): Revision {
   const { module, stamp } = analysis;
   const worker = createWorker(async () => {
     revision.artifact ??= buildWorker(analysis).catch((error) => {
@@ -65,7 +65,7 @@ process.once("beforeExit", () => {
   closeWorkers().catch((error) => process.emitWarning(error));
 });
 
-export function bind({ path, stamp, module }: { path: string; stamp: string; module: AnalyzedModule }) {
+export function bind({ path, stamp, module }: { path: string; stamp: string; module: RuntimeMetadata }) {
   const file = realpathSync(path);
   const key = JSON.stringify([dirname(file), module.package]);
   if (!packages.has(key)) packages.set(key, makeRevision({ file, module, stamp }));

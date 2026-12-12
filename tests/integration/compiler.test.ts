@@ -29,3 +29,14 @@ test("the Content Mapper generates named structures and parameter names", () => 
   expect(text).toContain('export type Digest = { "size": bigint; "sha256": string; };');
   expect(text).toContain("function FileDigest(path: string): globalThis.Promise<Digest>;");
 });
+
+test("runtime analysis returns export metadata without editor declarations", () => {
+  const path = join(root, "tests", "fixtures", "arithmetic", "math.go");
+  const editor = analyze(path);
+  const runtime = analyze(path, { runtime: true });
+  expect(runtime.names).toEqual(editor.names);
+  expect(runtime.signatures.map(({ name }) => name)).toContain("Double");
+  expect(runtime.schemaNs).toBeGreaterThanOrEqual(0);
+  expect(runtime).not.toHaveProperty("mappings");
+  expect(runtime).not.toHaveProperty("text");
+});

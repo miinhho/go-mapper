@@ -1,9 +1,8 @@
-import { readFile } from "node:fs/promises";
+import { WorkerBuild, prebuiltSource } from "../build/workers.js";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { analyzeRevision, type AnalyzedRevision } from "../compiler/analyze.js";
+import { analyzeRevision } from "../compiler/analyze.js";
 import { moduleSource } from "../compiler/module-source.js";
-import { buildWorker } from "../compiler/worker-build.js";
 import { executable } from "../compiler/workspace.js";
 import { linkImports } from "./imports.js";
 import { projectFiles } from "./project.js";
@@ -11,7 +10,8 @@ import { digest, previousBuild, publishProject, readOutput, type Change } from "
 
 async function compile(bindings: Map<string, string>, root: string) {
   const assets = new Map<string, Buffer>();
-  const packages = new Map<string, { revision: AnalyzedRevision; binary: string }>();
+  const workers = new WorkerBuild();
+  const binaries = new Map<string, string>();
   for (const [name, path] of bindings) {
     const revision = analyzeRevision(resolve(root, path));
     const { module } = revision;
@@ -19,30 +19,19 @@ async function compile(bindings: Map<string, string>, root: string) {
       assets.set(name, Buffer.from(moduleSource(module)));
       continue;
     }
-    const key = dirname(revision.file);
-    let worker = packages.get(key);
-    if (!worker) {
-      const artifact = await buildWorker(revision, { trimpath: true });
-      try {
-        const data = await readFile(artifact.binary);
-        const binary = "worker-" + digest(data) + executable;
-        assets.set(binary, data);
-        worker = { revision, binary };
-        packages.set(key, worker);
-      } finally {
-        await artifact.remove();
-      }
+    const id = workers.register(revision);
+    let binary = binaries.get(id);
+    if (!binary) {
+      const data = await workers.compile(id);
+      binary = "worker-" + digest(data) + executable;
+      assets.set(binary, data);
+      binaries.set(id, binary);
     }
-    if (worker.revision.stamp !== revision.stamp)
-      throw new Error("Go sources changed between imports in " + key);
-    const metadata = {
-      schema: module.schema,
-      signatures: module.signatures.map(({ name, params, result }) => ({ name, params, result })),
-    };
-    const source = moduleSource(module, {
-      imports: 'import { bindPrebuilt } from "go-content-mapper/runtime";',
-      expression: `bindPrebuilt(new globalThis.URL("./${worker.binary}", import.meta.url), ${JSON.stringify(metadata)})`,
-    });
+    const source = prebuiltSource(
+      revision,
+      'import { bindPrebuilt } from "go-content-mapper/runtime";',
+      JSON.stringify("./" + binary),
+    );
     assets.set(name, Buffer.from(source));
   }
   return assets;

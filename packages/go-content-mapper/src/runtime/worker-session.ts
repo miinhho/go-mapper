@@ -1,11 +1,13 @@
-import type { Signature } from "../types/signature.js";
+import { compileSignature } from "../types/compile.js";
 import type { WorkerModule } from "../contract.js";
 import { connectClient } from "./connect-client.js";
-import { prepareArguments } from "./protobuf.js";
 import { invokeWorker, startWorker } from "./worker-process.js";
 import type { WorkerSession } from "./worker-process.js";
 
 export function createWorker(getBinary: () => string | Promise<string>, module: WorkerModule) {
+  // Both loaders create a worker per revision. Codecs survive process restarts
+  // and are replaced with the revision when Go declarations change.
+  const codecs = new Map(module.signatures.map((signature) => [signature.name, compileSignature(signature)]));
   let session: Promise<WorkerSession> | undefined;
   let stopping: Promise<void> | undefined;
 
@@ -24,9 +26,12 @@ export function createWorker(getBinary: () => string | Promise<string>, module: 
     return opening;
   }
 
-  async function call(signature: Signature, args: readonly unknown[]) {
-    const inputs = prepareArguments(signature, args);
-    return invokeWorker(await start(), signature, inputs);
+  async function call(name: string, args: readonly unknown[]) {
+    const codec = codecs.get(name);
+    if (!codec) throw new Error("Missing Go export " + name);
+    // Snapshot the original arguments before worker startup yields to the caller.
+    const inputs = codec.encode(args);
+    return codec.decode(await invokeWorker(await start(), name, inputs));
   }
 
   function stop() {

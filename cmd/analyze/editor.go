@@ -39,8 +39,12 @@ func (s *packageLoader) load(config *packages.Config, revision string) (*package
 	return analysis, nil
 }
 
-// A directory stamp cannot validate other modules, local replacements or cgo.
+// A source stamp cannot validate other modules, replacements, or embedded assets.
 func reusable(pkg *packages.Package) bool {
+	// A valid go:embed directive requires a direct import, including blank imports.
+	if pkg.Imports["embed"] != nil {
+		return false
+	}
 	if pkg.Module == nil || len(pkg.OtherFiles) != 0 || !slices.Equal(pkg.GoFiles, pkg.CompiledGoFiles) {
 		return false
 	}

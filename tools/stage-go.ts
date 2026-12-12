@@ -7,6 +7,7 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const output = join(root, "packages/go-content-mapper/dist/go");
 rmSync(output, { recursive: true, force: true });
 mkdirSync(output, { recursive: true });
+cpSync(join(root, "LICENSE"), join(output, "../LICENSE"));
 for (const name of ["go.mod", "go.sum", "internal", "cmd/analyze"]) {
   cpSync(join(root, name), join(output, name), {
     recursive: true,

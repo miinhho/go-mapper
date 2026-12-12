@@ -21,6 +21,18 @@ steps as CI. Use `npm run format` to apply formatting.
 `npm run build` compiles the workspace package and the Go analyzer. The
 current build workflow resolves Go packages in this repository's Go module.
 
+## Call deadlines
+
+The worker has 10 seconds to report that it is ready. Each call then has
+its own 10-second response deadline. Building the worker and waiting for
+startup do not consume that deadline.
+
+If the deadline expires, the promise rejects with an error named
+`TimeoutError`. Other calls can keep using the same worker. The Go function
+may still finish and apply side effects after the rejection. The mapper
+never retries the call automatically. Check whether a change took effect
+before retrying an operation that could apply it twice.
+
 ## Bundle an application
 
 ```sh

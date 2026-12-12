@@ -14,6 +14,7 @@ import (
 
 	"github.com/miinhho/go-mapper/internal/analyzer"
 	"github.com/miinhho/go-mapper/internal/contract"
+	"github.com/miinhho/go-mapper/internal/protobuf"
 	"github.com/miinhho/go-mapper/internal/typescript"
 )
 
@@ -106,7 +107,7 @@ func makeWorkerModule(pkg *analyzer.Package, file *ast.File, dependencies analyz
 	structs := indexStructs(result.Signatures)
 	start := time.Now()
 	var err error
-	result.Schema, err = makeSchema(result.Signatures)
+	result.Schema, err = protobuf.Schema(result.Signatures)
 	if err != nil {
 		return runtimeModule{}, err
 	}

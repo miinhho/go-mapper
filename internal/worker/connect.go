@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"time"
 	"unicode/utf8"
 
 	"connectrpc.com/connect/v2"
@@ -97,7 +98,13 @@ func decodeProto(typ bridge.Value, input protoreflect.Value, out reflect.Value) 
 		return fmt.Errorf("missing %s", typ.Kind)
 	}
 	switch typ.Kind {
-	case "int", "int8", "int16", "int32", "int64":
+	case "time":
+		t, err := parseTime(input.String())
+		if err != nil {
+			return err
+		}
+		out.Set(reflect.ValueOf(t))
+	case "int", "int8", "int16", "int32", "int64", "duration":
 		return setInteger(out, input.Int())
 	case "uint", "uint8", "uint16", "uint32", "uint64":
 		if out.OverflowUint(input.Uint()) {
@@ -153,7 +160,9 @@ func encodeProto(typ bridge.Value, value reflect.Value, field protoreflect.Field
 		return protoreflect.ValueOfFloat64(value.Float()), nil
 	case "int8", "int16", "int32":
 		return protoreflect.ValueOfInt32(int32(value.Int())), nil
-	case "int", "int64":
+	case "time":
+		return encodeTime(value.Interface().(time.Time))
+	case "int", "int64", "duration":
 		return protoreflect.ValueOfInt64(value.Int()), nil
 	case "bool":
 		return protoreflect.ValueOfBool(value.Bool()), nil

@@ -21,6 +21,9 @@ export function checkedLeaf(type: Leaf, value: unknown, path: string) {
     case "bool":
       if (typeof value === "boolean") return value;
       break;
+    case "duration":
+      return checkedNumber("int64", value, path);
+    case "time":
     case "string":
       if (typeof value === "string" && value.isWellFormed()) return value;
       break;

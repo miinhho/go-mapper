@@ -69,6 +69,19 @@ func (w *typeWalk) subtree(typ types.Type, qualify types.Qualifier) (mappedType,
 }
 
 func (w *typeWalk) mapType(typ types.Type, qualify types.Qualifier) (mappedType, error) {
+	// Resolve aliases before inspecting the underlying struct or integer.
+	// Unrelated packages may export types named Time and Duration too.
+	if named, ok := types.Unalias(typ).(*types.Named); ok {
+		object := named.Obj()
+		if object.Pkg() != nil && object.Pkg().Path() == "time" {
+			switch object.Name() {
+			case "Time":
+				return mappedType{value: bridge.Value{Kind: "time"}, depth: 1}, nil
+			case "Duration":
+				return mappedType{value: bridge.Value{Kind: "duration"}, depth: 1}, nil
+			}
+		}
+	}
 	switch underlying := typ.Underlying().(type) {
 	case *types.Basic:
 		kind := types.Typ[underlying.Kind()].Name()

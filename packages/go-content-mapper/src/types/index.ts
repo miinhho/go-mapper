@@ -1,7 +1,7 @@
 import { checkedNumber, type NumericKind, type Primitive } from "./numbers.js";
 
-declare const goNumber: unique symbol;
-type Brand<K extends NumericKind> = { readonly [goNumber]: K };
+declare const goType: unique symbol;
+type Brand<K extends NumericKind | "time" | "duration"> = { readonly [goType]: K };
 
 // Concrete intersections keep the Go name visible to the language service.
 export type int8 = number & Brand<"int8">;
@@ -29,6 +29,16 @@ export const float32 = numeric("float32");
 export type float64 = number & Brand<"float64">;
 export const float64 = numeric("float64");
 export { uint8 as byte, int32 as rune };
+
+export type Time = string & Brand<"time">;
+export type Duration = bigint & Brand<"duration">;
+export type Temporal<K extends "time" | "duration", Mode extends "input" | "output"> = Mode extends "input"
+  ? K extends "time"
+    ? string
+    : bigint
+  : K extends "time"
+    ? Time
+    : Duration;
 
 interface NumericResults {
   int8: int8;

@@ -5,7 +5,7 @@ import (
 	"os"
 
 	{{- if .Functions}}
-	"{{.Package}}/gomapperworker/internal/bridge"
+	"{{.Package}}/gomapperworker/internal/contract"
 	{{- end}}
 	"{{.Package}}/gomapperworker/internal/worker"
 	{{- if .Functions}}
@@ -20,9 +20,9 @@ func main() {
 	if err := worker.Serve([]worker.Function{
 		{{- range .Functions}}
 		worker.Bind(
-			bridge.Signature{
+			contract.Signature{
 				Name: {{printf "%q" .Name}},
-				Params: []bridge.Value{ {{range .Params}}{{template "value" .}}, {{end}}},
+				Params: []contract.Value{ {{range .Params}}{{template "value" .}}, {{end}}},
 				Result: {{template "value" .Result}},
 			},
 			target.{{.Name}},
@@ -37,13 +37,13 @@ func main() {
 {{if .StructID}}value{{.StructID}}{{else}}{{template "definition" .}}{{end}}
 {{- end}}
 {{define "definition" -}}
-bridge.Value{
+contract.Value{
 	Kind: {{printf "%q" .Kind}},
 	{{- with .Element}}
 	Element: &{{template "value" .}},
 	{{- end}}
 	{{- with .Fields}}
-	Fields: []bridge.Field{
+	Fields: []contract.Field{
 		{{- range .}}
 		{GoName: {{printf "%q" .GoName}}, Name: {{printf "%q" .Name}}, Value: {{template "value" .Value}}},
 		{{- end}}

@@ -8,11 +8,11 @@ import (
 
 	"google.golang.org/protobuf/reflect/protoreflect"
 
-	"github.com/miinhho/go-mapper/internal/bridge"
+	"github.com/miinhho/go-mapper/internal/contract"
 )
 
 func TestTimeRoundTrip(t *testing.T) {
-	typ := bridge.Value{Kind: "time"}
+	typ := contract.Value{Kind: "time"}
 	for _, text := range []string{
 		"0001-01-01T00:00:00Z",
 		"2024-02-29T12:34:56.000000001+05:45",
@@ -54,7 +54,7 @@ func TestInvalidTimestamps(t *testing.T) {
 }
 
 func TestDurationNanoseconds(t *testing.T) {
-	typ := bridge.Value{Kind: "duration"}
+	typ := contract.Value{Kind: "duration"}
 	for _, n := range []int64{math.MinInt64, 0, math.MaxInt64} {
 		var duration time.Duration
 		if err := decodeProto(typ, protoreflect.ValueOfInt64(n), reflect.ValueOf(&duration).Elem()); err != nil {

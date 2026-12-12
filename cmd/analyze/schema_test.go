@@ -13,7 +13,7 @@ import (
 	"google.golang.org/protobuf/types/descriptorpb"
 	"google.golang.org/protobuf/types/dynamicpb"
 
-	"github.com/miinhho/go-mapper/internal/bridge"
+	"github.com/miinhho/go-mapper/internal/contract"
 )
 
 func TestScalarContract(t *testing.T) {
@@ -42,9 +42,6 @@ func TestScalarContract(t *testing.T) {
 		{types.Typ[types.String], "string", protoreflect.StringKind, false},
 		{instant, "string", protoreflect.StringKind, false},
 		{duration, "bigint", protoreflect.Int64Kind, true},
-	}
-	if len(tests) != len(scalars) {
-		t.Fatal("update contract cases for supported scalars")
 	}
 	for _, test := range tests {
 		t.Run(test.typ.String(), func(t *testing.T) {
@@ -91,9 +88,9 @@ func TestScalarContract(t *testing.T) {
 	}
 }
 
-func requestDescriptor(t *testing.T, params ...bridge.Value) protoreflect.MessageDescriptor {
+func requestDescriptor(t *testing.T, params ...contract.Value) protoreflect.MessageDescriptor {
 	t.Helper()
-	schema, err := makeSchema([]bridge.Signature{{Params: params, Result: params[0]}})
+	schema, err := makeSchema([]contract.Signature{{Params: params, Result: params[0]}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,8 +110,8 @@ func requestDescriptor(t *testing.T, params ...bridge.Value) protoreflect.Messag
 }
 
 func TestUnknownScalar(t *testing.T) {
-	slice := bridge.Value{Kind: "slice", Element: &bridge.Value{Kind: "unknown"}}
-	_, err := makeSchema([]bridge.Signature{{Result: slice}})
+	slice := contract.Value{Kind: "slice", Element: &contract.Value{Kind: "unknown"}}
+	_, err := makeSchema([]contract.Signature{{Result: slice}})
 	if err == nil || !strings.Contains(err.Error(), "missing scalar mapping for \"unknown\"") {
 		t.Fatalf("unexpected error: %v", err)
 	}

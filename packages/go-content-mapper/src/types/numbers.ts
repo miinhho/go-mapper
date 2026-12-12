@@ -1,42 +1,41 @@
-const bounds = {
-  int8: [-128, 127],
-  int16: [-32768, 32767],
-  int32: [-2147483648, 2147483647],
-  uint8: [0, 255],
-  uint16: [0, 65535],
-  uint32: [0, 4294967295],
-} as const;
+import { numericRules } from "./rules.generated.js";
 
-type SmallInteger = keyof typeof bounds;
-type WideInteger = "int" | "uint" | "int64" | "uint64";
-export type NumericKind = SmallInteger | WideInteger | "float32" | "float64";
-export type Primitive<K extends NumericKind> = K extends WideInteger ? bigint : number;
-export function checkedNumber<K extends NumericKind>(kind: K, value: unknown, path: string): Primitive<K> {
-  let valid = false;
-  switch (kind) {
-    case "int":
-    case "int64":
-      valid = typeof value === "bigint" && BigInt.asIntN(64, value) === value;
-      break;
-    case "uint":
-    case "uint64":
-      valid = typeof value === "bigint" && BigInt.asUintN(64, value) === value;
-      break;
-    case "float32":
-      if (typeof value === "number") {
-        const rounded = Math.fround(value);
-        valid = !Number.isFinite(value) || (Number.isFinite(rounded) && (value === 0 || rounded !== 0));
-        value = rounded;
-      }
-      break;
-    case "float64":
-      valid = typeof value === "number";
-      break;
-    default: {
-      const [min, max] = bounds[kind as SmallInteger];
-      valid = typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
-    }
+export type NumericKind = keyof typeof numericRules;
+type PrimitiveOf<Rule> = Rule extends {
+  family: "integer";
+  bits: 64;
+}
+  ? bigint
+  : number;
+export type Primitive<K extends NumericKind> = PrimitiveOf<(typeof numericRules)[K]>;
+
+function checker(rule: (typeof numericRules)[NumericKind]) {
+  if (rule.family === "float") {
+    if (rule.bits === 64) return (value: unknown) => (typeof value === "number" ? value : undefined);
+    return (value: unknown) => {
+      if (typeof value !== "number") return;
+      const rounded = Math.fround(value);
+      if (Number.isFinite(value) && (!Number.isFinite(rounded) || (value !== 0 && rounded === 0))) return;
+      return rounded;
+    };
   }
-  if (!valid) throw new TypeError(`${path} must be ${kind}`);
-  return value as Primitive<K>;
+  if (rule.bits === 64) {
+    const narrow = rule.unsigned ? BigInt.asUintN : BigInt.asIntN;
+    return (value: unknown) =>
+      typeof value === "bigint" && narrow(rule.bits, value) === value ? value : undefined;
+  }
+  const limit = 2 ** (rule.unsigned ? rule.bits : rule.bits - 1);
+  const min = rule.unsigned ? 0 : -limit;
+  return (value: unknown) =>
+    typeof value === "number" && Number.isInteger(value) && value >= min && value < limit ? value : undefined;
+}
+
+const checks = Object.fromEntries(
+  Object.entries(numericRules).map(([kind, rule]) => [kind, checker(rule)]),
+) as Record<NumericKind, ReturnType<typeof checker>>;
+
+export function checkedNumber<K extends NumericKind>(kind: K, value: unknown, path: string): Primitive<K> {
+  const result = checks[kind](value);
+  if (result === undefined) throw new TypeError(`${path} must be ${kind}`);
+  return result as Primitive<K>;
 }

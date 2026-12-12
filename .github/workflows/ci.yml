@@ -28,5 +28,9 @@ jobs:
         with:
           version: v2.16.0
           install-only: true
+      - name: Check numeric rules
+        run: |
+          go run ./cmd/rules
+          git diff --exit-code -- packages/go-content-mapper/src/types/rules.generated.ts
       - run: npm ci
       - run: npm run verify

@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/miinhho/go-mapper/internal/bridge"
+	"github.com/miinhho/go-mapper/internal/contract"
 )
 
 const (
@@ -142,7 +142,7 @@ func (w *moduleWriter) function(fn function) {
 	w.WriteString(">;\n")
 }
 
-func (w *moduleWriter) writeType(typ types.Type, wire bridge.Value) {
+func (w *moduleWriter) writeType(typ types.Type, wire contract.Value) {
 	if object := typeObject(typ); object != nil && object.Exported() && object.Pkg() == w.pkg.Types {
 		path := w.pkg.Fset.PositionFor(object.Pos(), false).Filename
 		if filepath.Dir(path) == filepath.Dir(w.file) && strings.HasSuffix(path, ".go") {
@@ -167,7 +167,7 @@ func (w *moduleWriter) writeType(typ types.Type, wire bridge.Value) {
 	case "time", "duration":
 		switch w.mode {
 		case "":
-			w.WriteString(scalars[wire.Kind].typeScript)
+			w.WriteString(contract.Primitive(wire.Kind))
 		case `"output"`:
 			if wire.Kind == "time" {
 				w.WriteString("$go.Time")
@@ -216,7 +216,7 @@ func (w *moduleWriter) writeType(typ types.Type, wire bridge.Value) {
 		}
 		w.WriteString("}")
 	default:
-		primitive := scalars[wire.Kind].typeScript
+		primitive := contract.Primitive(wire.Kind)
 		if w.mode == "" || (primitive != "number" && primitive != "bigint") {
 			w.WriteString(primitive)
 		} else if w.mode == `"output"` {

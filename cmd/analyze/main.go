@@ -16,7 +16,7 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
-	"github.com/miinhho/go-mapper/internal/bridge"
+	"github.com/miinhho/go-mapper/internal/contract"
 )
 
 //go:embed worker.go.tmpl
@@ -32,7 +32,7 @@ type request struct {
 }
 
 type function struct {
-	bridge.Signature
+	contract.Signature
 	object *types.Func
 }
 
@@ -50,15 +50,15 @@ type module struct {
 }
 
 type runtimeModule struct {
-	Names        []string            `json:"names"`
-	Unsupported  []unsupportedExport `json:"unsupported,omitempty"`
-	Signatures   []bridge.Signature  `json:"signatures"`
-	Package      string              `json:"package"`
-	Workspace    string              `json:"workspace"`
-	Worker       string              `json:"worker"`
-	Schema       string              `json:"schema"`
-	SchemaNs     int64               `json:"schemaNs"`
-	Dependencies sourceDependencies  `json:"dependencies"`
+	Names        []string             `json:"names"`
+	Unsupported  []unsupportedExport  `json:"unsupported,omitempty"`
+	Signatures   []contract.Signature `json:"signatures"`
+	Package      string               `json:"package"`
+	Workspace    string               `json:"workspace"`
+	Worker       string               `json:"worker"`
+	Schema       string               `json:"schema"`
+	SchemaNs     int64                `json:"schemaNs"`
+	Dependencies sourceDependencies   `json:"dependencies"`
 }
 
 func main() {
@@ -148,7 +148,7 @@ func makeWorkerModule(pkg *packageAnalysis, file *ast.File, dependencies sourceD
 	}
 	slices.SortFunc(functions, func(a, b function) int { return strings.Compare(a.Name, b.Name) })
 	structs := indexStructs(functions)
-	result.Signatures = make([]bridge.Signature, 0, len(functions))
+	result.Signatures = make([]contract.Signature, 0, len(functions))
 	for _, fn := range functions {
 		result.Signatures = append(result.Signatures, fn.Signature)
 	}
@@ -163,7 +163,7 @@ func makeWorkerModule(pkg *packageAnalysis, file *ast.File, dependencies sourceD
 	data := struct {
 		Package   string
 		Functions []function
-		Structs   []bridge.Value
+		Structs   []contract.Value
 		Schema    string
 	}{pkg.PkgPath, functions, structs, result.Schema}
 	if err := workerTemplate.Execute(&worker, data); err != nil {
@@ -219,7 +219,7 @@ func analyzeFunction(pkg *packageAnalysis, object *types.Func) (function, error)
 	}
 	qualifier := types.RelativeTo(pkg.Types)
 	walk := pkg.newWalk()
-	result := bridge.Value{Kind: "void"}
+	result := contract.Value{Kind: "void"}
 	if count == 1 {
 		var err error
 		result, err = walk.visit(results.At(0).Type(), qualifier)
@@ -228,8 +228,8 @@ func analyzeFunction(pkg *packageAnalysis, object *types.Func) (function, error)
 		}
 	}
 	fn := function{
-		Signature: bridge.Signature{
-			Name: object.Name(), Variadic: sig.Variadic(), Params: []bridge.Value{}, Result: result,
+		Signature: contract.Signature{
+			Name: object.Name(), Variadic: sig.Variadic(), Params: []contract.Value{}, Result: result,
 			File: pkg.Fset.PositionFor(object.Pos(), false).Filename,
 		},
 		object: object,
@@ -246,7 +246,7 @@ func analyzeFunction(pkg *packageAnalysis, object *types.Func) (function, error)
 		}
 		if sig.Variadic() && i == sig.Params().Len()-1 && wire.Kind == "bytes" {
 			// A byte rest parameter accepts separate numbers, not a binary buffer.
-			wire = bridge.Value{Kind: "slice", Element: &bridge.Value{Kind: "uint8"}}
+			wire = contract.Value{Kind: "slice", Element: &contract.Value{Kind: "uint8"}}
 		}
 		fn.Params = append(fn.Params, wire)
 	}

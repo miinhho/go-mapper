@@ -10,16 +10,16 @@ import (
 	"reflect"
 	"time"
 
-	"github.com/miinhho/go-mapper/internal/bridge"
+	"github.com/miinhho/go-mapper/internal/contract"
 )
 
 type Function struct {
-	bridge.Signature
+	contract.Signature
 	target reflect.Value
 	params []reflect.Type
 }
 
-func Bind(signature bridge.Signature, callable any) Function {
+func Bind(signature contract.Signature, callable any) Function {
 	target := reflect.ValueOf(callable)
 	typ := target.Type()
 	params := make([]reflect.Type, typ.NumIn())

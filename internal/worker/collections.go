@@ -8,10 +8,10 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/dynamicpb"
 
-	"github.com/miinhho/go-mapper/internal/bridge"
+	"github.com/miinhho/go-mapper/internal/contract"
 )
 
-func decodeCollection(typ bridge.Value, wrapper protoreflect.Message, out reflect.Value) error {
+func decodeCollection(typ contract.Value, wrapper protoreflect.Message, out reflect.Value) error {
 
 	list := wrapper.Get(wrapper.Descriptor().Fields().Get(0)).List()
 	switch typ.Kind {
@@ -48,7 +48,7 @@ func decodeCollection(typ bridge.Value, wrapper protoreflect.Message, out reflec
 	return nil
 }
 
-func encodeCollection(typ bridge.Value, value reflect.Value, field protoreflect.FieldDescriptor) (protoreflect.Value, error) {
+func encodeCollection(typ contract.Value, value reflect.Value, field protoreflect.FieldDescriptor) (protoreflect.Value, error) {
 	wrapper := dynamicpb.NewMessage(field.Message())
 	items := wrapper.Descriptor().Fields().Get(0)
 	list := wrapper.Mutable(items).List()
@@ -87,7 +87,7 @@ func encodeCollection(typ bridge.Value, value reflect.Value, field protoreflect.
 
 }
 
-func encodeEntry(typ bridge.Value, value reflect.Value, field protoreflect.FieldDescriptor) (protoreflect.Message, error) {
+func encodeEntry(typ contract.Value, value reflect.Value, field protoreflect.FieldDescriptor) (protoreflect.Message, error) {
 	entry := dynamicpb.NewMessage(field.Message())
 	member := field.Message().Fields().Get(0)
 	wire, err := encodeProto(typ, value, member)

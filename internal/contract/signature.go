@@ -1,4 +1,4 @@
-package bridge
+package contract
 
 type Signature struct {
 	Name     string  `json:"name"`

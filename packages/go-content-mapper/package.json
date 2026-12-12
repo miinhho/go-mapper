@@ -11,6 +11,7 @@
   "type": "module",
   "exports": {
     "./runtime": "./dist/runtime/prebuilt.js",
+    "./prebuilt": "./dist/adapters/node/prebuilt.js",
     "./register": "./dist/adapters/node/register.js",
     "./esbuild": "./dist/adapters/esbuild.js"
   },

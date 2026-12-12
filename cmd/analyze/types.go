@@ -12,11 +12,15 @@ import (
 
 // Signatures are serialized as trees for the JS runtime. Count cached subtrees
 // at every use so sharing during analysis cannot hide an oversized result.
-const maxExpandedValues = 8192
+const (
+	maxExpandedValues = 8192
+	maxTypeDepth      = 128
+)
 
 type mappedType struct {
 	value bridge.Value
 	size  int
+	depth int
 }
 
 type typeWalk struct {
@@ -31,20 +35,25 @@ func valueType(typ types.Type, qualify types.Qualifier, seen map[types.Type]bool
 }
 
 func (w *typeWalk) visit(typ types.Type, qualify types.Qualifier) (bridge.Value, error) {
+	mapped, err := w.subtree(typ, qualify)
+	return mapped.value, err
+}
+
+func (w *typeWalk) subtree(typ types.Type, qualify types.Qualifier) (mappedType, error) {
 	goType := types.Unalias(typ)
 	if w.seen[goType] {
-		return bridge.Value{}, fmt.Errorf("recursive Go type %s is unsupported", types.TypeString(typ, qualify))
-	}
-	if len(w.seen) >= 128 {
-		return bridge.Value{}, fmt.Errorf("type exceeds 128 levels of nesting, simplify the exported type")
+		return mappedType{}, fmt.Errorf("recursive Go type %s is unsupported", types.TypeString(typ, qualify))
 	}
 	cached, ok := w.cache[goType]
+	if len(w.seen)+max(1, cached.depth) > maxTypeDepth {
+		return mappedType{}, fmt.Errorf("type exceeds %d levels of nesting, simplify the exported type", maxTypeDepth)
+	}
 	if w.count+max(1, cached.size) > maxExpandedValues {
-		return bridge.Value{}, fmt.Errorf("type exceeds %d expanded values, simplify the exported type", maxExpandedValues)
+		return mappedType{}, fmt.Errorf("type exceeds %d expanded values, simplify the exported type", maxExpandedValues)
 	}
 	if ok {
 		w.count += cached.size
-		return cached.value, nil
+		return cached, nil
 	}
 	start := w.count
 	w.count++
@@ -52,41 +61,43 @@ func (w *typeWalk) visit(typ types.Type, qualify types.Qualifier) (bridge.Value,
 	value, err := w.mapType(typ, qualify)
 	delete(w.seen, goType)
 	if err == nil {
-		w.cache[goType] = mappedType{value, w.count - start}
+		value.size = w.count - start
+		w.cache[goType] = value
 	}
 	return value, err
 }
 
-func (w *typeWalk) mapType(typ types.Type, qualify types.Qualifier) (bridge.Value, error) {
+func (w *typeWalk) mapType(typ types.Type, qualify types.Qualifier) (mappedType, error) {
 	switch underlying := typ.Underlying().(type) {
 	case *types.Basic:
 		kind := types.Typ[underlying.Kind()].Name()
 		if _, ok := scalar(kind); ok {
-			return bridge.Value{Kind: kind}, nil
+			return mappedType{value: bridge.Value{Kind: kind}, depth: 1}, nil
 		}
 	case *types.Slice:
-		element, err := w.visit(underlying.Elem(), qualify)
+		element, err := w.subtree(underlying.Elem(), qualify)
 		if err != nil {
-			return bridge.Value{}, fmt.Errorf("slice element: %w", err)
+			return mappedType{}, fmt.Errorf("slice element: %w", err)
 		}
-		if element.Kind != "slice" {
-			return bridge.Value{Kind: "slice", Element: &element}, nil
+		if element.value.Kind != "slice" {
+			return mappedType{value: bridge.Value{Kind: "slice", Element: &element.value}, depth: 1 + element.depth}, nil
 		}
 	case *types.Struct:
-		value, err := w.structType(underlying, qualify)
+		mapped, err := w.structType(underlying, qualify)
 		if err != nil {
-			return bridge.Value{}, err
+			return mappedType{}, err
 		}
-		if underlying.NumFields() != 0 && len(value.Fields) == 0 {
-			return bridge.Value{}, fmt.Errorf("type %s has no mapped Go fields", types.TypeString(typ, qualify))
+		if underlying.NumFields() != 0 && len(mapped.value.Fields) == 0 {
+			return mappedType{}, fmt.Errorf("type %s has no mapped Go fields", types.TypeString(typ, qualify))
 		}
-		return value, nil
+		return mapped, nil
 	}
-	return bridge.Value{}, fmt.Errorf("unsupported Go type %s", types.TypeString(typ, qualify))
+	return mappedType{}, fmt.Errorf("unsupported Go type %s", types.TypeString(typ, qualify))
 }
 
-func (w *typeWalk) structType(typ *types.Struct, qualify types.Qualifier) (bridge.Value, error) {
+func (w *typeWalk) structType(typ *types.Struct, qualify types.Qualifier) (mappedType, error) {
 	value := bridge.Value{Kind: "struct"}
+	depth := 1
 	names := make(map[string]bool)
 	for i := range typ.NumFields() {
 		field := typ.Field(i)
@@ -99,23 +110,24 @@ func (w *typeWalk) structType(typ *types.Struct, qualify types.Qualifier) (bridg
 			name = field.Name()
 		}
 		if field.Embedded() {
-			return bridge.Value{}, fmt.Errorf("embedded field %s is unsupported", field.Name())
+			return mappedType{}, fmt.Errorf("embedded field %s is unsupported", field.Name())
 		}
 		if options {
-			return bridge.Value{}, fmt.Errorf("field %s uses unsupported JSON tag options", field.Name())
+			return mappedType{}, fmt.Errorf("field %s uses unsupported JSON tag options", field.Name())
 		}
 		if !utf8.ValidString(name) {
-			return bridge.Value{}, fmt.Errorf("field %s has an invalid UTF-8 property name", field.Name())
+			return mappedType{}, fmt.Errorf("field %s has an invalid UTF-8 property name", field.Name())
 		}
 		if names[name] {
-			return bridge.Value{}, fmt.Errorf("field %s repeats property name %q", field.Name(), name)
+			return mappedType{}, fmt.Errorf("field %s repeats property name %q", field.Name(), name)
 		}
-		member, err := w.visit(field.Type(), qualify)
+		member, err := w.subtree(field.Type(), qualify)
 		if err != nil {
-			return bridge.Value{}, fmt.Errorf("field %s: %w", field.Name(), err)
+			return mappedType{}, fmt.Errorf("field %s: %w", field.Name(), err)
 		}
+		depth = max(depth, 1+member.depth)
 		names[name] = true
-		value.Fields = append(value.Fields, bridge.Field{GoName: field.Name(), Name: name, Value: member})
+		value.Fields = append(value.Fields, bridge.Field{GoName: field.Name(), Name: name, Value: member.value})
 	}
-	return value, nil
+	return mappedType{value: value, depth: depth}, nil
 }

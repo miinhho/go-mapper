@@ -23,6 +23,21 @@ Floats use numbers. Finite `float32` inputs round to single precision and
 are rejected if rounding would produce infinity or turn a nonzero value into
 zero. Both float types support explicit infinities and NaN.
 
+## Collections and pointers
+
+| Go                      | TypeScript                  |
+| ----------------------- | --------------------------- |
+| `[]byte`, `[]uint8`     | `Uint8Array \| null`        |
+| `[]T`                   | `Array<T> \| null`          |
+| `[N]T`                  | `Array<T> & { length: N }`  |
+| `map[string]T`          | `Record<string, T> \| null` |
+| `*T` for non-nullable T | `T \| null`                 |
+
+Use plain objects for maps and explicit `null` for nil. Calls copy values
+across the process boundary. Pointer identity and mutations are local to
+the worker. Pointers to nullable values, recursive types and non-string
+map keys are unsupported.
+
 ## Node ESM applications
 
 Install the packed `go-content-mapper` dependency in the application. It includes

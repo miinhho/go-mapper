@@ -18,8 +18,30 @@ export function prepareArgument(type: ValueType, value: unknown, path: string): 
     case "string":
       if (typeof value === "string" && value.isWellFormed()) return value;
       break;
-    case "slice":
+    case "pointer":
+      return value === null ? null : prepareArgument(type.element, value, path);
+    case "bytes":
       if (value === null) return null;
+      if (value instanceof Uint8Array) return new Uint8Array(value);
+      throw new TypeError(`${path} must be a Uint8Array or null`);
+    case "map":
+      if (value === null) return null;
+      if (
+        typeof value !== "object" ||
+        (Object.getPrototypeOf(value) !== null && Object.getPrototypeOf(value) !== Object.prototype)
+      )
+        throw new TypeError(`${path} must be a string-keyed record or null`);
+      return Object.fromEntries(
+        Object.entries(value).map(([key, item]) => {
+          if (!key.isWellFormed()) throw new TypeError(`${path} has an invalid string key`);
+          return [key, prepareArgument(type.element, item, `${path}[${JSON.stringify(key)}]`)];
+        }),
+      );
+    case "array":
+    case "slice":
+      if (type.kind === "slice" && value === null) return null;
+      if (type.kind === "array" && (!Array.isArray(value) || value.length !== type.length))
+        throw new TypeError(`${path} must have length ${type.length}`);
       if (Array.isArray(value)) {
         const items: Value[] = [];
         const length = value.length;

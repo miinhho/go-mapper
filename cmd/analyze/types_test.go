@@ -28,9 +28,11 @@ func TestValueTypeBoundaries(t *testing.T) {
 		{name: "native integer", typ: types.Typ[types.Int], kind: "int"},
 		{name: "empty struct", typ: types.NewStruct(nil, nil), kind: "struct"},
 		{name: "slice", typ: types.NewSlice(integer), kind: "slice"},
-		{name: "nested slice", typ: types.NewSlice(types.NewSlice(integer)), err: "unsupported Go type"},
-		{name: "pointer", typ: types.NewPointer(integer), err: "unsupported Go type"},
-		{name: "map", typ: types.NewMap(types.Typ[types.String], integer), err: "unsupported Go type"},
+		{name: "nested slice", typ: types.NewSlice(types.NewSlice(integer)), kind: "slice"},
+		{name: "pointer", typ: types.NewPointer(integer), kind: "pointer"},
+		{name: "map", typ: types.NewMap(types.Typ[types.String], integer), kind: "map"},
+		{name: "nullable target", typ: types.NewPointer(types.NewSlice(integer)), err: "unsupported Go type"},
+		{name: "non-string key", typ: types.NewMap(integer, integer), err: "unsupported Go type"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

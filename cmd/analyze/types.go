@@ -80,8 +80,34 @@ func (w *typeWalk) mapType(typ types.Type, qualify types.Qualifier) (mappedType,
 		if err != nil {
 			return mappedType{}, fmt.Errorf("slice element: %w", err)
 		}
-		if element.value.Kind != "slice" {
-			return mappedType{value: bridge.Value{Kind: "slice", Element: &element.value}, depth: 1 + element.depth}, nil
+		if types.Identical(underlying.Elem(), types.Typ[types.Uint8]) {
+			return mappedType{value: bridge.Value{Kind: "bytes"}, depth: 1 + element.depth}, nil
+		}
+		return containerType("slice", element), nil
+	case *types.Array:
+		element, err := w.subtree(underlying.Elem(), qualify)
+		if err != nil {
+			return mappedType{}, fmt.Errorf("array element: %w", err)
+		}
+		array := containerType("array", element)
+		length := underlying.Len()
+		array.value.Length = &length
+		return array, nil
+	case *types.Pointer:
+		element, err := w.subtree(underlying.Elem(), qualify)
+		if err != nil {
+			return mappedType{}, fmt.Errorf("pointer target: %w", err)
+		}
+		if !element.value.Nullable() {
+			return containerType("pointer", element), nil
+		}
+	case *types.Map:
+		if types.Identical(underlying.Key(), types.Typ[types.String]) {
+			element, err := w.subtree(underlying.Elem(), qualify)
+			if err != nil {
+				return mappedType{}, fmt.Errorf("map value: %w", err)
+			}
+			return containerType("map", element), nil
 		}
 	case *types.Struct:
 		mapped, err := w.structType(underlying, qualify)
@@ -94,6 +120,10 @@ func (w *typeWalk) mapType(typ types.Type, qualify types.Qualifier) (mappedType,
 		return mapped, nil
 	}
 	return mappedType{}, fmt.Errorf("unsupported Go type %s", types.TypeString(typ, qualify))
+}
+
+func containerType(kind string, element mappedType) mappedType {
+	return mappedType{value: bridge.Value{Kind: kind, Element: &element.value}, depth: 1 + element.depth}
 }
 
 func (w *typeWalk) structType(typ *types.Struct, qualify types.Qualifier) (mappedType, error) {

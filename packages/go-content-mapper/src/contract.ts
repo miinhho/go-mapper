@@ -1,7 +1,9 @@
 import type { NumericKind } from "./runtime/numbers.js";
 export type ValueType =
   | { kind: NumericKind | "bool" | "string" }
-  | { kind: "slice"; element: ValueType }
+  | { kind: "slice" | "pointer" | "map"; element: ValueType }
+  | { kind: "array"; length: number; element: ValueType }
+  | { kind: "bytes" }
   | { kind: "struct"; fields?: Field[] };
 
 export interface Field {
@@ -9,7 +11,15 @@ export interface Field {
   value: ValueType;
 }
 
-export type Value = null | number | bigint | boolean | string | Value[] | { [key: string]: Value };
+export type Value =
+  | null
+  | number
+  | bigint
+  | Uint8Array
+  | boolean
+  | string
+  | Value[]
+  | { [key: string]: Value };
 
 export interface Signature {
   name: string;

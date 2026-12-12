@@ -88,7 +88,7 @@ func protoField(message protoreflect.Message, field protoreflect.FieldDescriptor
 
 func decodeProto(typ bridge.Value, input protoreflect.Value, out reflect.Value) error {
 	if !input.IsValid() {
-		if typ.Kind == "slice" {
+		if typ.Nullable() {
 			return nil
 		}
 		return fmt.Errorf("missing %s", typ.Kind)
@@ -107,15 +107,16 @@ func decodeProto(typ bridge.Value, input protoreflect.Value, out reflect.Value) 
 		out.SetBool(input.Bool())
 	case "string":
 		out.SetString(input.String())
-	case "slice":
-		wrapper := input.Message()
-		list := wrapper.Get(wrapper.Descriptor().Fields().Get(0)).List()
-		out.Set(reflect.MakeSlice(out.Type(), list.Len(), list.Len()))
-		for i := range list.Len() {
-			if err := decodeProto(*typ.Element, list.Get(i), out.Index(i)); err != nil {
-				return fmt.Errorf("slice element %d: %w", i, err)
-			}
+	case "pointer":
+		ptr := reflect.New(out.Type().Elem())
+		if err := decodeProto(*typ.Element, input, ptr.Elem()); err != nil {
+			return err
 		}
+		out.Set(ptr)
+	case "bytes":
+		out.SetBytes(append([]byte{}, input.Bytes()...))
+	case "map", "slice", "array":
+		return decodeCollection(typ, input.Message(), out)
 	case "struct":
 		object := input.Message()
 		fields := object.Descriptor().Fields()
@@ -131,7 +132,14 @@ func decodeProto(typ bridge.Value, input protoreflect.Value, out reflect.Value) 
 }
 
 func encodeProto(typ bridge.Value, value reflect.Value, field protoreflect.FieldDescriptor) (protoreflect.Value, error) {
+	if typ.Nullable() && value.IsNil() {
+		return protoreflect.Value{}, nil
+	}
 	switch typ.Kind {
+	case "pointer":
+		return encodeProto(*typ.Element, value.Elem(), field)
+	case "bytes":
+		return protoreflect.ValueOfBytes(value.Bytes()), nil
 	case "uint8", "uint16", "uint32":
 		return protoreflect.ValueOfUint32(uint32(value.Uint())), nil
 	case "uint", "uint64":
@@ -152,21 +160,8 @@ func encodeProto(typ bridge.Value, value reflect.Value, field protoreflect.Field
 			return protoreflect.Value{}, fmt.Errorf("invalid UTF-8 string")
 		}
 		return protoreflect.ValueOfString(text), nil
-	case "slice":
-		if value.IsNil() {
-			return protoreflect.Value{}, nil
-		}
-		wrapper := dynamicpb.NewMessage(field.Message())
-		items := wrapper.Descriptor().Fields().Get(0)
-		list := wrapper.Mutable(items).List()
-		for i := range value.Len() {
-			item, err := encodeProto(*typ.Element, value.Index(i), items)
-			if err != nil {
-				return protoreflect.Value{}, fmt.Errorf("slice element %d: %w", i, err)
-			}
-			list.Append(item)
-		}
-		return protoreflect.ValueOfMessage(wrapper), nil
+	case "slice", "array", "map":
+		return encodeCollection(typ, value, field)
 	case "struct":
 		message := dynamicpb.NewMessage(field.Message())
 		fields := message.Descriptor().Fields()

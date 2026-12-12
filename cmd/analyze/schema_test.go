@@ -43,7 +43,12 @@ func TestScalarContract(t *testing.T) {
 	for _, test := range tests {
 		typ := types.Typ[test.kind]
 		t.Run(typ.Name(), func(t *testing.T) {
-			slice := types.NewSlice(typ)
+			var elem types.Type = typ
+			if typ.Kind() == types.Uint8 {
+				// []byte uses the bytes codec. A distinct element type keeps a numeric list.
+				elem = types.NewNamed(types.NewTypeName(0, nil, "octet", nil), typ, nil)
+			}
+			slice := types.NewSlice(elem)
 			value, err := valueType(slice, nil, make(map[types.Type]bool))
 			if err != nil {
 				t.Fatal(err)

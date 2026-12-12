@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
-	"time"
-	"unicode/utf8"
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
@@ -17,7 +15,7 @@ import (
 	"google.golang.org/protobuf/types/descriptorpb"
 	"google.golang.org/protobuf/types/dynamicpb"
 
-	"github.com/miinhho/go-mapper/internal/contract"
+	"github.com/miinhho/go-mapper/internal/codec"
 )
 
 func mountConnect(router *http.ServeMux, functions []Function, schema string) error {
@@ -33,17 +31,24 @@ func mountConnect(router *http.ServeMux, functions []Function, schema string) er
 	if err != nil {
 		return err
 	}
+	if file.Services().Len() != 1 || file.Services().Get(0).Methods().Len() != len(functions) {
+		return fmt.Errorf("inconsistent worker service")
+	}
 	service := file.Services().Get(0)
 	server := connect.NewServer()
 	for i, fn := range functions {
 		method := service.Methods().Get(i)
+		compiled, err := compileMethod(fn, method)
+		if err != nil {
+			return fmt.Errorf("%s: %w", fn.Name, err)
+		}
 		server.Register(connect.Method{
 			Spec: connect.Spec{
 				Procedure: "/" + string(service.FullName()) + "/" + string(method.Name()),
 				Schema:    method,
 			},
 			Handler: func(_ context.Context, _ connect.Spec, stream connect.ServerStream) error {
-				return serveConnect(fn, method, stream)
+				return serveConnect(fn, method, compiled, stream)
 			},
 		})
 	}
@@ -51,144 +56,60 @@ func mountConnect(router *http.ServeMux, functions []Function, schema string) er
 	return nil
 }
 
-func serveConnect(fn Function, method protoreflect.MethodDescriptor, stream connect.ServerStream) error {
+type methodCodecs struct {
+	params []codec.Codec
+	result *codec.Codec
+}
+
+func compileMethod(fn Function, method protoreflect.MethodDescriptor) (methodCodecs, error) {
+	input := method.Input().Fields()
+	output := method.Output().Fields()
+	if input.Len() != len(fn.Params) || input.Len() != len(fn.params) {
+		return methodCodecs{}, fmt.Errorf("inconsistent parameter count")
+	}
+	compiled := methodCodecs{params: make([]codec.Codec, input.Len())}
+	for i, param := range fn.Params {
+		c, err := codec.Compile(param, fn.params[i], input.Get(i))
+		if err != nil {
+			return methodCodecs{}, fmt.Errorf("parameter %d: %w", i+1, err)
+		}
+		compiled.params[i] = c
+	}
+	if fn.Result.Kind != "void" {
+		if output.Len() != 1 || fn.target.Type().NumOut() == 0 {
+			return methodCodecs{}, fmt.Errorf("missing result")
+		}
+		result, err := codec.Compile(fn.Result, fn.target.Type().Out(0), output.Get(0))
+		if err != nil {
+			return methodCodecs{}, fmt.Errorf("result: %w", err)
+		}
+		compiled.result = &result
+	}
+	return compiled, nil
+}
+
+func serveConnect(fn Function, method protoreflect.MethodDescriptor, compiled methodCodecs, stream connect.ServerStream) error {
 	input := dynamicpb.NewMessage(method.Input())
 	if err := stream.Receive(input); err != nil {
 		return err
 	}
-	fields := method.Input().Fields()
-	args := make([]reflect.Value, len(fn.Params))
-	for i, typ := range fn.Params {
-		args[i] = reflect.New(fn.params[i]).Elem()
-		if err := decodeProto(typ, protoField(input, fields.Get(i)), args[i]); err != nil {
+	args := make([]reflect.Value, len(compiled.params))
+	for i, param := range compiled.params {
+		value, err := param.Decode(input)
+		if err != nil {
 			return connect.NewError(connect.CodeInvalidArgument, fmt.Sprintf("argument %d: %s", i+1, err))
 		}
+		args[i] = value
 	}
 	value, err := fn.call(args)
 	if err != nil {
 		return connect.NewError(connect.CodeFailedPrecondition, err.Error())
 	}
 	output := dynamicpb.NewMessage(method.Output())
-	if fn.Result.Kind == "void" {
-		return stream.Send(output)
-	}
-	field := method.Output().Fields().Get(0)
-	wire, err := encodeProto(fn.Result, reflect.ValueOf(value), field)
-	if err != nil {
-		return connect.NewError(connect.CodeInternal, "Go result: "+err.Error())
-	}
-	if wire.IsValid() {
-		output.Set(field, wire)
+	if compiled.result != nil {
+		if err := compiled.result.Encode(output, reflect.ValueOf(value)); err != nil {
+			return connect.NewError(connect.CodeInternal, "Go result: "+err.Error())
+		}
 	}
 	return stream.Send(output)
-}
-
-func protoField(message protoreflect.Message, field protoreflect.FieldDescriptor) protoreflect.Value {
-	if !message.Has(field) {
-		return protoreflect.Value{}
-	}
-	return message.Get(field)
-}
-
-func decodeProto(typ contract.Value, input protoreflect.Value, out reflect.Value) error {
-	if !input.IsValid() {
-		if typ.Nullable() {
-			return nil
-		}
-		return fmt.Errorf("missing %s", typ.Kind)
-	}
-	switch typ.Kind {
-	case "time":
-		t, err := parseTime(input.String())
-		if err != nil {
-			return err
-		}
-		out.Set(reflect.ValueOf(t))
-	case "int", "int8", "int16", "int32", "int64", "duration":
-		return setInteger(out, input.Int())
-	case "uint", "uint8", "uint16", "uint32", "uint64":
-		if out.OverflowUint(input.Uint()) {
-			return fmt.Errorf("%d is outside the range of %s", input.Uint(), out.Type())
-		}
-		out.SetUint(input.Uint())
-	case "float32", "float64":
-		out.SetFloat(input.Float())
-	case "bool":
-		out.SetBool(input.Bool())
-	case "string":
-		out.SetString(input.String())
-	case "pointer":
-		ptr := reflect.New(out.Type().Elem())
-		if err := decodeProto(*typ.Element, input, ptr.Elem()); err != nil {
-			return err
-		}
-		out.Set(ptr)
-	case "bytes":
-		out.SetBytes(append([]byte{}, input.Bytes()...))
-	case "map", "slice", "array":
-		return decodeCollection(typ, input.Message(), out)
-	case "struct":
-		object := input.Message()
-		fields := object.Descriptor().Fields()
-		for i, field := range typ.Fields {
-			if err := decodeProto(field.Value, protoField(object, fields.Get(i)), out.FieldByName(field.GoName)); err != nil {
-				return fmt.Errorf("field %q: %w", field.Name, err)
-			}
-		}
-	default:
-		return fmt.Errorf("unknown wire type %s", typ.Kind)
-	}
-	return nil
-}
-
-func encodeProto(typ contract.Value, value reflect.Value, field protoreflect.FieldDescriptor) (protoreflect.Value, error) {
-	if typ.Nullable() && value.IsNil() {
-		return protoreflect.Value{}, nil
-	}
-	switch typ.Kind {
-	case "pointer":
-		return encodeProto(*typ.Element, value.Elem(), field)
-	case "bytes":
-		return protoreflect.ValueOfBytes(value.Bytes()), nil
-	case "uint8", "uint16", "uint32":
-		return protoreflect.ValueOfUint32(uint32(value.Uint())), nil
-	case "uint", "uint64":
-		return protoreflect.ValueOfUint64(value.Uint()), nil
-	case "float32":
-		return protoreflect.ValueOfFloat32(float32(value.Float())), nil
-	case "float64":
-		return protoreflect.ValueOfFloat64(value.Float()), nil
-	case "int8", "int16", "int32":
-		return protoreflect.ValueOfInt32(int32(value.Int())), nil
-	case "time":
-		return encodeTime(value.Interface().(time.Time))
-	case "int", "int64", "duration":
-		return protoreflect.ValueOfInt64(value.Int()), nil
-	case "bool":
-		return protoreflect.ValueOfBool(value.Bool()), nil
-	case "string":
-		text := value.String()
-		if !utf8.ValidString(text) {
-			return protoreflect.Value{}, fmt.Errorf("invalid UTF-8 string")
-		}
-		return protoreflect.ValueOfString(text), nil
-	case "slice", "array", "map":
-		return encodeCollection(typ, value, field)
-	case "struct":
-		message := dynamicpb.NewMessage(field.Message())
-		fields := message.Descriptor().Fields()
-		for i, member := range typ.Fields {
-			field := fields.Get(i)
-			wire, err := encodeProto(member.Value, value.FieldByName(member.GoName), field)
-			if err != nil {
-				return protoreflect.Value{}, fmt.Errorf("field %q: %w", member.Name, err)
-			}
-			if wire.IsValid() {
-				message.Set(field, wire)
-			}
-		}
-		return protoreflect.ValueOfMessage(message), nil
-	default:
-		panic("unknown wire type " + typ.Kind)
-	}
 }

@@ -1,0 +1,147 @@
+// Package codec links a Go type to a protobuf field once per binding.
+package codec
+
+import (
+	"fmt"
+	"reflect"
+
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/types/dynamicpb"
+
+	"github.com/miinhho/go-mapper/internal/contract"
+)
+
+// Codec is immutable after compilation. Each invocation owns its Go values
+// and messages, including any nested containers.
+type Codec struct {
+	field    protoreflect.FieldDescriptor
+	target   reflect.Type
+	kind     string
+	nullable bool
+	conversion
+}
+
+type conversion struct {
+	decode func(protoreflect.Value, reflect.Value) error
+	encode func(reflect.Value) (protoreflect.Value, error)
+}
+
+// Compile validates a singular field of a request, response or nested message.
+func Compile(typ contract.Value, target reflect.Type, field protoreflect.FieldDescriptor) (Codec, error) {
+	if target == nil || field == nil || !field.HasPresence() {
+		return Codec{}, fmt.Errorf("expected Go type and singular field with presence for %s", typ.Kind)
+	}
+	conv, err := compileValue(typ, target, field)
+	if err != nil {
+		return Codec{}, err
+	}
+	return Codec{field: field, target: target, kind: typ.Kind, nullable: typ.Nullable(), conversion: conv}, nil
+}
+
+func (c Codec) Decode(message protoreflect.Message) (reflect.Value, error) {
+	out := reflect.New(c.target).Elem()
+	return out, c.read(message, out)
+}
+
+func (c Codec) read(message protoreflect.Message, out reflect.Value) error {
+	if !message.Has(c.field) {
+		if c.nullable {
+			return nil
+		}
+		return fmt.Errorf("missing %s", c.kind)
+	}
+	return c.decode(message.Get(c.field), out)
+}
+
+func (c Codec) Encode(message protoreflect.Message, value reflect.Value) error {
+	if c.nullable && value.IsNil() {
+		message.Clear(c.field)
+		return nil
+	}
+	wire, err := c.encode(value)
+	if err != nil {
+		return err
+	}
+	message.Set(c.field, wire)
+	return nil
+}
+
+func compileValue(typ contract.Value, target reflect.Type, field protoreflect.FieldDescriptor) (conversion, error) {
+	switch typ.Kind {
+	case "pointer":
+		if target.Kind() != reflect.Pointer || typ.Element == nil || typ.Element.Nullable() {
+			return conversion{}, fmt.Errorf("invalid pointer contract for %v", target)
+		}
+		elem := target.Elem()
+		child, err := compileValue(*typ.Element, elem, field)
+		if err != nil {
+			return conversion{}, err
+		}
+		return conversion{
+			decode: func(input protoreflect.Value, out reflect.Value) error {
+				ptr := reflect.New(elem)
+				if err := child.decode(input, ptr.Elem()); err != nil {
+					return err
+				}
+				out.Set(ptr)
+				return nil
+			},
+			encode: func(value reflect.Value) (protoreflect.Value, error) { return child.encode(value.Elem()) },
+		}, nil
+	case "struct", "slice", "array", "map":
+		if target.Kind().String() != typ.Kind || field.Kind() != protoreflect.MessageKind {
+			return conversion{}, fmt.Errorf("expected %s and wrapper message, got %v and %v", typ.Kind, target, field.Kind())
+		}
+		if typ.Kind == "struct" {
+			return compileStruct(typ, target, field.Message())
+		}
+		return compileCollection(typ, target, field.Message())
+	default:
+		return compileScalar(typ.Kind, target, field.Kind())
+	}
+}
+
+type member struct {
+	codec Codec
+	index int
+	name  string
+}
+
+func compileStruct(typ contract.Value, target reflect.Type, desc protoreflect.MessageDescriptor) (conversion, error) {
+	fields := desc.Fields()
+	if fields.Len() != len(typ.Fields) {
+		return conversion{}, fmt.Errorf("%v: wrong field count", target)
+	}
+	members := make([]member, len(typ.Fields))
+	for i, field := range typ.Fields {
+		sf, ok := target.FieldByName(field.GoName)
+		if !ok || !sf.IsExported() || len(sf.Index) != 1 {
+			return conversion{}, fmt.Errorf("%v: invalid field %q", target, field.GoName)
+		}
+		c, err := Compile(field.Value, sf.Type, fields.Get(i))
+		if err != nil {
+			return conversion{}, fmt.Errorf("field %q: %w", field.Name, err)
+		}
+		members[i] = member{c, sf.Index[0], field.Name}
+	}
+	return conversion{
+		decode: func(input protoreflect.Value, out reflect.Value) error {
+			msg := input.Message()
+			for _, m := range members {
+				if err := m.codec.read(msg, out.Field(m.index)); err != nil {
+					return fmt.Errorf("field %q: %w", m.name, err)
+				}
+			}
+			return nil
+		},
+		encode: func(value reflect.Value) (protoreflect.Value, error) {
+			msg := dynamicpb.NewMessage(desc)
+			for _, m := range members {
+				if err := m.codec.Encode(msg, value.Field(m.index)); err != nil {
+					return protoreflect.Value{}, fmt.Errorf("field %q: %w", m.name, err)
+				}
+			}
+			return protoreflect.ValueOfMessage(msg), nil
+		},
+	}, nil
+}

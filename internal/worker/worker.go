@@ -2,7 +2,7 @@ package worker
 
 import (
 	"errors"
-	"fmt"
+
 	"io"
 	"net"
 	"net/http"
@@ -85,13 +85,5 @@ func Serve(functions []Function, schema string) error {
 	if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
-	return nil
-}
-
-func setInteger(out reflect.Value, value int64) error {
-	if out.OverflowInt(value) {
-		return fmt.Errorf("%d is outside the range of %s", value, out.Type())
-	}
-	out.SetInt(value)
 	return nil
 }

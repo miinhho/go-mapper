@@ -22,7 +22,7 @@ async function prepareModule(directory: string, target: string) {
   };
   await copy("go.mod");
   await copyFile(join(tools, "go.sum"), join(directory, "go.sum"));
-  for (const sub of ["internal/worker", "internal/contract"]) {
+  for (const sub of ["internal/worker", "internal/contract", "internal/codec", "internal/protobuf"]) {
     await mkdir(join(directory, sub), { recursive: true });
     for (const name of await readdir(join(tools, sub))) if (name.endsWith(".go")) await copy(join(sub, name));
   }

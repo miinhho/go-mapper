@@ -1,4 +1,4 @@
-package worker
+package codec
 
 import (
 	"math"
@@ -7,22 +7,23 @@ import (
 	"time"
 
 	"google.golang.org/protobuf/reflect/protoreflect"
-
-	"github.com/miinhho/go-mapper/internal/contract"
 )
 
 func TestTimeRoundTrip(t *testing.T) {
-	typ := contract.Value{Kind: "time"}
+	conv, err := compileScalar("time", reflect.TypeFor[time.Time](), protoreflect.StringKind)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, text := range []string{
 		"0001-01-01T00:00:00Z",
 		"2024-02-29T12:34:56.000000001+05:45",
 		"9999-12-31T23:59:59.999999999-03:30",
 	} {
 		var decoded time.Time
-		if err := decodeProto(typ, protoreflect.ValueOfString(text), reflect.ValueOf(&decoded).Elem()); err != nil {
+		if err := conv.decode(protoreflect.ValueOfString(text), reflect.ValueOf(&decoded).Elem()); err != nil {
 			t.Fatal(err)
 		}
-		encoded, err := encodeProto(typ, reflect.ValueOf(decoded), nil)
+		encoded, err := conv.encode(reflect.ValueOf(decoded))
 		if err != nil || encoded.String() != text {
 			t.Fatalf("%s returned %s, %v", text, encoded.String(), err)
 		}
@@ -54,13 +55,16 @@ func TestInvalidTimestamps(t *testing.T) {
 }
 
 func TestDurationNanoseconds(t *testing.T) {
-	typ := contract.Value{Kind: "duration"}
+	conv, err := compileScalar("duration", reflect.TypeFor[time.Duration](), protoreflect.Int64Kind)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, n := range []int64{math.MinInt64, 0, math.MaxInt64} {
 		var duration time.Duration
-		if err := decodeProto(typ, protoreflect.ValueOfInt64(n), reflect.ValueOf(&duration).Elem()); err != nil {
+		if err := conv.decode(protoreflect.ValueOfInt64(n), reflect.ValueOf(&duration).Elem()); err != nil {
 			t.Fatal(err)
 		}
-		encoded, err := encodeProto(typ, reflect.ValueOf(duration), nil)
+		encoded, err := conv.encode(reflect.ValueOf(duration))
 		if err != nil || encoded.Int() != n {
 			t.Fatalf("%d ns returned %v, %v", n, encoded, err)
 		}

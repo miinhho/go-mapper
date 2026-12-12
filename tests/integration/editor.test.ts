@@ -144,3 +144,49 @@ func MapCount(value map[int]int) int { return len(value) }
     await rpc.close();
   }
 });
+
+test("hover shows the Go result and scalar names without exposing brand internals", async () => {
+  const { directory, put } = await goProject();
+  await put(
+    "report.go",
+    `package fixture
+type Summary struct { Rows int32 }
+type SummaryInput struct { Count uint64 }
+func Analyze() Summary { return Summary{} }
+func Again(s Summary) Summary { return s }
+func Other() SummaryInput { return SummaryInput{} }
+`,
+  );
+  const text = `import { Analyze, Again, Other } from "./report.go";
+const report = await Analyze();
+const rows = report.Rows;
+const other = await Other();
+await Again({Rows: 42});
+await Again(report);
+console.log(rows, other.Count);
+`;
+  await put("entry.ts", text);
+  const rpc = await editor();
+  const textDocument = { uri: pathToFileURL(join(directory, "entry.ts")).href };
+  const hover = async (line: number, name: string) => {
+    const position = { line, character: text.split("\n")[line].indexOf(name) + 1 };
+    const result = await rpc.request<{ contents: { value: string } }>("textDocument/hover", {
+      textDocument,
+      position,
+    });
+    return result.contents.value;
+  };
+  try {
+    rpc.notify("textDocument/didOpen", {
+      textDocument: { ...textDocument, languageId: "typescript", version: 1, text },
+    });
+    expect(await rpc.diagnostics(textDocument.uri)).toEqual([]);
+    expect(await hover(1, "Analyze")).toContain("Promise<Summary>");
+    expect(await hover(1, "report")).toBe("const report: Summary");
+    expect(await hover(2, "Rows")).toMatch(/: int32$/);
+    expect(await hover(2, "rows")).toBe("const rows: int32");
+    expect(await hover(3, "other")).toBe("const other: SummaryInput");
+  } finally {
+    await rpc.close();
+  }
+});

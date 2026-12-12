@@ -6,6 +6,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"maps"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -27,13 +28,14 @@ type moduleWriter struct {
 	pkg      *packageAnalysis
 	file     string
 	mode     string
+	results  map[string]string
 	mappings [][6]int
 }
 
 func renderModule(pkg *packageAnalysis, file string, functions []function, unsupported []unsupportedExport) module {
 	result := module{Names: exportNames(functions), Unsupported: unsupported}
 	writer := moduleWriter{
-		pkg: pkg, file: file, mappings: [][6]int{},
+		pkg: pkg, file: file, mappings: [][6]int{}, results: make(map[string]string),
 	}
 	scope := pkg.Types.Scope()
 	var local []string
@@ -60,15 +62,21 @@ func renderModule(pkg *packageAnalysis, file string, functions []function, unsup
 		if err != nil {
 			continue
 		}
-		writer.WriteString("export type ")
-		writer.name(name, object)
+		// Keep the generic input shape importable by its original Go name.
+		// A separate local result alias gives the language service a concrete
+		// name for the branded instantiation without duplicating field mappings.
+		input := writer.inputName(name)
+		writer.WriteString("type ")
+		writer.name(input, object)
 		writer.WriteString(`<_$Mode extends "input" | "output" = "input" | "output"> = `)
 		typ := object.Type().Underlying()
 		if alias, ok := object.Type().(*types.Alias); ok {
 			typ = alias.Rhs()
 		}
 		writer.writeType(typ, wire)
-		writer.WriteString(";\n")
+		writer.WriteString(";\nexport type { " + input + " as ")
+		writer.name(name, object)
+		writer.WriteString(" };\n")
 	}
 	for _, fn := range functions {
 		writer.function(fn)
@@ -78,9 +86,20 @@ func renderModule(pkg *packageAnalysis, file string, functions []function, unsup
 		writer.name(item.Name, item.object)
 		writer.WriteString(": { readonly unsupportedGoExport: " + quoteTS(item.Reason) + " };\n")
 	}
+	for _, name := range slices.Sorted(maps.Keys(writer.results)) {
+		writer.WriteString("type " + name + " = " + writer.results[name] + ";\n")
+	}
 	result.Text = writer.String()
 	result.Mappings = writer.mappings
 	return result
+}
+
+func (w *moduleWriter) inputName(name string) string {
+	input := name + "Input"
+	for w.pkg.Types.Scope().Lookup(input) != nil {
+		input += "$"
+	}
+	return input
 }
 
 func (w *moduleWriter) function(fn function) {
@@ -113,12 +132,19 @@ func (w *moduleWriter) writeType(typ types.Type, wire bridge.Value) {
 	if object := typeObject(typ); object != nil && object.Exported() && object.Pkg() == w.pkg.Types {
 		path := w.pkg.Fset.PositionFor(object.Pos(), false).Filename
 		if filepath.Dir(path) == filepath.Dir(w.file) && strings.HasSuffix(path, ".go") {
+			name := object.Name()
+			ref := w.inputName(name)
 			if path != w.file {
-				w.WriteString("import(" + quoteTS("./"+filepath.Base(path)) + ").")
+				ref = "import(" + quoteTS("./"+filepath.Base(path)) + ")." + name
 			}
-			w.WriteString(object.Name())
-			if w.mode != "" {
-				w.WriteString("<" + w.mode + ">")
+			switch w.mode {
+			case `"output"`:
+				w.results[name] = ref + `<"output">`
+				w.WriteString(name)
+			case "":
+				w.WriteString(ref)
+			default:
+				w.WriteString(ref + "<" + w.mode + ">")
 			}
 			return
 		}

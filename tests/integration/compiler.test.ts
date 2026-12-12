@@ -27,7 +27,7 @@ test("tsc rejects invalid Go imports, arguments, return types, and structure fie
 test("the Content Mapper generates named structures and parameter names", () => {
   const { text } = analyze(join(root, "tests", "fixtures", "files", "digest.go"));
   expect(text).toContain('{ "size": $go.Numeric<"int64", _$Mode>; "sha256": string; };');
-  expect(text).toContain('function FileDigest(path: string): globalThis.Promise<Digest<"output">>;');
+  expect(text).toContain("function FileDigest(path: string): globalThis.Promise<Digest>;");
 });
 
 test("runtime analysis returns export metadata without editor declarations", () => {

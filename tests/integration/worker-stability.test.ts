@@ -127,13 +127,17 @@ test("native replies remain readable after cancellation and session teardown", a
       expect(snapshot.length).toBeGreaterThan(0);
 
       const pending = client.send(method("Wait"), Buffer.alloc(0));
-      const canceled = expect(pending).rejects.toMatchObject({ code: "GM_CANCELED" });
-      await waitUntil(
-        async () => (await invokeWorker(session, "Waiting", {})) === true,
-        "Go function to start",
-      );
-      client.cancel(pending);
-      await canceled;
+      const cancelWhenStarted = async () => {
+        await waitUntil(
+          async () => (await invokeWorker(session, "Waiting", {})) === true,
+          "Go function to start",
+        );
+        client.cancel(pending);
+      };
+      await Promise.all([
+        expect(pending).rejects.toMatchObject({ code: "GM_CANCELED" }),
+        cancelWhenStarted(),
+      ]);
       expect(await invokeWorker(session, "Value", {})).toBe(30);
     } finally {
       await session.stop();

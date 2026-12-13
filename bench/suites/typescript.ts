@@ -18,10 +18,9 @@ export function typescript(sampling: Sampling) {
     results["ts." + name + ".ns"] = measureBatch(sampling, batch, operation);
   }
 
-  const add = compileSignature(
-    signatures.find((s) => s.name === "Add")!,
-    rules,
-  );
+  const signature = signatures.find((s) => s.name === "Add");
+  assert.ok(signature, "arithmetic fixture must export Add");
+  const add = compileSignature(signature, rules);
   assert.deepEqual(add.encode([2, 3]), { arg0: 2, arg1: 3 });
   measure("add.encode", 10000, () => add.encode([2, 3]));
 

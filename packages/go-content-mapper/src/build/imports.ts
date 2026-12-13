@@ -29,7 +29,11 @@ export async function discover({
   const pending = new Set(entries);
 
   for (const output of pending) {
-    const source = files.get(output)!;
+    const source = files.get(output);
+    if (source === undefined) {
+      throw new Error("Missing source for emitted file: " + output);
+    }
+
     const text = await readFile(output, "utf8");
     if (
       /\brequire\(["'][.]{1,2}\/[^"'\n]+\.go["']\)/.test(text) &&

@@ -31,7 +31,7 @@ async function fixture() {
     module: { ...module, names: ["Run"] },
   });
   const analyze = vi.spyOn(analyzer, "analyzeRevision").mockImplementation(revision);
-  const remove = vi.fn(async () => {});
+  const remove = vi.fn<() => Promise<void>>(async () => {});
   const build = vi
     .spyOn(builder, "buildWorker")
     .mockResolvedValue({ remove, binary: "worker", buildMs: 1, binaryBytes: 2 });
@@ -52,7 +52,7 @@ test("concurrent closes wait for the same worker artifact cleanup", async () => 
   const cleanup = Promise.withResolvers<void>();
   remove.mockReturnValueOnce(cleanup.promise);
   const first = closeWorkers();
-  const finished = vi.fn();
+  const finished = vi.fn<() => void>();
   const second = closeWorkers().then(finished);
 
   try {

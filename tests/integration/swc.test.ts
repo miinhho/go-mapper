@@ -32,7 +32,10 @@ test("SWC CLI and core share the read-only build with noEmit TypeScript projects
     if (out === "custom") {
       const result = await transformFile(join(directory, "src/server/app.ts"), { ...config, swcrc: false });
       await put(out + "/" + entry, result.code);
-      await put(out + "/" + entry + ".map", result.map!);
+      if (!result.map) {
+        throw new Error("SWC did not emit the requested source map");
+      }
+      await put(out + "/" + entry + ".map", result.map);
     } else {
       run([
         cli,

@@ -10,7 +10,7 @@ test("default workloads exclude the dedicated IPC builds", () => {
 });
 
 test("codec batches run warmups without recording them", () => {
-  const operation = vi.fn();
+  const operation = vi.fn<() => void>();
   const samples = measureBatch({ rounds: 3, warmup: 2 }, 4, operation);
   expect(operation).toHaveBeenCalledTimes(20);
   expect(samples).toHaveLength(3);

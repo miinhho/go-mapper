@@ -49,7 +49,7 @@ function echo(kind: "int32" | "string", names = ["Echo"]): WorkerModule {
 function fakeProcesses() {
   const exits: (() => void)[] = [];
   const calls: [number, number][] = [];
-  const stop = vi.fn(async () => {});
+  const stop = vi.fn<processManager.WorkerSession["stop"]>(async () => {});
   const start = vi.spyOn(processManager, "startWorker").mockImplementation(async (_, connect, exit) => {
     const generation = exits.push(exit);
     const native: NativeClient = {

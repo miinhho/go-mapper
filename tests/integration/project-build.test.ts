@@ -55,7 +55,7 @@ test("incremental tsc and the installed CLI produce a movable Node ESM applicati
   expect(JSON.parse(await read("dist/main.js.map")).sources).toEqual(["../src/main.ts"]);
   const before = await workers();
   await put("src/number/b.go", "package number\nfunc Broken(\n");
-  expect(() => link()).toThrow();
+  expect(link).toThrow(/b\.go/);
   expect(await workers()).toEqual(before);
   expect(await read("dist/main.js")).toBe(js);
   expect(await snapshot()).toEqual(untouched);

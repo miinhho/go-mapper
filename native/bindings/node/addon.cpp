@@ -286,13 +286,12 @@ struct Session : std::enable_shared_from_this<Session> {
             gm_client* raw = nullptr;
             opened = gm_client_open(name.c_str(), &raw);
             client.reset(raw);
-            if (client && !dispatcher.watch(gm_client_descriptor(raw))) {
+            if (client && !dispatcher.watch(raw)) {
                 opened = GM_ERROR;
             }
         }
         if (client && opened == GM_OK) {
-            const int drained = gm_client_wait(client.get(), 0);
-            if (status < 0 || (drained != GM_OK && drained != GM_AGAIN)) {
+            if (status < 0 || !dispatcher.drain(client.get())) {
                 opened = GM_ERROR;
             }
         }

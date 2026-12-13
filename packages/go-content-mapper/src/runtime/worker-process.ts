@@ -166,7 +166,12 @@ export async function invokeWorker(
   name: string,
   args: Record<string, unknown>,
 ): Promise<unknown> {
-  const signal = AbortSignal.any([session.signal, AbortSignal.timeout(callTimeoutMs)]);
+  // AbortSignal.timeout() leaves a timer per completed RPC until its deadline.
+  const deadline = new AbortController();
+  const signal = AbortSignal.any([session.signal, deadline.signal]);
+  const timer = setTimeout(() => {
+    deadline.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError"));
+  }, callTimeoutMs).unref();
 
   try {
     return await session.send(name, args, signal);
@@ -179,5 +184,7 @@ export async function invokeWorker(
     }
 
     throw session.signal.aborted ? session.signal.reason : error;
+  } finally {
+    clearTimeout(timer);
   }
 }

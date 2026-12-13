@@ -1,5 +1,11 @@
+import { join } from "node:path";
+import { analyzeRevision } from "../../packages/go-content-mapper/dist/compiler/analyze.js";
+import { buildWorker } from "../../packages/go-content-mapper/dist/compiler/worker-build.js";
+import type { NativeClient } from "../../packages/go-content-mapper/dist/platform/binding.js";
+import { protobufClient } from "../../packages/go-content-mapper/dist/runtime/client.js";
+import { invokeWorker, startWorker } from "../../packages/go-content-mapper/dist/runtime/worker-process.js";
 import { expect, test } from "vitest";
-import { goProject } from "../support/go-project.js";
+import { goProject, waitUntil } from "../support/go-project.js";
 import { runNode } from "../support/process.js";
 
 test("panic and Goexit reject only their own call without replaying or restarting", async () => {
@@ -83,4 +89,53 @@ assert.deepEqual(large, expected);
   );
   const result = runNode(["--import", "go-content-mapper/register", "entry.ts"], { cwd: directory });
   expect(result.status, result.stdout + result.stderr).toBe(0);
+});
+
+test("native replies remain readable after cancellation and session teardown", async () => {
+  const { directory } = await goProject();
+  const revision = analyzeRevision(join(directory, "api.go"));
+  const { module } = revision;
+  function method(name: string) {
+    const index = module.signatures.findIndex((signature) => signature.name === name);
+    expect(index).toBeGreaterThanOrEqual(0);
+    return index;
+  }
+
+  const artifact = await buildWorker(revision);
+  try {
+    let client!: NativeClient;
+    const session = await startWorker(
+      artifact.binary,
+      (native) => {
+        client = native;
+        return protobufClient(module, native);
+      },
+      () => {},
+    );
+    let retained: Buffer;
+    let snapshot: Buffer;
+    try {
+      // Keep the addon's Buffer itself, before decoding can copy it.
+      const response = await client.send(method("PID"), Buffer.alloc(0));
+      expect(response.code).toBe(0);
+      retained = response.data;
+      snapshot = Buffer.from(retained);
+      expect(snapshot.length).toBeGreaterThan(0);
+
+      const pending = client.send(method("Wait"), Buffer.alloc(0));
+      const canceled = expect(pending).rejects.toMatchObject({ code: "GM_CANCELED" });
+      await waitUntil(
+        async () => (await invokeWorker(session, "Waiting", {})) === true,
+        "Go function to start",
+      );
+      client.cancel(pending);
+      await canceled;
+      expect(await invokeWorker(session, "Value", {})).toBe(30);
+    } finally {
+      await session.stop();
+    }
+    expect(retained).toEqual(snapshot);
+  } finally {
+    await artifact.remove();
+  }
 });

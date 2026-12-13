@@ -52,3 +52,24 @@ test("warm revisions discover sibling sources without reacting to unrelated writ
   expect(read()).not.toBe(before);
   expect(read()).toBe(packageStamp(file, dependencies));
 });
+
+test("the nearest module and automatic workspace shadow parent settings", async () => {
+  vi.stubEnv("GOWORK", "auto");
+  const { directory, put } = await goProject({ sibling: true });
+  const file = join(directory, "shared", "api.go");
+  const read = sourceStampReader(file, { directories: [], files: [file], embedDirectories: [] });
+  await put("go.mod", "module outer");
+  await put("go.work", "go 1.26.0");
+  const outer = read();
+
+  await put("shared/go.mod", "module inner");
+  await put("shared/go.work", "go 1.26.0");
+  const inner = read();
+  expect(inner).not.toEqual(outer);
+  await put("go.mod", "module outer-edited");
+  await put("go.work.sum", "unrelated sum");
+  expect(read()).toEqual(inner);
+
+  await put("shared/go.work.sum", "active sum");
+  expect(read()).not.toEqual(inner);
+});

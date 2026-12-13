@@ -72,15 +72,45 @@ export function buildWatchInputs(file: string, dependencies: SourceDependencies)
   };
 }
 
+function isFile(path: string) {
+  return statSync(path, { throwIfNoEntry: false })?.isFile();
+}
+
 // Resolve the stable inputs once per worker revision. Re-scan source names and
 // the selected workspace on each call so a new file can invalidate a warm worker.
 export function sourceStampReader(file: string, dependencies: SourceDependencies) {
-  const files = watchFiles(file, dependencies);
+  const modules: string[] = [];
+  const workspaces: string[] = [];
+
+  for (let dir = dirname(file); ; dir = dirname(dir)) {
+    modules.push(join(dir, "go.mod"));
+    workspaces.push(join(dir, "go.work"));
+    if (dir === dirname(dir)) {
+      break;
+    }
+  }
+
   const embedDirectories = new Set(dependencies.embedDirectories);
 
   return () => {
     const work = process.env.GOWORK ?? "";
-    const paths = new Set([...files, ...embedDirectories, ...workspaceFiles(work)]);
+    const paths = new Set([...dependencies.files, ...embedDirectories, ...workspaceFiles(work)]);
+    // Only the nearest module and automatic workspace can affect this package.
+    // Check their names on every call, including files created since analysis.
+    const module = modules.find(isFile);
+    if (module) {
+      paths.add(module);
+      paths.add(join(dirname(module), "go.sum"));
+    }
+
+    if (!work || work === "auto") {
+      const workspace = workspaces.find(isFile);
+      if (workspace) {
+        paths.add(workspace);
+        paths.add(workspace + ".sum");
+      }
+    }
+
     for (const directory of dependencies.directories) {
       for (const path of sourceFiles(directory)) {
         paths.add(path);

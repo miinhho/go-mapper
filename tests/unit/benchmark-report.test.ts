@@ -18,13 +18,14 @@ test("compares equal workloads and reports the median change", () => {
 });
 
 test("rejects empty, invalid or incomparable benchmark reports", () => {
-  for (const change of [
+  const cases: Partial<Report>[] = [
     { environment: { cpu: "other" } },
     { options: { rounds: 4 } },
     { samples: {} },
     { samples: { "ts.add.ns": [1] } },
     { samples: { "ts.add.ns": [NaN, 1, 2] } },
-  ]) {
+  ];
+  for (const change of cases) {
     expect(() => summarize({ ...baseline, ...change }, baseline)).toThrow();
   }
 });

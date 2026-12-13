@@ -45,16 +45,11 @@ js_library(
     srcs = glob(
         [
             "tests/**",
-            "examples/fastify/**",
             "bench/**/*.ts",
             "stress/**/*.ts",
             "bench/fixture/*.go",
             "bench/fixture/groups/**",
             "stress/fixture/*.go",
-        ],
-        exclude = [
-            "examples/fastify/node_modules/**",
-            "examples/fastify/dist/**",
         ],
     ) + [
         "go.mod",

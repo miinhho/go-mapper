@@ -1,6 +1,30 @@
 # Contributing to Go Content Mapper
 
-## Build from a checkout
+## Develop with Docker Compose
+
+With Docker running Linux containers, run these commands from the checkout.
+The development image targets Linux amd64. No editor, host SDK or host
+Bazel installation is required.
+
+```sh
+docker compose up -d --build development
+docker compose exec development bash
+```
+
+Inside the service, run the same Bazel commands as on Linux. Run
+`pnpm install --frozen-lockfile` for editor tooling and formatting.
+Compose keeps Linux dependencies and caches in named volumes. Stop the
+service with `docker compose down`. For a single command from the host,
+use `docker compose run --rm development bazel test -c opt //:containers`.
+
+Use only trusted checkouts. The development service has control of the
+host Docker daemon through `/var/run/docker.sock`. Testcontainers starts
+sibling containers and copies artifacts into them without forwarding
+the socket or mounting checkout paths. The deployment test installs the
+two release archives in a fresh Node image and calls a prebuilt Go function.
+Docker image pulls and npm dependency installation require network access.
+
+## Build from a Linux checkout
 
 For the full test suite, use Linux x64 with glibc. Install Git, a C/C++
 toolchain, Go 1.27 with cgo, Node.js 24.13.1 or later, npm and Bazelisk.
@@ -21,14 +45,15 @@ the [Node setup guide](docs/node.md) to try your build in a separate project.
 
 Choose the smallest check that exercises the behavior you changed.
 
-| What to check                                                    | Command                                         |
-| ---------------------------------------------------------------- | ----------------------------------------------- |
-| TypeScript implementation and unit tests                         | `bazel test //:check //:unit`                   |
-| Types inferred from Go signatures                                | `bazel test //:types`                           |
-| Go worker dispatch                                               | `bazel test //internal/worker:worker_test`      |
-| All internal Go packages and native IPC                          | `bazel test //internal/... //native/tests:unit` |
-| Importing, building and calling Go from Node                     | `bazel test -c opt //:e2e`                      |
-| Installing the packed mapper and calling Go outside the checkout | `bazel test -c opt //tools/release:verify`      |
+| What to check                                                      | Command                                         |
+| ------------------------------------------------------------------ | ----------------------------------------------- |
+| TypeScript implementation and unit tests                           | `bazel test //:check //:unit`                   |
+| Types inferred from Go signatures                                  | `bazel test //:types`                           |
+| Go worker dispatch                                                 | `bazel test //internal/worker:worker_test`      |
+| All internal Go packages and native IPC                            | `bazel test //internal/... //native/tests:unit` |
+| Importing, building and calling Go from Node                       | `bazel test -c opt //:e2e`                      |
+| Deploying a prebuilt application to a clean Node image with Docker | `bazel test -c opt //:containers`               |
+| Installing the packed mapper and calling Go outside the checkout   | `bazel test -c opt //tools/release:verify`      |
 
 For changes to shared state, also run the Go race detector.
 
@@ -79,6 +104,21 @@ a regression case. The mutation target pairs selected source files in
 Open the HTML report and check whether a surviving mutation changes observable
 behavior. Add a regression case if it does. Run `//:check` and `//:types`
 separately to catch type errors.
+
+## Exercise shared memory pressure
+
+From the development service or a Linux host with Docker, run the manual
+probe. It builds one worker and runs it in two fresh Node containers with
+private 64 MiB and 256 MiB shared memory mounts.
+
+```sh
+bazel run -c opt //:stress-shm
+```
+
+The probe checks single-worker request and response failures,
+then four workers sharing the mount. It reports sampled usage in bytes during
+echo bursts, after cancellation, after a forced worker exit and after shutdown.
+Only the smaller mount should report pressure. See [worker sizing](docs/workers.md#linux-shared-memory).
 
 ## Before opening a pull request
 

@@ -46,6 +46,32 @@ variable before starting Node. Use integers from 1 to 2147483647 milliseconds.
 Shutdown sends SIGTERM halfway through the grace period and SIGKILL at its end
 if the worker is still alive.
 
+## Linux shared memory
+
+All workers in a container share the available space on `/dev/shm`. Docker
+[defaults to 64 MiB](https://docs.docker.com/engine/containers/run/#runtime-constraints-on-resources).
+Check `df -h /dev/shm` inside the container during a representative burst.
+Count both encoded requests and replies across concurrent calls and workers.
+Allow room for metadata, other applications and buffers retained for reuse.
+For example, four workers each echoing 8 MiB used about 68 MiB in a test.
+Try `docker run --shm-size=256m …` or `shm_size: 256m` on the Compose service
+and measure again with your workload.
+
+If a request or reply cannot be backed, the call can reject with
+`error.code === "GM_SHM_FULL"`. Reduce concurrency or payload sizes, or
+increase shared memory. A reply can fail after Go has performed side effects.
+Check the result before retrying. Small calls may still work on the same worker.
+
+Under pressure the Linux capacity check accounts for pages already resident in
+the borrowed buffer. On Linux 5.14 and newer, builds with
+`MADV_POPULATE_WRITE` also fault in writable payload pages before encoding.
+Mapper processes sharing a mount coordinate this check and page population
+with an advisory lock on the `/dev/shm` directory. The lock is released before
+encoding. Calls fitting on the existing header page bypass it.
+The checks cannot reserve the mount against other processes. Exhaustion during
+service creation or header allocation and container memory limits can still
+terminate a process.
+
 ## Call deadlines
 
 Each call has its own deadline. Building the worker and waiting for startup

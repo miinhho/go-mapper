@@ -158,6 +158,7 @@ npm_package(
 
 filegroup(
     name = "packages",
+    visibility = ["//:__pkg__"],
     srcs = [
         ":mapper.pack",
         ":platform.pack",

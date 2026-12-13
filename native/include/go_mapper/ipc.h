@@ -27,11 +27,15 @@ enum {
     GM_DISCONNECTED = 2,
     GM_INVALID = 3,
     GM_ERROR = 4,
+    GM_SHM_FULL = 5,
     // Serialized protobuf messages must be strictly smaller than 2 GiB.
     // iceoryx2 sizes each loan dynamically, subject to host resources.
     GM_MAX_PAYLOAD = INT32_MAX,
     GM_MAX_ACTIVE = 16
 };
+
+// Reserved response header for a worker that could not back its loan.
+#define GM_REPLY_SHM_FULL UINT32_MAX
 
 // The server creates the service. The client joins after worker readiness.
 // Use a fresh, unpredictable service name per session. Serialize access to

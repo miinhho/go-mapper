@@ -43,7 +43,7 @@ jobs:
       matrix:
         include:
           - name: Unit tests
-            targets: //:unit //internal/...
+            targets: //:unit //native/tests:unit //internal/...
           - name: Type tests
             targets: //:check //:types
           - name: E2E tests

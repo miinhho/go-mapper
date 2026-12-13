@@ -1,0 +1,51 @@
+load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_cc//cc:cc_import.bzl", "cc_import")
+
+exports_files(["headers.BUILD.bazel"])
+
+cc_import(
+    name = "windows_node",
+    interface_library = select({
+        "@platforms//cpu:arm64": "@node_win_arm64//file",
+        "//conditions:default": "@node_win_x64//file",
+    }),
+    system_provided = True,
+    target_compatible_with = ["@platforms//os:windows"],
+)
+
+cc_binary(
+    name = "addon",
+    srcs = [
+        "addon.cpp",
+        "dispatcher.cpp",
+        "dispatcher.hpp",
+    ],
+    linkopts = select({
+        "@platforms//os:macos": ["-Wl,-undefined,dynamic_lookup"],
+        "//conditions:default": [],
+    }),
+    linkshared = True,
+    linkstatic = True,
+    local_defines = [
+        "NAPI_VERSION=8",
+        "NODE_ADDON_API_CPP_EXCEPTIONS_ALL",
+    ],
+    deps = ["//native:ipc"] + select({
+        "@platforms//os:windows": [
+            ":windows_node",
+            "@node_addon_api//:node_addon_api_headers_only",
+            "@node_win_headers//:headers",
+        ],
+        "//conditions:default": ["@node_addon_api//:node_addon_api"],
+    }),
+)
+
+# cc_binary names the shared object according to the target OS. Node always
+# resolves a native addon with the .node extension.
+copy_file(
+    name = "mapper",
+    src = ":addon",
+    out = "mapper.node",
+    visibility = ["//visibility:public"],
+)

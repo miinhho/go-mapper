@@ -1,63 +1,32 @@
-import { mkdir, symlink, mkdtemp, readFile, rm, rmdir, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, unlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { onTestFinished } from "vitest";
 import { root } from "./process.js";
 
 export async function goProject({ lifecycle = false, sibling = false } = {}) {
-  const workspace = process.env.TEST_TMPDIR ?? root;
-  if (workspace !== root) {
-    await mkdir(join(workspace, "tests"), { recursive: true });
-    for (const file of ["package.json", "tsconfig.json", "go.mod", "go.sum"]) {
-      await writeFile(join(workspace, file), await readFile(join(root, file)));
-    }
-    await symlink(join(root, "node_modules"), join(workspace, "node_modules"), "junction").catch(
-      (error: NodeJS.ErrnoException) => {
-        if (error.code !== "EEXIST") {
-          throw error;
-        }
-      },
-    );
+  // A shared go.mod can change mid-build when another fixture starts.
+  const workspace = await mkdtemp(join(process.env.TEST_TMPDIR ?? tmpdir(), "mapper-project-"));
+  const modules = join(workspace, "node_modules");
+  await symlink(join(root, "node_modules"), modules, "junction");
+  onTestFinished(async () => {
+    await unlink(modules);
+    await rm(workspace, { recursive: true, force: true, maxRetries: 4 });
+  });
+
+  for (const file of ["package.json", "tsconfig.json", "go.mod", "go.sum"]) {
+    await writeFile(join(workspace, file), await readFile(join(root, file)));
   }
 
+  await mkdir(join(workspace, "tests"));
   const directory = await mkdtemp(join(workspace, "tests", "fixture-"));
-  const files = new Set<string>();
-  const folders = new Set<string>();
   const put = async (name: string, content: string) => {
     const file = join(directory, name);
-    const folder = dirname(file);
-    if (folder !== directory) {
-      await mkdir(folder, { recursive: true });
-      for (let parent = folder; parent !== directory; parent = dirname(parent)) {
-        folders.add(parent);
-      }
-    }
-    files.add(file);
+    await mkdir(dirname(file), { recursive: true });
     await writeFile(file, content);
   };
-  onTestFinished(async () => {
-    for (const file of files) {
-      await rm(file, { force: true });
-    }
-    // On Windows a compiler watcher can briefly hold the directory after shutdown.
-    for (const folder of [...folders, directory].sort((a, b) => b.length - a.length)) {
-      await waitUntil(
-        async () => {
-          try {
-            await rmdir(folder);
-            return true;
-          } catch (error) {
-            if (error instanceof Error && "code" in error && error.code === "EBUSY") {
-              return false;
-            }
-            throw error;
-          }
-        },
-        "release of " + folder,
-        2_000,
-      );
-    }
-  });
+
   const app = sibling ? "app/" : "";
   const go = sibling ? "shared/" : "";
   await put(

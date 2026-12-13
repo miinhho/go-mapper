@@ -1,7 +1,17 @@
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, vi, onTestFinished } from "vitest";
 import { watchGoSources } from "../../packages/go-content-mapper/src/content-mapper/project.js";
 import { goProject } from "../support/go-project.js";
+
+test("concurrent Go projects can edit their module independently", async () => {
+  const [first, second] = await Promise.all([goProject(), goProject()]);
+  const moduleFile = (directory: string) => join(directory, "../../go.mod");
+  expect(moduleFile(first.directory)).not.toBe(moduleFile(second.directory));
+  const original = await readFile(moduleFile(second.directory), "utf8");
+  await writeFile(moduleFile(first.directory), "module example.org/changed\n");
+  expect(await readFile(moduleFile(second.directory), "utf8")).toBe(original);
+});
 
 test("projects watch explicit GOENV before creation and after edits", async () => {
   const { directory, put } = await goProject({ sibling: true });

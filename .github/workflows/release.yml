@@ -71,6 +71,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.manifest.outputs.version }}
+      tag: ${{ steps.manifest.outputs.tag }}
     steps:
       - uses: actions/setup-node@v6
         with:
@@ -80,6 +81,7 @@ jobs:
         with:
           pattern: npm-*
       - id: manifest
+        name: Check package names, versions and publish tags
         run: |
           for platform in linux-x64 darwin-arm64 win32-x64; do
             mkdir "$platform"
@@ -88,9 +90,12 @@ jobs:
             tar -xOf "npm-$platform/platform.tgz" package/package.json |
               jq -e --arg platform "$platform" --slurpfile mapper linux-x64/package/package.json '
                 .name == ("@" + $mapper[0].name + "/" + $platform) and
+                .publishConfig.tag == $mapper[0].publishConfig.tag and
                 .version == $mapper[0].version and
                 .version == $mapper[0].optionalDependencies[.name]'
           done
+          tag=$(jq -er '.publishConfig.tag | select(. == "beta")' linux-x64/package/package.json)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=$(jq -r .version linux-x64/package/package.json)" >> "$GITHUB_OUTPUT"
       - name: Verify a clean install with all unpublished archives available
         run: |
@@ -124,10 +129,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           pattern: npm-*
-      - name: Publish all native dependencies before the mapper
+      - name: Publish native dependencies first, then the mapper
+        env:
+          DIST_TAG: ${{ needs.compare.outputs.tag }}
         run: |
-          for platform in linux-x64 darwin-arm64 win32-x64; do
-            npm publish "./npm-$platform/platform.tgz" --access public --ignore-scripts
+          for archive in ./npm-{linux-x64,darwin-arm64,win32-x64}/platform.tgz ./npm-linux-x64/mapper.tgz; do
+            npm publish "$archive" --access public --tag "$DIST_TAG" --ignore-scripts
           done
-      - name: Publish the common mapper
-        run: npm publish ./npm-linux-x64/mapper.tgz --access public --ignore-scripts

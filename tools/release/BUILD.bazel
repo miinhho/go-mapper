@@ -42,7 +42,9 @@ jq(
             repository: "github:miinhho/go-mapper",
             os: [$os],
             cpu: [$cpu],
-            publishConfig: { executableFiles: [if $os == "win32" then "bin/analyzer.exe" else "bin/analyzer" end] }
+            publishConfig: (.publishConfig + {
+                executableFiles: [if $os == "win32" then "bin/analyzer.exe" else "bin/analyzer" end]
+            })
         }
         | if $os == "linux" then .libc = ["glibc"] else . end
     """,

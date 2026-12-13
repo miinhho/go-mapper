@@ -38,8 +38,9 @@ export npm_execpath="$(npm root -g)/npm/bin/npm-cli.js"
 bazel build //packages/go-content-mapper:pkg
 ```
 
-Run `realpath bazel-bin/packages/go-content-mapper/pkg` and use that path in
-the [Node setup guide](docs/node.md) to try your build in a separate project.
+Run `realpath bazel-bin/packages/go-content-mapper/pkg`. In a separate
+project, use `npm install --install-links /absolute/path/to/pkg` in place of
+`npm install go-content-mapper@beta` in the [Node setup guide](docs/node.md).
 
 ## Check your changes
 

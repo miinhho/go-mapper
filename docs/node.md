@@ -2,21 +2,18 @@
 
 ## Set up a project
 
-Use Node.js 24.13.1 or later, Go with cgo enabled and a C compiler.
+Use Node.js 24.13.1 or later, Go 1.26 or later with cgo enabled and a C compiler.
 The target platforms are Linux x64 (glibc), macOS arm64 and Windows x64.
 Build on the same OS and architecture as your deployment.
 
-[Build the mapper from a checkout](../CONTRIBUTING.md).
-Switch to your application directory. If you're starting with an empty
-directory, run `npm init -y`. Replace the path below with the absolute path
-to the built package. The `install-links` setting lets npm install its
-dependencies in your project.
+In your Node ESM project, install the beta and its TypeScript peer.
+Keep optional dependencies enabled so npm installs the native package
+for your platform. For a new project, start with `npm init -y` and
+`npm pkg set type=module`.
 
 ```sh
-npm config set install-links=true --location=project
-npm install /absolute/path/to/go-mapper/bazel-bin/packages/go-content-mapper/pkg
+npm install go-content-mapper@beta
 npm install --save-dev typescript@7.1.1-rc @types/node@24
-npm pkg set type=module
 ```
 
 Use your existing Go module or run `go mod init example.com/app` at the

@@ -21,9 +21,30 @@ console.log(sum); // 30
 
 ## Try it
 
-Use Node.js 24.13.1 or later, TypeScript 7.1.1-rc, Go and a C compiler
-for cgo. [Set up your project](docs/node.md#set-up-a-project) with the
-local package and save the two files above. From the project root, run
+Use Node.js 24.13.1 or later, Go 1.26 or later and a C compiler for cgo.
+The beta runs on Linux x64 (glibc), macOS arm64 and Windows x64.
+In an empty directory, run
+
+```sh
+npm init -y
+npm pkg set type=module
+npm install go-content-mapper@beta
+npm install --save-dev typescript@7.1.1-rc @types/node@24
+go mod init example.com/app
+```
+
+Save the two files above and add `tsconfig.json` at the project root.
+For an existing project, see [Node setup](docs/node.md#set-up-a-project).
+
+```json
+{
+  "compilerOptions": { "module": "NodeNext", "target": "ES2024", "strict": true, "types": ["node"] },
+  "include": ["src/**/*.ts"],
+  "contentMappers": [{ "package": "go-content-mapper", "extensions": [".go"] }]
+}
+```
+
+Check the types and run the application.
 
 ```sh
 npx tsc --noEmit --runExternalCode

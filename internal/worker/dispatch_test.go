@@ -108,7 +108,7 @@ func TestResponseLoanFailures(t *testing.T) {
 		if req.commitErr != nil {
 			want = req.commitErr
 		}
-		if err := result.send(req, d.encode); err != want || req.committed != (req.commitErr != nil) {
+		if err := result.send(req, d.encode); !errors.Is(err, want) || req.committed != (req.commitErr != nil) {
 			t.Fatalf("unexpected loan outcome: %+v, err %v", req, err)
 		}
 	}

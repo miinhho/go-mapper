@@ -217,11 +217,12 @@ func (w *moduleWriter) writeType(typ types.Type, wire contract.Value) {
 		w.writeStruct(typ.Underlying().(*types.Struct), wire.Fields)
 	default:
 		primitive := primitiveName(wire.Kind)
-		if w.mode == "" || (primitive != "number" && primitive != "bigint") {
+		switch {
+		case w.mode == "" || (primitive != "number" && primitive != "bigint"):
 			w.WriteString(primitive)
-		} else if w.mode == `"output"` {
+		case w.mode == `"output"`:
 			w.WriteString("$go." + wire.Kind)
-		} else {
+		default:
 			w.WriteString("$go.Numeric<" + quoteTS(wire.Kind) + ", " + w.mode + ">")
 		}
 	}

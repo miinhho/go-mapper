@@ -9,6 +9,33 @@ formatters:
       - "^node_modules/"
 
 linters:
+  enable:
+    - asasalint
+    - durationcheck
+    - errorlint
+    - fatcontext
+    - gocheckcompilerdirectives
+    - makezero
+    - mirror
+    - nilerr
+    - nilnesserr
+    - nolintlint
+    - thelper
+    - tparallel
+    - unconvert
+    - usetesting
+    - wastedassign
+  settings:
+    govet:
+      enable:
+        - deepequalerrors
+        - nilness
+        - reflectvaluecompare
+        - sortslice
+        - unusedwrite
+    nolintlint:
+      require-explanation: true
+      require-specific: true
   exclusions:
     paths:
       - '^\.go-mapper/'

@@ -71,7 +71,7 @@ func TestVariadicCall(t *testing.T) {
 	request := b.NewRequest()
 	if _, err := b.Invoke(t.Context(), request); err == nil {
 		t.Fatal("accepted missing required argument")
-	} else if _, ok := err.(ArgumentError); !ok {
+	} else if _, ok := errors.AsType[ArgumentError](err); !ok {
 		t.Fatal(err)
 	}
 	request.Set(desc.Input().Fields().Get(0), protoreflect.ValueOfInt32(5))
@@ -99,7 +99,7 @@ func TestInvalidResult(t *testing.T) {
 	}
 	if _, err := b.Invoke(t.Context(), b.NewRequest()); err == nil {
 		t.Fatal("accepted invalid UTF-8")
-	} else if _, ok := err.(ResultError); !ok {
+	} else if _, ok := errors.AsType[ResultError](err); !ok {
 		t.Fatal(err)
 	}
 }

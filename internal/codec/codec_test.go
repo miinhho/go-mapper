@@ -28,6 +28,8 @@ func fieldFor(t *testing.T, typ contract.Value) protoreflect.FieldDescriptor {
 }
 
 func TestSharedCodec(t *testing.T) {
+	t.Parallel()
+
 	type count uint8
 	type record struct {
 		_    bool

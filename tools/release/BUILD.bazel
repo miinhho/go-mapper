@@ -99,6 +99,19 @@ expand_template(
     template = "//internal/worker:trace_disabled.go",
 )
 
+# Keep repository links branch-relative in a checkout. The npm archive
+# ships the README on its own, so point readers to the published guides.
+expand_template(
+    name = "release_readme",
+    out = "README.md",
+    substitutions = {
+        "](docs/": "](https://github.com/miinhho/go-mapper/blob/main/docs/",
+        "](examples/": "](https://github.com/miinhho/go-mapper/tree/main/examples/",
+        "](CONTRIBUTING.md)": "](https://github.com/miinhho/go-mapper/blob/main/CONTRIBUTING.md)",
+    },
+    template = "//:README.md",
+)
+
 npm_package(
     name = "mapper",
     srcs = [
@@ -106,7 +119,7 @@ npm_package(
         ":mapper_manifest",
         ":release_trace",
         "//:LICENSE",
-        "//:README.md",
+        ":release_readme",
     ],
     exclude_srcs_patterns = [
         "dist/go/bin/**",

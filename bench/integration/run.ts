@@ -3,17 +3,13 @@ import assert from "node:assert/strict";
 import { bind, closeWorkers } from "../../packages/go-content-mapper/dist/adapters/node/binding.js";
 import { analyzeRevision } from "../../packages/go-content-mapper/dist/compiler/analyze.js";
 import { buildWorker } from "../../packages/go-content-mapper/dist/compiler/worker-build.js";
-import {
-  type createWorker,
-  createWorkerGroup,
-} from "../../packages/go-content-mapper/dist/runtime/worker-session.js";
 
 import { sampleWakeup } from "./wakeup.ts";
 import { stages } from "./stages.ts";
 import { callsFixture, type Sampling } from "../core/runner.ts";
-import { sampleCalls, timed } from "./calls.ts";
+import { openPrebuilt, sampleCalls, timed } from "./calls.ts";
 
-async function sampleStartup(open: () => ReturnType<typeof createWorker>, { warmup, rounds }: Sampling) {
+async function sampleStartup(open: () => ReturnType<typeof openPrebuilt>, { warmup, rounds }: Sampling) {
   // Reuse one executable to isolate the shared spawn-to-ready path from Go compilation.
   const ready: number[] = [];
   for (let i = -warmup; i < rounds; i++) {
@@ -48,10 +44,7 @@ export async function integration(
   }
 
   const artifact = await buildWorker(revision, { trimpath: true });
-  const open = () => {
-    const group = createWorkerGroup(() => artifact.binary);
-    return { ...group, call: group.bind(revision.module) };
-  };
+  const open = () => openPrebuilt(artifact.binary, revision.module);
   try {
     samples["prebuilt.build.ns"] = [artifact.buildMs * 1e6];
     samples["prebuilt.executable.bytes"] = [artifact.binaryBytes];

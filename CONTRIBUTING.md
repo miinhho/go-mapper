@@ -50,4 +50,4 @@ test installs archives into temporary consumer projects.
   Include the workload and [benchmark results](docs/benchmarks.md) for performance changes.
   Both are manual checks.
 - Record the checks you ran and any platform or packaging limitations in the
-  [pull request template](.github/PULL_REQUEST_TEMPLATE.md).
+  [pull request template](.github/pull_request_template.md).

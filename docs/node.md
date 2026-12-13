@@ -5,9 +5,11 @@
 Use Linux x64 with glibc, Node.js 24.13.1 or later and a Go toolchain
 with cgo and a C compiler. For a checkout, follow [the build instructions](../CONTRIBUTING.md)
 to assemble the package. In an application with a `package.json`, install it
-using its absolute path. The Fastify example uses the same [local dependency](../examples/fastify/package.json).
+using its absolute path. Set `install-links` so npm installs the local package
+with its dependencies, as in the [Fastify example](../examples/fastify/.npmrc).
 
 ```sh
+npm config set install-links=true --location=project
 npm install /absolute/path/to/go-mapper/bazel-bin/packages/go-content-mapper/pkg
 npm install --save-dev typescript@7.1.1-rc @types/node@24
 npm pkg set type=module

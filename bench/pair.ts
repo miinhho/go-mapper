@@ -5,9 +5,8 @@ import { resolve } from "node:path";
 import { analyzeRevision } from "../packages/go-content-mapper/dist/compiler/analyze.js";
 import { executable } from "../packages/go-content-mapper/dist/compiler/workspace.js";
 import { buildWorker } from "../packages/go-content-mapper/dist/compiler/worker-build.js";
-import { createWorker } from "../packages/go-content-mapper/dist/runtime/worker-session.js";
 
-import { sampleCalls } from "./integration/calls.ts";
+import { openPrebuilt, sampleCalls } from "./integration/calls.ts";
 import { summarize, type Report } from "./core/report.ts";
 import {
   callsFixture,
@@ -81,7 +80,7 @@ async function measure({ files, report, raw }: ReturnType<typeof load>) {
   );
   raw.push(output);
   const samples = parseGo(output, 1);
-  const worker = createWorker(() => files.worker, revision.module);
+  const worker = openPrebuilt(files.worker, revision.module);
   try {
     await worker.start();
     Object.assign(samples, await sampleCalls(worker.call, "prebuilt", options));

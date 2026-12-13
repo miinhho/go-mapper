@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
 import { hrtime } from "node:process";
 
-import type { createWorker } from "../../packages/go-content-mapper/dist/runtime/worker-session.js";
+import type { WorkerModule } from "../../packages/go-content-mapper/dist/contract.js";
+import { createWorkerGroup } from "../../packages/go-content-mapper/dist/runtime/worker-session.js";
 
 import type { Sampling } from "../core/runner.ts";
 
-type Call = ReturnType<typeof createWorker>["call"];
+export function openPrebuilt(binary: string, module: WorkerModule) {
+  const group = createWorkerGroup(() => binary);
+  return { ...group, call: group.bind(module) };
+}
+
+type Call = ReturnType<typeof openPrebuilt>["call"];
 
 const integers = Array.from({ length: 1024 }, (_, i) => i - 512);
 const bytes = Uint8Array.from({ length: 64 * 1024 }, (_, i) => i & 255);

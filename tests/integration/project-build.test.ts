@@ -93,8 +93,9 @@ test("incremental tsc and the installed CLI produce a movable Node ESM applicati
   await rename(join(directory, "dist"), join(deploy, "app"));
   await rm(join(directory, "node_modules"), { recursive: true, force: true });
   await rm(join(directory, "src"), { recursive: true, force: true });
-  for (const dependency of ["typescript", "esbuild"])
+  for (const dependency of ["typescript", "esbuild"]) {
     await expect(readdir(join(deploy, "node_modules", dependency))).rejects.toMatchObject({ code: "ENOENT" });
+  }
   const result = runNode(["--import", "go-content-mapper/prebuilt", "app/main.js"], {
     cwd: deploy,
     env: { ...process.env, PATH: "", NODE_OPTIONS: "" },

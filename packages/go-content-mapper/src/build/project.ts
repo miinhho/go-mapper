@@ -12,6 +12,7 @@ async function compile(bindings: Map<string, string>, root: string) {
   const assets = new Map<string, Buffer>();
   const workers = new WorkerBuild();
   const binaries = new Map<string, string>();
+
   for (const [name, path] of bindings) {
     const revision = analyzeRevision(resolve(root, path));
     const { module } = revision;
@@ -19,6 +20,7 @@ async function compile(bindings: Map<string, string>, root: string) {
       assets.set(name, Buffer.from(moduleSource(module)));
       continue;
     }
+
     const id = workers.register(revision);
     let binary = binaries.get(id);
     if (!binary) {
@@ -27,6 +29,7 @@ async function compile(bindings: Map<string, string>, root: string) {
       assets.set(binary, data);
       binaries.set(id, binary);
     }
+
     const source = prebuiltSource(
       revision,
       'import { bindPrebuilt } from "go-content-mapper/runtime";',
@@ -34,6 +37,7 @@ async function compile(bindings: Map<string, string>, root: string) {
     );
     assets.set(name, Buffer.from(source));
   }
+
   return assets;
 }
 
@@ -41,6 +45,9 @@ export async function buildProject(options: BuildOptions) {
   const inputs = projectInputs(options);
   const { imports, bindings } = await discover(inputs);
   const assets = await compile(bindings, inputs.project);
-  if (imports.length) assets.set("register.mjs", Buffer.from(registrationSource(imports)));
+  if (imports.length) {
+    assets.set("register.mjs", Buffer.from(registrationSource(imports)));
+  }
+
   await publishProject(inputs.out, assets);
 }

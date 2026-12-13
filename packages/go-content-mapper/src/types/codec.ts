@@ -33,12 +33,16 @@ function structure(fields: Field[], rules: RuntimeRules): Codec {
     encode(value, path) {
       const object = checkedObject(value, path, "struct");
       const result: Record<string, unknown> = {};
+
       for (const { name, wire, segment, codec } of members) {
         path.parts.push(segment);
-        if (!Object.hasOwn(object, name)) throw new TypeError(`${path} is required`);
+        if (!Object.hasOwn(object, name)) {
+          throw new TypeError(`${path} is required`);
+        }
         result[wire] = codec.encode(object[name], path);
         path.parts.pop();
       }
+
       return result;
     },
     decode(value, path) {
@@ -70,12 +74,17 @@ function list(element: Codec, length?: number): Codec {
       const items = checkedList(value, path, length);
       const values: unknown[] = [];
       const size = items.length;
+
       for (let i = 0; i < size; i++) {
         path.parts.push(i);
-        if (!Object.hasOwn(items, i)) throw new TypeError(`${path} is required`);
+        if (!Object.hasOwn(items, i)) {
+          throw new TypeError(`${path} is required`);
+        }
+
         values.push(encode(items[i], path));
         path.parts.pop();
       }
+
       return { values };
     },
     decode(value, path) {
@@ -96,7 +105,10 @@ function dictionary(element: Codec): Codec {
       const entries = Object.entries(checkedObject(value, path, "map"));
       return {
         values: entries.map(([key, item]) => {
-          if (!key.isWellFormed()) throw new TypeError(`${path} has an invalid string key`);
+          if (!key.isWellFormed()) {
+            throw new TypeError(`${path} has an invalid string key`);
+          }
+
           path.parts.push(key);
           const field0 = element.encode(item, path);
           path.parts.pop();
@@ -110,7 +122,10 @@ function dictionary(element: Codec): Codec {
         entries.map((item) => {
           const entry = checkedObject(item, path, "struct");
           const key = present(entry, "field1");
-          if (typeof key !== "string") throw new TypeError(`${path} has an invalid string key`);
+          if (typeof key !== "string") {
+            throw new TypeError(`${path} has an invalid string key`);
+          }
+
           path.parts.push(key);
           const result = element.decode(present(entry, "field0"), path);
           path.parts.pop();

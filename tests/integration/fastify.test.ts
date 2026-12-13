@@ -75,7 +75,9 @@ test("the Fastify example serves CSV through both Node preloads", async () => {
     await cp(join(root, local), join(base, local), { recursive: true });
   }
   const npm = process.env.npm_execpath;
-  if (!npm) throw new Error("Run the example suite through npm");
+  if (!npm) {
+    throw new Error("Run the example suite through npm");
+  }
   function run(...args: string[]) {
     const result = runNode([npm!, ...args], { cwd });
     expect(result.status, result.stdout + result.stderr).toBe(0);

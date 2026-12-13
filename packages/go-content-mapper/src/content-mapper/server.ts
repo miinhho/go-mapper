@@ -13,7 +13,10 @@ async function transform({ fileName, content }: { fileName: string; content: str
   try {
     session ??= startAnalyzer();
     const result = await session.transform(fileName, content);
-    if ("error" in result) return diagnostic(result.error);
+    if ("error" in result) {
+      return diagnostic(result.error);
+    }
+
     return { extension: ".ts", text: result.text, mappings: result.mappings };
   } catch (error) {
     closeSession();
@@ -39,9 +42,15 @@ type Request = {
 
 async function respond(message: unknown) {
   const request = message as Request;
-  if (request.method === "closeProject") closeSession();
-  if (request.id === undefined) return;
+  if (request.method === "closeProject") {
+    closeSession();
+  }
+  if (request.id === undefined) {
+    return;
+  }
+
   const response = { jsonrpc: "2.0", id: request.id };
+
   try {
     switch (request.method) {
       case "initialize":

@@ -1,5 +1,6 @@
 import type { NumericKind } from "./index.js";
 import type { NumericRule } from "./numbers.js";
+
 export type Leaf = { kind: NumericKind | "bool" | "string" | "bytes" | "time" | "duration" };
 export type ScalarRule = NumericRule | { family: "boolean" | "string" | "bytes" };
 export interface RuntimeRules {

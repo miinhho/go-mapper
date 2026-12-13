@@ -18,7 +18,9 @@ export async function consumer() {
     return result.stdout.trim();
   };
   const npm = process.env.npm_execpath;
-  if (!npm) throw new Error("Run the consumer suite through npm");
+  if (!npm) {
+    throw new Error("Run the consumer suite through npm");
+  }
   const packageDir = join(root, "packages/go-content-mapper");
   const archive = run([npm, "pack", "--silent", "--pack-destination", directory], packageDir);
   await put(

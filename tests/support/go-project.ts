@@ -13,13 +13,17 @@ export async function goProject({ lifecycle = false, sibling = false } = {}) {
     const folder = dirname(file);
     if (folder !== directory) {
       await mkdir(folder, { recursive: true });
-      for (let parent = folder; parent !== directory; parent = dirname(parent)) folders.add(parent);
+      for (let parent = folder; parent !== directory; parent = dirname(parent)) {
+        folders.add(parent);
+      }
     }
     files.add(file);
     await writeFile(file, content);
   };
   onTestFinished(async () => {
-    for (const file of files) await rm(file, { force: true });
+    for (const file of files) {
+      await rm(file, { force: true });
+    }
     // On Windows a compiler watcher can briefly hold the directory after shutdown.
     for (const folder of [...folders, directory].sort((a, b) => b.length - a.length)) {
       await waitUntil(
@@ -28,7 +32,9 @@ export async function goProject({ lifecycle = false, sibling = false } = {}) {
             await rmdir(folder);
             return true;
           } catch (error) {
-            if (error instanceof Error && "code" in error && error.code === "EBUSY") return false;
+            if (error instanceof Error && "code" in error && error.code === "EBUSY") {
+              return false;
+            }
             throw error;
           }
         },
@@ -59,7 +65,9 @@ export async function goProject({ lifecycle = false, sibling = false } = {}) {
   await put(app + "entry.ts", entry);
   await put(go + "api.go", api);
   await put(go + "helper.go", helper());
-  if (lifecycle) await put("run.ts", await readFile(join(fixture, "run.ts"), "utf8"));
+  if (lifecycle) {
+    await put("run.ts", await readFile(join(fixture, "run.ts"), "utf8"));
+  }
   return {
     directory,
     app,
@@ -80,7 +88,9 @@ export async function waitUntil(
 ) {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
-    if (await check()) return;
+    if (await check()) {
+      return;
+    }
     await delay(50);
   }
   throw new Error(`Timed out waiting for ${description}`);

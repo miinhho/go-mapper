@@ -114,5 +114,7 @@ writeFileSync("done","");`,
       }
     }
   }
-  if (pid) await waitUntil(() => stopped(pid!), "last worker", 5000);
+  if (pid) {
+    await waitUntil(() => stopped(pid!), "last worker", 5000);
+  }
 }, 150000);

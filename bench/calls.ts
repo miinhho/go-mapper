@@ -77,8 +77,11 @@ try {
   );
 } finally {
   await closeWorkers();
-  if (previousCache === undefined) delete process.env.GOCACHE;
-  else process.env.GOCACHE = previousCache;
+  if (previousCache === undefined) {
+    delete process.env.GOCACHE;
+  } else {
+    process.env.GOCACHE = previousCache;
+  }
   if (scratch) {
     const target = await realpath(scratch);
     assert.equal(dirname(target), await realpath(tmpdir()));

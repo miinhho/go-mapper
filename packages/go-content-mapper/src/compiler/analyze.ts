@@ -20,6 +20,7 @@ function invokeAnalyzer(file: string, options: AnalysisOptions & { dependenciesO
   const original = realpathSync(resolve(file));
   const maxBuffer = 8 * 1024 * 1024;
   let output: string;
+
   try {
     output = execFileSync(analyzer(), [], {
       cwd: dirname(original),
@@ -35,20 +36,26 @@ function invokeAnalyzer(file: string, options: AnalysisOptions & { dependenciesO
         cause: error,
       });
     }
+
     throw error;
   }
+
   return JSON.parse(output) as unknown;
 }
 
 export function analyzeRevision(file: string, previous?: SourceDependencies) {
   let dependencies = previous ?? (invokeAnalyzer(file, { dependenciesOnly: true }) as SourceDependencies);
+
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const before = packageStamp(file, dependencies);
     const module = analyze(file, { runtime: true });
     const stamp = packageStamp(file, module.dependencies);
-    if (before === stamp) return { file, module, stamp };
+    if (before === stamp) {
+      return { file, module, stamp };
+    }
     dependencies = module.dependencies;
   }
+
   throw new Error("Go sources changed while analyzing " + file);
 }
 

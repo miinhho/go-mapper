@@ -29,10 +29,14 @@ async function packagedApp(entry: string, workerCount: number) {
   const emptyPath = join(directory, "empty-path");
   const disposable = new Set<string>();
   onTestFinished(async () => {
-    for (const file of disposable) await rm(file, { force: true });
+    for (const file of disposable) {
+      await rm(file, { force: true });
+    }
     for (const path of [buildDirectory, installDirectory, inputDirectory, emptyPath, directory]) {
       await rmdir(path).catch((error: NodeJS.ErrnoException) => {
-        if (error.code !== "ENOENT") throw error;
+        if (error.code !== "ENOENT") {
+          throw error;
+        }
       });
     }
   });
@@ -43,12 +47,16 @@ async function packagedApp(entry: string, workerCount: number) {
   const build = runNode([bundleCli, "build", entry, "--out-dir", buildDirectory]);
   expect(build.status, build.stdout + build.stderr).toBe(0);
   const published = await readdir(buildDirectory);
-  for (const file of published) disposable.add(join(buildDirectory, file));
+  for (const file of published) {
+    disposable.add(join(buildDirectory, file));
+  }
   const files = published.filter((file) => file !== ".go-mapper-build");
   expect(files).toHaveLength(workerCount + 1);
   expect(files).toContain("app.mjs");
   for (const file of files) {
-    if (file !== "app.mjs") expect(file).toMatch(/^worker-[A-Z0-9]{8}(?:\.exe)?$/);
+    if (file !== "app.mjs") {
+      expect(file).toMatch(/^worker-[A-Z0-9]{8}(?:\.exe)?$/);
+    }
     const destination = join(installDirectory, file);
     disposable.add(destination);
     await copyFile(join(buildDirectory, file), destination);
@@ -210,7 +218,9 @@ test("the esbuild plugin writes runnable Go worker assets directly", async () =>
   });
   const workers = (await readdir(scratch)).filter((file) => file.startsWith("worker-"));
   expect(workers).toHaveLength(1);
-  if (process.platform !== "win32") expect((await stat(join(scratch, workers[0]))).mode & 0o111).toBe(0o111);
+  if (process.platform !== "win32") {
+    expect((await stat(join(scratch, workers[0]))).mode & 0o111).toBe(0o111);
+  }
   const result = runNode([join(scratch, "entry.mjs")]);
   expect(result).toMatchObject({ status: 0, stdout: expect.stringMatching(/^ok\r?\n$/) });
 });

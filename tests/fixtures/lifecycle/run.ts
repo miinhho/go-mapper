@@ -11,7 +11,9 @@ assert.deepEqual(
   ["rejected", "rejected"],
 );
 for (const result of opening) {
-  if (result.status === "rejected") assert.match(String(result.reason), /Go worker stopped \(17\)/);
+  if (result.status === "rejected") {
+    assert.match(String(result.reason), /Go worker stopped \(17\)/);
+  }
 }
 delete process.env.GO_MAPPER_TEST_FAIL_START;
 
@@ -19,7 +21,9 @@ const first = await Promise.all([PID(), PID(), SiblingPID(), Value()]);
 assert.deepEqual(first, [first[0], first[0], first[0], 30]);
 
 const pending = Promise.allSettled([Wait()]);
-while (!(await Waiting())) await delay(10);
+while (!(await Waiting())) {
+  await delay(10);
+}
 await assert.rejects(Crash());
 assert.equal((await pending)[0].status, "rejected");
 const restarted = await PID();

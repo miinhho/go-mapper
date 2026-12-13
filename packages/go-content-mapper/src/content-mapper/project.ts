@@ -12,23 +12,34 @@ const ignored = new Set(["node_modules", "vendor", "testdata"]);
 function collectImports(parser: API, path: string, source: string, packages: Set<string>) {
   using file = parser.createSourceFile(path, source);
   for (const specifier of file.sourceFile.imports) {
-    if (!isStringLiteralLikeNode(specifier)) continue;
+    if (!isStringLiteralLikeNode(specifier)) {
+      continue;
+    }
+
     const name = specifier.text;
     if ((name.startsWith("../") || name.startsWith("./")) && name.endsWith(".go")) {
       const imported = resolve(dirname(path), name);
-      if (statSync(imported, { throwIfNoEntry: false })?.isFile()) packages.add(dirname(imported));
+      if (statSync(imported, { throwIfNoEntry: false })?.isFile()) {
+        packages.add(dirname(imported));
+      }
     }
   }
 }
 
 export function watchGoSources(configFileName?: string) {
-  if (!configFileName) return { configIdentity: "inferred", watchedFiles: [] };
+  if (!configFileName) {
+    return { configIdentity: "inferred", watchedFiles: [] };
+  }
+
   const watchedFiles: string[] = [];
   const visited = new Set<string>();
   const packages = new Set<string>();
   let parser: API | undefined;
   const visit = (directory: string, project: boolean) => {
-    if (visited.has(directory)) return;
+    if (visited.has(directory)) {
+      return;
+    }
+
     visited.add(directory);
     for (const item of readdirSync(directory, { withFileTypes: true })) {
       const path = join(directory, item.name);
@@ -38,7 +49,9 @@ export function watchGoSources(configFileName?: string) {
         watchedFiles.push(path);
       } else if (project && item.isFile() && /\.[cm]?[jt]sx?$/.test(item.name)) {
         const source = readFileSync(path);
-        if (!source.includes(".go")) continue;
+        if (!source.includes(".go")) {
+          continue;
+        }
         parser ??= new API();
         collectImports(parser, path, source.toString(), packages);
       }
@@ -49,12 +62,18 @@ export function watchGoSources(configFileName?: string) {
   } finally {
     parser?.close();
   }
-  for (const directory of packages) visit(directory, false);
+
+  for (const directory of packages) {
+    visit(directory, false);
+  }
+
   watchedFiles.sort();
   const hash = createHash("sha256");
+
   for (const path of watchedFiles) {
     hash.update(JSON.stringify(path));
     hash.update(readFileSync(path));
   }
+
   return { configIdentity: hash.digest("hex"), watchedFiles };
 }

@@ -5,11 +5,20 @@ export type NumericRule =
 function checker(rule: NumericRule) {
   const { bits } = rule;
   if (rule.family === "float") {
-    if (bits === 64) return (value: unknown) => (typeof value === "number" ? value : undefined);
+    if (bits === 64) {
+      return (value: unknown) => (typeof value === "number" ? value : undefined);
+    }
+
     return (value: unknown) => {
-      if (typeof value !== "number") return;
+      if (typeof value !== "number") {
+        return;
+      }
+
       const rounded = Math.fround(value);
-      if (Number.isFinite(value) && (!Number.isFinite(rounded) || (value !== 0 && rounded === 0))) return;
+      if (Number.isFinite(value) && (!Number.isFinite(rounded) || (value !== 0 && rounded === 0))) {
+        return;
+      }
+
       return rounded;
     };
   }
@@ -18,6 +27,7 @@ function checker(rule: NumericRule) {
     return (value: unknown) =>
       typeof value === "bigint" && narrow(bits, value) === value ? value : undefined;
   }
+
   const limit = 2 ** (rule.unsigned ? bits : bits - 1);
   const min = rule.unsigned ? 0 : -limit;
   return (value: unknown) =>
@@ -28,7 +38,10 @@ export function numericCheck(kind: string, rule: NumericRule) {
   const check = checker(rule);
   return (value: unknown, path: { toString(): string }) => {
     const result = check(value);
-    if (result === undefined) throw new TypeError(`${path} must be ${kind}`);
+    if (result === undefined) {
+      throw new TypeError(`${path} must be ${kind}`);
+    }
+
     return result;
   };
 }

@@ -1,4 +1,5 @@
-import { spawn } from "node:child_process";
+import type { Writable } from "node:stream";
+import { spawn, type ChildProcessByStdio } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { mkdtemp, rm, rmdir } from "node:fs/promises";
@@ -33,9 +34,77 @@ const disconnectCodes = new Set(["ECONNREFUSED", "ECONNRESET", "EPIPE", "ERR_STR
 
 function disconnected(error: unknown): boolean {
   for (let cause = error; cause instanceof Error; cause = cause.cause) {
-    if ("code" in cause && typeof cause.code === "string" && disconnectCodes.has(cause.code)) return true;
+    if ("code" in cause && typeof cause.code === "string" && disconnectCodes.has(cause.code)) {
+      return true;
+    }
   }
+
   return false;
+}
+
+function monitor(
+  child: ChildProcessByStdio<Writable, null, null>,
+  controller: AbortController,
+  agent: Agent,
+  onExit: () => void,
+) {
+  child.stdin.on("error", () => {});
+  let failure: Error | undefined;
+  child.once("error", (error) => {
+    failure = error;
+  });
+  const closed = new Promise<void>((done) => {
+    child.once("close", (code, signal) => {
+      failure ??= new Error("Go worker stopped (" + (signal ?? code) + ")");
+      controller.abort(failure);
+      agent.destroy();
+      onExit();
+      done();
+    });
+  });
+  const shutdown = async () => {
+    child.ref();
+    child.stdin.end();
+    const watchdog = setTimeout(() => child.kill(), 2_000);
+
+    try {
+      await closed;
+    } finally {
+      clearTimeout(watchdog);
+    }
+  };
+  let stopping: Promise<void> | undefined;
+  const stop = () => (stopping ??= shutdown());
+
+  function checkFailure() {
+    if (failure) {
+      throw failure;
+    }
+  }
+
+  return { stop, checkFailure };
+}
+
+async function waitForAddress(ready: string, started: number, checkFailure: () => void) {
+  while (true) {
+    checkFailure();
+    try {
+      const address = readFileSync(ready, "utf8");
+      if (address) {
+        return address;
+      }
+    } catch (error) {
+      if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) {
+        throw error;
+      }
+    }
+
+    if (performance.now() - started > startupTimeoutMs) {
+      throw new Error("Go worker startup timed out");
+    }
+
+    await delay(5);
+  }
 }
 
 export async function startWorker(
@@ -55,32 +124,7 @@ export async function startWorker(
     env: { ...process.env, GO_MAPPER_READY: ready, GO_MAPPER_TOKEN: token },
     stdio: ["pipe", "inherit", "inherit"],
   });
-  child.stdin.on("error", () => {});
-  let failure: Error | undefined;
-  child.once("error", (error) => {
-    failure = error;
-  });
-  const closed = new Promise<void>((done) => {
-    child.once("close", (code, signal) => {
-      failure ??= new Error("Go worker stopped (" + (signal ?? code) + ")");
-      controller.abort(failure);
-      agent.destroy();
-      onExit();
-      done();
-    });
-  });
-  const shutdown = async () => {
-    child.ref();
-    child.stdin.end();
-    const watchdog = setTimeout(() => child.kill(), 2_000);
-    try {
-      await closed;
-    } finally {
-      clearTimeout(watchdog);
-    }
-  };
-  let stopping: Promise<void> | undefined;
-  const stop = () => (stopping ??= shutdown());
+  const { stop, checkFailure } = monitor(child, controller, agent, onExit);
 
   const removeReadiness = async () => {
     await rm(ready, { force: true });
@@ -89,35 +133,30 @@ export async function startWorker(
   };
 
   let cleanupStarted = false;
+
   try {
-    let address;
-    while (!address) {
-      if (failure) throw failure;
-      try {
-        address = readFileSync(ready, "utf8");
-      } catch (error) {
-        if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
-        if (performance.now() - started > startupTimeoutMs) throw new Error("Go worker startup timed out");
-        await delay(5);
-      }
-    }
+    const address = await waitForAddress(ready, started, checkFailure);
     const startupMs = performance.now() - started;
     const baseUrl = "http://" + address;
     const authorization = "Bearer " + token;
     const send = await createClient(baseUrl, agent, authorization);
-    if (failure) throw failure;
+    checkFailure();
     // Keep ownership until cleanup succeeds so a rejected startup cannot orphan the child.
     cleanupStarted = true;
     await removeReadiness();
-    if (failure) throw failure;
+    checkFailure();
     child.unref();
-    if (child.stdin instanceof Socket) child.stdin.unref();
+    if (child.stdin instanceof Socket) {
+      child.stdin.unref();
+    }
+
     return { pid: child.pid, signal: controller.signal, send, stop, startupMs };
   } catch (error) {
     await stop();
     if (!cleanupStarted) {
       await removeReadiness().catch((cleanupError) => process.emitWarning(cleanupError));
     }
+
     throw error;
   }
 }
@@ -128,13 +167,17 @@ export async function invokeWorker(
   args: Record<string, unknown>,
 ): Promise<unknown> {
   const signal = AbortSignal.any([session.signal, AbortSignal.timeout(callTimeoutMs)]);
+
   try {
     return await session.send(name, args, signal);
   } catch (error) {
     // A deadline cancels this request only. Preserve the abort reason before classifying socket errors.
     signal.throwIfAborted();
     // Invalidate a broken socket before the next call can reuse it.
-    if (disconnected(error)) await session.stop();
+    if (disconnected(error)) {
+      await session.stop();
+    }
+
     throw session.signal.aborted ? session.signal.reason : error;
   }
 }

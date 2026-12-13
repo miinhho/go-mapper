@@ -28,7 +28,9 @@ const architectures = [
 const all = process.argv.includes("--all");
 for (const [platform, GOOS] of hosts) {
   for (const [arch, GOARCH] of architectures) {
-    if (!all && (platform !== process.platform || arch !== process.arch)) continue;
+    if (!all && (platform !== process.platform || arch !== process.arch)) {
+      continue;
+    }
     const name = platform === "win32" ? "analyzer.exe" : "analyzer";
     const binary = join(output, platform + "-" + arch, name);
     execFileSync(

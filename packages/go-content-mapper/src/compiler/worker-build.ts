@@ -30,7 +30,11 @@ async function prepareModule(directory: string, target: string) {
     "internal/protobuf",
   ]) {
     await mkdir(join(directory, sub), { recursive: true });
-    for (const name of await readdir(join(tools, sub))) if (name.endsWith(".go")) await copy(join(sub, name));
+    for (const name of await readdir(join(tools, sub))) {
+      if (name.endsWith(".go")) {
+        await copy(join(sub, name));
+      }
+    }
   }
 }
 
@@ -49,12 +53,16 @@ export async function buildWorker(
   const source = join(directory, "main.go");
   const binary = join(directory, "worker" + executable);
   const remove = () => rm(directory, { recursive: true, force: true, maxRetries: 3 });
+
   try {
     await prepareModule(directory, module.package);
     await writeFile(join(directory, "go.work"), module.workspace);
     await writeFile(source, module.worker);
     const flags: string[] = [];
-    if (trimpath) flags.push("-trimpath");
+    if (trimpath) {
+      flags.push("-trimpath");
+    }
+
     const started = performance.now();
     await run("go", ["build", ...flags, "-o", binary, "."], {
       cwd: directory,
@@ -65,6 +73,7 @@ export async function buildWorker(
     if (packageStamp(file, module.dependencies) !== stamp) {
       throw new Error("Go sources changed while building " + file);
     }
+
     return { binary, remove, buildMs: performance.now() - started, binaryBytes: (await stat(binary)).size };
   } catch (error) {
     await remove();

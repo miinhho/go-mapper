@@ -9,9 +9,15 @@ export const executable = process.platform === "win32" ? ".exe" : "";
 let binary: string | undefined;
 
 export function analyzer() {
-  if (binary) return binary;
+  if (binary) {
+    return binary;
+  }
+
   const staged = join(tools, process.platform + "-" + process.arch, "analyzer" + executable);
-  if (existsSync(staged)) return staged;
+  if (existsSync(staged)) {
+    return staged;
+  }
+
   const directory = mkdtempSync(join(tmpdir(), "go-mapper-analyzer-"));
   process.once("exit", () => rmSync(directory, { recursive: true, force: true }));
   const output = join(directory, "analyzer" + executable);

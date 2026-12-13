@@ -1,3 +1,6 @@
+import { execFileSync } from "node:child_process";
+import { workerBuildFlags } from "../packages/go-content-mapper/dist/compiler/worker-build.js";
+import { nativeDirectory, workerEnvironment } from "../packages/go-content-mapper/dist/platform/platform.js";
 import { resolve } from "node:path";
 import { compare, summarize } from "./report.ts";
 import {
@@ -13,7 +16,7 @@ import {
 } from "./runner.ts";
 
 async function run(suite: string) {
-  if (!["go", "ts", "integration", "all"].includes(suite)) {
+  if (!["go", "ts", "integration", "scheduling", "groups", "all"].includes(suite)) {
     throw new Error("Unknown suite " + suite);
   }
   const report = makeReport(suite);
@@ -30,6 +33,28 @@ async function run(suite: string) {
     );
     Object.assign(report.samples, parseGo(output, goCount));
   }
+  if (suite === "scheduling" || suite === "all") {
+    const native = nativeDirectory();
+    const output = execFileSync(
+      "go",
+      [
+        "test",
+        "-tags=ipcbench",
+        "./bench/go",
+        "-run=^$",
+        "-bench=Scheduling",
+        "-benchmem",
+        "-count=" + goCount,
+        "-benchtime=" + goDurationMs + "ms",
+      ],
+      {
+        cwd: workspace,
+        encoding: "utf8",
+        env: { ...workerEnvironment(native), ...workerBuildFlags(native) },
+      },
+    );
+    Object.assign(report.samples, parseGo(output, goCount));
+  }
   if (suite === "ts" || suite === "all") {
     const { typescript } = await import("./typescript.ts");
     Object.assign(report.samples, typescript(options));
@@ -39,6 +64,10 @@ async function run(suite: string) {
     report.options.stageRounds = stageOptions.rounds;
     report.options.stageWarmup = stageOptions.warmup;
     Object.assign(report.samples, await integration(options, stageOptions));
+  }
+  if (suite === "groups" || suite === "all") {
+    const { groups } = await import("./groups.ts");
+    Object.assign(report.samples, await groups(options));
   }
 
   console.table(summarize(report));

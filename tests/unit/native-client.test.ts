@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
+import { promiseHooks } from "node:v8";
 import { Worker } from "node:worker_threads";
 import { once } from "node:events";
 import { expect, test } from "vitest";
@@ -22,8 +23,23 @@ test("the native binding validates the complete service name and message envelop
     for (const method of [-1, 0.5, Infinity, NaN, 2 ** 32]) {
       expect(() => client.send(method, Buffer.alloc(0))).toThrow(RangeError);
     }
-    expect(() => client.send(1, Buffer.alloc((1 << 20) + 1))).toThrow(RangeError);
     expect(() => Reflect.apply(client.send, client, [1, new Uint16Array(1)])).toThrow(TypeError);
+  } finally {
+    client.close();
+  }
+});
+
+test("the input budget bounds concurrent copies and admits a larger request by itself", async () => {
+  const client = open(randomUUID());
+  const large = Buffer.alloc((16 << 20) + 1);
+  try {
+    const first = client.send(1, large);
+    const blocked = client.send(2, Buffer.of(1));
+    await Promise.all([
+      expect(first).rejects.toMatchObject({ code: "GM_DISCONNECTED" }),
+      expect(blocked).rejects.toMatchObject({ code: "GM_BUSY" }),
+    ]);
+    await expect(client.send(3, Buffer.of(1))).rejects.toMatchObject({ code: "GM_DISCONNECTED" });
   } finally {
     client.close();
   }
@@ -78,4 +94,16 @@ test("an idle client allows a worker thread to exit", async () => {
   } finally {
     await worker.terminate();
   }
+});
+
+test("closing from a promise init hook cannot strand a submission", async () => {
+  const client = open(randomUUID());
+  const stop = promiseHooks.onInit(() => client.close());
+  let pending;
+  try {
+    pending = client.send(1, Buffer.of(1));
+  } finally {
+    stop();
+  }
+  await expect(pending).rejects.toMatchObject({ code: "GM_CLOSED" });
 });

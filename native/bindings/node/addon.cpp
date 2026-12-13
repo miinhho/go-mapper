@@ -18,14 +18,16 @@ Napi::Error failure(Napi::Env env, const char* code, const char* message) {
 
 struct Pending {
     Call call{};
+    const size_t input_size;
     Napi::Promise::Deferred deferred;
     napi_ref promise = nullptr;
 
-    Pending(Napi::Env env, uint32_t method, const Napi::Uint8Array& input)
-        : deferred(Napi::Promise::Deferred::New(env)) {
+    Pending(Napi::Env env, uint32_t method, const Napi::Uint8Array& input,
+            Napi::Promise::Deferred result)
+        : input_size(input.ByteLength()), deferred(result) {
         call.method = method;
-        if (input.ByteLength()) {
-            call.bytes.assign(input.Data(), input.Data() + input.ByteLength());
+        if (input_size) {
+            call.bytes.assign(input.Data(), input.Data() + input_size);
         }
         if (napi_create_reference(env, deferred.Promise(), 1, &promise) != napi_ok) {
             throw failure(env, "GM_ERROR", "Cannot retain Go call");
@@ -56,6 +58,10 @@ struct Pending {
 // The JS thread owns promises. The dispatcher returns the exact call submitted
 // to iceoryx2, so responses may finish in any order without a wire-level ID.
 struct Session {
+    // Bound copies waiting for the JS thread. A single larger request can run
+    // alone, so this is a concurrency budget rather than a wire format limit.
+    static constexpr size_t input_budget = 16 * 1024 * 1024;
+    size_t outstanding_bytes = 0;
     Dispatcher dispatcher;
     napi_threadsafe_function notify = nullptr;
     std::list<Pending> calls;
@@ -104,6 +110,9 @@ struct Session {
             throw Napi::TypeError::New(env, "Expected a method number and Uint8Array");
         }
 
+        // Promise init hooks can synchronously close the client, send more
+        // calls or detach the input. Read mutable state only after they run.
+        auto result = Napi::Promise::Deferred::New(env);
         auto method = info[0].As<Napi::Number>().DoubleValue();
         auto input = info[1].As<Napi::Uint8Array>();
         if (method < 0 || method > UINT32_MAX || std::floor(method) != method ||
@@ -111,15 +120,18 @@ struct Session {
             throw Napi::RangeError::New(env, "Invalid method or message size");
         }
 
-        if (closed || calls.size() == Dispatcher::capacity) {
-            auto result = Napi::Promise::Deferred::New(env);
+        const bool over_budget =
+            !calls.empty() && (outstanding_bytes >= input_budget ||
+                               input.ByteLength() > input_budget - outstanding_bytes);
+        if (closed || calls.size() == Dispatcher::capacity || over_budget) {
             auto reason = closed ? failure(env, "GM_CLOSED", "Go client closed")
-                                 : failure(env, "GM_BUSY", "Too many pending Go calls");
+                                 : failure(env, "GM_BUSY", "Go client backlog is full");
             result.Reject(reason.Value());
             return result.Promise();
         }
 
-        auto& request = calls.emplace_back(env, static_cast<uint32_t>(method), input);
+        auto& request = calls.emplace_back(env, static_cast<uint32_t>(method), input, result);
+        outstanding_bytes += request.input_size;
         if (calls.size() == 1) {
             napi_ref_threadsafe_function(env, notify);
         }
@@ -143,6 +155,7 @@ struct Session {
             // Remove before resolving, since promise hooks may re-enter close().
             std::list<Pending> completed;
             completed.splice(completed.begin(), calls, it);
+            session.outstanding_bytes -= it->input_size;
             napi_delete_reference(env, it->promise);
             if (calls.empty()) {
                 napi_unref_threadsafe_function(env, session.notify);

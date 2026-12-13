@@ -27,7 +27,9 @@ enum {
     GM_DISCONNECTED = 2,
     GM_INVALID = 3,
     GM_ERROR = 4,
-    GM_MAX_PAYLOAD = 1 << 20,
+    // Serialized protobuf messages must be strictly smaller than 2 GiB.
+    // iceoryx2 sizes each loan dynamically, subject to host resources.
+    GM_MAX_PAYLOAD = INT32_MAX,
     GM_MAX_ACTIVE = 16
 };
 

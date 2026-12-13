@@ -65,21 +65,43 @@ TEST_F(Session, RepliesCanCompleteInReverseOrder) {
 }
 
 TEST_F(Session, BoundsAndBorrowedLifetimes) {
-    std::vector<uint8_t> input(GM_MAX_PAYLOAD, 7);
+    constexpr auto too_large = static_cast<size_t>(GM_MAX_PAYLOAD) + 1;
+    std::vector<uint8_t> input(2 * 1024 * 1024 + 33, 7);
     EXPECT_EQ(gm_client_send(client, 1, nullptr, 1, &pending[0]), GM_INVALID);
-    EXPECT_EQ(gm_client_send(client, 1, input.data(), input.size() + 1, &pending[0]), GM_INVALID);
+    EXPECT_EQ(gm_client_send(client, 1, input.data(), too_large, &pending[0]), GM_INVALID);
     ASSERT_EQ(gm_client_send(client, 1, input.data(), input.size(), &pending[0]), GM_OK);
     input.front() = 55;
     ASSERT_EQ(gm_server_receive(server, &requests[0], &header, &data, &size), GM_OK);
     ASSERT_EQ(size, input.size());
     EXPECT_EQ(*data, 7);
-    EXPECT_EQ(gm_request_respond(requests[0], 0, data, size + 1), GM_INVALID);
+    EXPECT_EQ(gm_request_respond(requests[0], 0, data, too_large), GM_INVALID);
     ASSERT_EQ(gm_request_respond(requests[0], 0, data, size), GM_OK);
     ASSERT_EQ(gm_pending_receive(pending[0], &header, &data, &size), GM_OK);
     input.front() = 7;
     ASSERT_EQ(size, input.size());
     EXPECT_EQ(std::memcmp(data, input.data(), size), 0);
     EXPECT_EQ(gm_pending_receive(pending[0], &header, &data, &size), GM_INVALID);
+}
+
+TEST_F(Session, LargeLoansCanOverlapSmallRequestsAndReplies) {
+    const std::vector<uint8_t> large(2 * 1024 * 1024, 42);
+    const uint8_t small = 17;
+    ASSERT_EQ(gm_client_send(client, 0, &small, 1, &pending[0]), GM_OK);
+    ASSERT_EQ(gm_client_send(client, 1, large.data(), large.size(), &pending[1]), GM_OK);
+    ASSERT_EQ(gm_client_send(client, 2, &small, 1, &pending[2]), GM_OK);
+
+    for (uint32_t i = 0; i < 3; ++i) {
+        ASSERT_EQ(gm_server_receive(server, &requests[i], &header, &data, &size), GM_OK);
+        ASSERT_EQ(header, i);
+        ASSERT_EQ(size, i == 1 ? large.size() : 1u);
+        ASSERT_EQ(gm_request_respond(requests[i], i, data, size), GM_OK);
+    }
+    for (auto i : {2, 1, 0}) {
+        ASSERT_EQ(gm_pending_receive(pending[i], &header, &data, &size), GM_OK);
+        EXPECT_EQ(header, static_cast<uint32_t>(i));
+        ASSERT_EQ(size, i == 1 ? large.size() : 1u);
+        EXPECT_EQ(std::memcmp(data, i == 1 ? large.data() : &small, size), 0);
+    }
 }
 
 TEST_F(Session, DroppingPendingCancelsTheRequest) {

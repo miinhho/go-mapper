@@ -26,7 +26,7 @@ func workspace(dirs []string) (*modfile.WorkFile, error) {
 			return nil, fmt.Errorf("inspect Go workspace in %s: %w", dir, err)
 		}
 		var env struct{ GoMod, GoWork string }
-		if err = json.Unmarshal(data, &env); err != nil {
+		if err := json.Unmarshal(data, &env); err != nil {
 			return nil, err
 		}
 		if env.GoWork != "" && env.GoWork != "off" {
@@ -63,11 +63,11 @@ func workspace(dirs []string) (*modfile.WorkFile, error) {
 			return nil, err
 		}
 		if mod.Go != nil && (work.Go == nil || version.Compare("go"+mod.Go.Version, "go"+work.Go.Version) > 0) {
-			if err = work.AddGoStmt(mod.Go.Version); err != nil {
+			if err := work.AddGoStmt(mod.Go.Version); err != nil {
 				return nil, err
 			}
 		}
-		if err = work.AddUse(filepath.Dir(file), ""); err != nil {
+		if err := work.AddUse(filepath.Dir(file), ""); err != nil {
 			return nil, err
 		}
 	}
@@ -98,14 +98,14 @@ func rebaseWorkspace(file string) (*modfile.WorkFile, error) {
 	for _, u := range work.Use {
 		if !filepath.IsAbs(u.Path) {
 			work.AddNewUse(absolute(u.Path), "")
-			if err = work.DropUse(u.Path); err != nil {
+			if err := work.DropUse(u.Path); err != nil {
 				return nil, err
 			}
 		}
 	}
 	for _, r := range work.Replace {
 		if r.New.Version == "" {
-			if err = work.AddReplace(r.Old.Path, r.Old.Version, absolute(r.New.Path), ""); err != nil {
+			if err := work.AddReplace(r.Old.Path, r.Old.Version, absolute(r.New.Path), ""); err != nil {
 				return nil, err
 			}
 		}

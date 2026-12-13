@@ -89,7 +89,7 @@ func BuildGroup(entries []Entry) (Group, error) {
 		if err != nil {
 			return Group{}, err
 		}
-		if err = entry.check(result); err != nil {
+		if err := entry.check(result); err != nil {
 			return Group{}, err
 		}
 		targets[i] = target{result.Package, result.Signatures, structs, result.Schema}
@@ -125,7 +125,7 @@ func loadGroup(work *modfile.WorkFile, files []string) ([]analyzer.Source, error
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	path := filepath.Join(dir, "go.work")
-	if err = os.WriteFile(path, modfile.Format(work.Syntax), 0600); err != nil {
+	if err := os.WriteFile(path, modfile.Format(work.Syntax), 0600); err != nil {
 		return nil, err
 	}
 	return analyzer.LoadWorkspace(path, files)

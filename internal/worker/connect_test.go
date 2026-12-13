@@ -26,7 +26,7 @@ func TestConnectPassesRequestContext(t *testing.T) {
 		},
 	}
 	router := http.NewServeMux()
-	if err := mountConnect(router, []binding.Function{fn}, schema); err != nil {
+	if err := MountConnect(router, []binding.Function{fn}, schema); err != nil {
 		t.Fatal(err)
 	}
 

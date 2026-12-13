@@ -1,0 +1,51 @@
+package codec
+
+import (
+	"reflect"
+	"testing"
+
+	"google.golang.org/protobuf/types/dynamicpb"
+
+	"github.com/miinhho/go-mapper/internal/contract"
+)
+
+func TestNestedByteOwnership(t *testing.T) {
+	type record struct{ Parts map[string][][]byte }
+	data := contract.Value{Kind: "bytes"}
+	list := contract.Value{Kind: "slice", Element: &data}
+	typ := contract.Value{Kind: "struct", Fields: []contract.Field{
+		{Name: "parts", GoName: "Parts", Value: contract.Value{Kind: "map", Element: &list}},
+	}}
+	field := fieldFor(t, typ)
+	target := reflect.TypeFor[record]()
+	shared, err := Compile(typ, target, field)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owned, err := CompileArgument(typ, target, field)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := dynamicpb.NewMessage(field.ContainingMessage())
+	source := record{Parts: map[string][][]byte{"a": {nil, {}, {42}}}}
+	if err := shared.Encode(request, reflect.ValueOf(source)); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		codec Codec
+		want  byte
+	}{{shared, 42}, {owned, 43}} {
+		value, err := tc.codec.Decode(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(value.Interface(), source) {
+			t.Fatal("nested nil or empty bytes changed")
+		}
+		value.Interface().(record).Parts["a"][2][0]++
+		if got := source.Parts["a"][2][0]; got != tc.want {
+			t.Fatalf("request byte = %d, want %d", got, tc.want)
+		}
+	}
+}

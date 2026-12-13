@@ -50,7 +50,7 @@ func (fn Function) Compile(method protoreflect.MethodDescriptor) (*Binding, erro
 	}
 
 	for i, param := range fn.Params {
-		c, err := codec.Compile(param, t.In(i+b.paramOffset), b.input.Fields().Get(i))
+		c, err := codec.CompileArgument(param, t.In(i+b.paramOffset), b.input.Fields().Get(i))
 		if err != nil {
 			return nil, fmt.Errorf("parameter %d: %w", i+1, err)
 		}
@@ -112,6 +112,8 @@ func (e ResultError) Error() string   { return "Go result: " + e.error.Error() }
 func (e ResultError) Unwrap() error   { return e.error }
 func (e ArgumentError) Unwrap() error { return e.error }
 
+// Invoke consumes a freshly decoded request. Its byte fields must be exclusive
+// to this call because the target can modify or retain them after returning.
 func (b *Binding) Invoke(ctx context.Context, input protoreflect.Message) (*dynamicpb.Message, error) {
 	if input == nil || input.Descriptor() != b.input {
 		return nil, ArgumentError{fmt.Errorf("unexpected input message")}

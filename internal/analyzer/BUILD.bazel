@@ -30,8 +30,10 @@ go_test(
         "types_test.go",
     ],
     embed = [":analyzer"],
+    env = {"RAPID_SEED": "167"},
     deps = [
         "//internal/contract",
+        "@net_pgregory_rapid//:go_default_library",
         "@org_golang_x_tools//go/packages:go_default_library",
     ],
 )

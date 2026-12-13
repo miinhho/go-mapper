@@ -15,7 +15,8 @@ import (
 
 type Key string
 type hidden struct { ID int32 }
-type Base struct { hidden; Active bool }
+type Excluded struct { Ignored chan int \`json:"-"\` }
+type Base struct { hidden; Excluded; Active bool }
 type Box[T any] struct { Value T }
 type Extra struct { Code string }
 type Row struct {

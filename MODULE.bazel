@@ -14,7 +14,7 @@ use_repo(go_deps, "net_pgregory_rapid", "org_golang_google_protobuf", "org_golan
 bazel_dep(name = "aspect_rules_js", version = "3.6.1")
 bazel_dep(name = "aspect_rules_ts", version = "3.10.1")
 bazel_dep(name = "rules_nodejs", version = "6.7.7")
-bazel_dep(name = "bazel_lib", version = "3.8.0")
+bazel_dep(name = "bazel_lib", version = "3.7.0")
 
 node = use_extension("@rules_nodejs//nodejs:extensions.bzl", "node")
 node.toolchain(
@@ -56,7 +56,7 @@ bazel_dep(name = "googletest", version = "1.17.0.bcr.2")
 bazel_dep(name = "bazel_skylib", version = "1.9.2")
 bazel_dep(name = "rules_rust", version = "0.68.1")
 bazel_dep(name = "rules_rust_bindgen", version = "0.68.1")
-bazel_dep(name = "toolchains_llvm", version = "1.14.0")
+bazel_dep(name = "toolchains_llvm", version = "1.13.0")
 
 llvm = use_extension("@toolchains_llvm//toolchain/extensions:llvm.bzl", "llvm")
 # Use Apple's linker for the SDK's text-based system libraries.

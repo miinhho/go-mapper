@@ -9,7 +9,7 @@ test("the packed mapper uses the native analyzer and falls back on other hosts",
   await put("src/main.ts", 'import { Value } from "./api.go"; const n: number = await Value();');
   const tools = join(directory, "node_modules/go-content-mapper/dist/go");
   const source = join(tools, "cmd");
-  const host = join(tools, process.platform + "-" + process.arch);
+  const host = join(tools, "bin");
   await rename(source, source + "-hidden");
   tsc("--noEmit");
   await rename(source + "-hidden", source);

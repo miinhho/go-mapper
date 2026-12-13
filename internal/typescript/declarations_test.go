@@ -21,7 +21,7 @@ func analyzeSource(t *testing.T, source string) analyzer.File {
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := types.Config{Importer: importer.Default()}
+	config := types.Config{Importer: importer.ForCompiler(fset, "source", nil)}
 	checked, err := config.Check("rows", fset, []*ast.File{file}, nil)
 	if err != nil {
 		t.Fatal(err)

@@ -1,0 +1,28 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "typescript",
+    srcs = ["module.go"],
+    importpath = "github.com/miinhho/go-mapper/internal/typescript",
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//internal/analyzer",
+        "//internal/contract",
+    ],
+)
+
+go_test(
+    name = "typescript_test",
+    srcs = ["declarations_test.go"],
+    embed = [":typescript"],
+    deps = [
+        "//internal/analyzer",
+        "@org_golang_x_tools//go/packages:go_default_library",
+    ],
+)
+
+filegroup(
+    name = "sources",
+    srcs = glob(["*.go"], exclude = ["*_test.go"]),
+    visibility = ["//visibility:public"],
+)

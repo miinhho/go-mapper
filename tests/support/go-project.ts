@@ -1,11 +1,26 @@
-import { mkdir, mkdtemp, readFile, rm, rmdir, writeFile } from "node:fs/promises";
+import { mkdir, symlink, mkdtemp, readFile, rm, rmdir, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { onTestFinished } from "vitest";
 import { root } from "./process.js";
 
 export async function goProject({ lifecycle = false, sibling = false } = {}) {
-  const directory = await mkdtemp(join(root, "tests", "fixture-"));
+  const workspace = process.env.TEST_TMPDIR ?? root;
+  if (workspace !== root) {
+    await mkdir(join(workspace, "tests"), { recursive: true });
+    for (const file of ["package.json", "tsconfig.json", "go.mod", "go.sum"]) {
+      await writeFile(join(workspace, file), await readFile(join(root, file)));
+    }
+    await symlink(join(root, "node_modules"), join(workspace, "node_modules"), "junction").catch(
+      (error: NodeJS.ErrnoException) => {
+        if (error.code !== "EEXIST") {
+          throw error;
+        }
+      },
+    );
+  }
+
+  const directory = await mkdtemp(join(workspace, "tests", "fixture-"));
   const files = new Set<string>();
   const folders = new Set<string>();
   const put = async (name: string, content: string) => {

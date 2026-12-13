@@ -20,7 +20,7 @@ func analyzeSource(t *testing.T, name, source string) File {
 		t.Fatal(err)
 	}
 
-	config := types.Config{Importer: importer.Default()}
+	config := types.Config{Importer: importer.ForCompiler(fset, "source", nil)}
 	pkg, err := config.Check(name, fset, []*ast.File{file}, nil)
 	if err != nil {
 		t.Fatal(err)

@@ -1,17 +1,17 @@
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
+import { chmod, cp, readdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { expect, onTestFinished, test } from "vitest";
-import { root, runNode } from "../support/process.js";
+import { node, root, runNode } from "../support/process.js";
 
 async function exercise(cwd: string, production: boolean) {
   const entry = production
     ? ["go-content-mapper/prebuilt", "dist/main.js"]
     : ["go-content-mapper/register", "src/main.ts"];
-  const child = spawn(process.execPath, ["--import", ...entry], {
+  const child = spawn(node, ["--import", ...entry], {
     cwd,
     windowsHide: true,
     env: { ...process.env, PORT: "0", ...(production ? { PATH: "" } : {}) },
@@ -68,12 +68,20 @@ test("the Fastify example serves CSV through both Node preloads", async () => {
     "sample.csv",
     "src",
   ]) {
-    await cp(join(root, "examples/fastify", file), join(cwd, file), { recursive: true });
+    await cp(join(root, "examples/fastify", file), join(cwd, file), { recursive: true, dereference: true });
   }
   for (const file of ["package.json", "dist"]) {
     const local = join("packages/go-content-mapper", file);
-    await cp(join(root, local), join(base, local), { recursive: true });
+    await cp(join(root, local), join(base, local), { recursive: true, dereference: true });
   }
+  // Bazel tree artifacts retain read-only directory modes when copied.
+  const dist = join(base, "packages/go-content-mapper/dist");
+  for (const entry of await readdir(dist, { recursive: true, withFileTypes: true })) {
+    if (entry.isDirectory()) {
+      await chmod(join(entry.parentPath, entry.name), 0o755);
+    }
+  }
+
   const npm = process.env.npm_execpath;
   if (!npm) {
     throw new Error("Run the example suite through npm");

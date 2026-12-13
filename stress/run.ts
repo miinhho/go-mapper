@@ -5,6 +5,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { bind, closeWorkers } from "../packages/go-content-mapper/dist/adapters/node/binding.js";
 import { analyzeRevision } from "../packages/go-content-mapper/dist/compiler/analyze.js";
+import { buildWorker } from "../packages/go-content-mapper/dist/compiler/worker-build.js";
+import { createWorker } from "../packages/go-content-mapper/dist/runtime/worker-session.js";
 
 function setting(name: string, fallback: number, maximum: number) {
   const value = Number(process.env[name] ?? fallback);
@@ -16,8 +18,8 @@ const rounds = setting("STRESS_ROUNDS", 100, 100_000);
 const parallel = setting("STRESS_CONCURRENCY", 32, 128);
 const cycles = setting("STRESS_CYCLES", 5, 100);
 
-// Leave room for the protobuf envelope inside the worker's 1 MiB limit.
-const bytes = setting("STRESS_BYTES", 256 * 1024, 1024 * 1024 - 64);
+// Use a multi-megabyte payload to exercise dynamic loan growth.
+const bytes = setting("STRESS_BYTES", 2 * 1024 * 1024, 16 * 1024 * 1024);
 const scenarios = { concurrency, memory, lifecycle, recovery, deadlines };
 const selected = process.argv.slice(2);
 
@@ -26,7 +28,8 @@ if (selected.length > 1 || (selected.length && !Object.hasOwn(scenarios, selecte
 }
 
 const path = fileURLToPath(new URL("./fixture/probe.go", import.meta.url));
-const { module, stamp } = analyzeRevision(path);
+const revision = analyzeRevision(path);
+const { module, stamp } = revision;
 const call = bind({ path, module, stamp });
 
 async function pid() {
@@ -113,6 +116,7 @@ async function deadlines() {
     }
     await tick();
     await tick();
+    assert.equal(pending.size, 0, "Completed calls retained deadline timers");
     return { calls: rounds, remainingTimeoutResources: pending.size };
   } finally {
     hook.disable();
@@ -131,26 +135,40 @@ async function lifecycle() {
 }
 
 async function recovery() {
-  for (let i = 0; i < cycles; i++) {
-    const first = await pid();
-    const pending = Promise.allSettled(Array.from({ length: parallel }, () => call("Hold", [])));
-    const deadline = performance.now() + 5_000;
+  const artifact = await buildWorker(revision);
+  const worker = createWorker(() => artifact.binary, module);
+  try {
+    for (let i = 0; i < cycles; i++) {
+      const session = await worker.start();
+      assert(session.pid && session.pid > 0);
+      assert.equal(await worker.call("PID", []), session.pid);
 
-    while ((await call("Blocked", [])) !== parallel) {
-      assert(performance.now() < deadline, "Timed out waiting for in-flight calls");
-      await delay(10);
+      // Confirm a running call before saturating the service. A control RPC
+      // issued afterwards would queue behind the blocked requests.
+      const running = Promise.allSettled([worker.call("Hold", [])]);
+      const deadline = performance.now() + 5_000;
+      while ((await worker.call("Blocked", [])) !== 1) {
+        assert(performance.now() < deadline, "Timed out waiting for a running call");
+        await delay(10);
+      }
+
+      const queued = Promise.allSettled(Array.from({ length: parallel - 1 }, () => worker.call("Hold", [])));
+      await tick();
+      session.signal.throwIfAborted();
+      process.kill(session.pid, "SIGKILL");
+      for (const result of [...(await running), ...(await queued)]) {
+        assert.equal(result.status, "rejected");
+        assert.notEqual(result.reason?.name, "TimeoutError");
+      }
+      assert(session.signal.aborted);
+      const [next, shared] = await Promise.all([worker.call("PID", []), worker.call("PID", [])]);
+      assert.notEqual(next, session.pid);
+      assert.equal(shared, next);
+      assert.equal(await worker.call("Blocked", []), 0);
     }
-
-    await assert.rejects(call("Crash", []));
-    for (const result of await pending) {
-      assert.equal(result.status, "rejected");
-      assert.notEqual(result.reason?.name, "TimeoutError");
-    }
-
-    const [next, shared] = await Promise.all([pid(), pid()]);
-    assert.notEqual(next, first);
-    assert.equal(shared, next);
-    assert.equal(await call("Blocked", []), 0);
+  } finally {
+    await worker.stop();
+    await artifact.remove();
   }
 
   return { cycles, parallel };

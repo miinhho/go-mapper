@@ -7,22 +7,24 @@ import { buildWorker } from "../packages/go-content-mapper/dist/compiler/worker-
 import { createWorker } from "../packages/go-content-mapper/dist/runtime/worker-session.js";
 import { sampleCalls, source } from "./integration.ts";
 import { summarize, type Report } from "./report.ts";
-import { command, makeReport, goCount, goDurationMs, options, parseGo, save } from "./runner.ts";
+import { command, makeReport, goCount, goDurationMs, options, parseGo, save, workspace } from "./runner.ts";
 
-const root = resolve(".go-mapper", "bench");
+const root = resolve(workspace, ".go-mapper", "bench");
 const host = makeReport("pair");
 assert.match(host.revision, /^[a-f0-9]{40}$/, "Snapshot and compare from a clean checkout");
 const revision = analyzeRevision(source);
 const workload = {
   bench: command("git", "rev-parse", "HEAD:bench"),
   client: command("git", "rev-parse", "HEAD:packages/go-content-mapper/src"),
-  lock: command("git", "rev-parse", "HEAD:package-lock.json"),
+  native: command("git", "rev-parse", "HEAD:native"),
+  modules: command("git", "rev-parse", "HEAD:MODULE.bazel"),
+  lock: command("git", "rev-parse", "HEAD:pnpm-lock.yaml"),
   schema: revision.module.schema,
   environment: host.environment,
 };
 
 function paths(id: string) {
-  assert.match(id, /^[a-f0-9]{40}$/, "Use the full commit ID printed by make bench-snapshot");
+  assert.match(id, /^[a-f0-9]{40}$/, "Use the full commit ID printed by the benchmark snapshot command");
   const dir = resolve(root, id);
   return {
     dir,
@@ -51,7 +53,7 @@ function load(id: string) {
   assert.deepEqual(
     JSON.parse(readFileSync(files.manifest, "utf8")),
     workload,
-    "Different benchmark, TS client, schema or host",
+    "Different benchmark, TS client, native runtime, build modules, schema or host",
   );
   const report: Report = { ...host, revision: id, samples: {} };
   return { files, report, raw: [] as string[] };
@@ -61,7 +63,7 @@ async function measure({ files, report, raw }: ReturnType<typeof load>) {
   const output = command(
     files.test,
     "-test.run=^$",
-    "-test.bench=^Benchmark(Binding|CodecEncode|ConnectHandler|Marshal|Unmarshal|Direct)$",
+    "-test.bench=^Benchmark(Binding|CodecEncode|ProtobufBinding|Marshal|Unmarshal|Direct)$",
     "-test.benchmem",
     "-test.benchtime=" + goDurationMs + "ms",
   );

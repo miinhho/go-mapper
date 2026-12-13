@@ -45,4 +45,17 @@ test("parses Go metrics and refuses incomplete repetitions", () => {
   const line = "BenchmarkBinding/Add-12 100 2.5 ns/op 32 B/op 1 allocs/op";
   expect(parseGo(line, 1)["go.BenchmarkBinding/Add.ns/op"]).toEqual([2.5]);
   expect(() => parseGo(line, 2)).toThrow("Incomplete");
+  expect(() => parseGo(line + " 1", 1)).toThrow("Incomplete");
+  expect(() => parseGo(line.replace("2.5", "NaN"), 1)).toThrow("Invalid");
+  expect(() => parseGo(line.replace("32 B", "-1 B"), 1)).toThrow("Invalid");
+});
+
+test("reports tail latency on request paths independently of local codecs", () => {
+  const samples = Object.fromEntries(
+    ["nativeReplay", "protobufClient", "requestEncode", "responseDecode"].map((stage) => [
+      "stage." + stage + ".ns",
+      Array.from({ length: 100 }, (_, i) => i + 1),
+    ]),
+  );
+  expect(summarize({ ...baseline, samples }).map((s) => s.p99)).toEqual([99, 99, undefined, undefined]);
 });

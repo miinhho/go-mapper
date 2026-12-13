@@ -53,6 +53,7 @@ export async function goProject({ lifecycle = false, sibling = false } = {}) {
     await put("run.ts", await readFile(join(fixture, "run.ts"), "utf8"));
   }
   return {
+    workspace,
     directory,
     app,
     go,

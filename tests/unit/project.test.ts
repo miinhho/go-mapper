@@ -6,11 +6,10 @@ import { goProject } from "../support/go-project.js";
 
 test("concurrent Go projects can edit their module independently", async () => {
   const [first, second] = await Promise.all([goProject(), goProject()]);
-  const moduleFile = (directory: string) => join(directory, "../../go.mod");
-  expect(moduleFile(first.directory)).not.toBe(moduleFile(second.directory));
-  const original = await readFile(moduleFile(second.directory), "utf8");
-  await writeFile(moduleFile(first.directory), "module example.org/changed\n");
-  expect(await readFile(moduleFile(second.directory), "utf8")).toBe(original);
+  expect(first.workspace).not.toBe(second.workspace);
+  const original = await readFile(join(second.workspace, "go.mod"), "utf8");
+  await writeFile(join(first.workspace, "go.mod"), "module example.org/changed\n");
+  expect(await readFile(join(second.workspace, "go.mod"), "utf8")).toBe(original);
 });
 
 test("projects watch explicit GOENV before creation and after edits", async () => {

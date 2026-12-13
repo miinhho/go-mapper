@@ -53,7 +53,7 @@ export interface Diagnostic {
   severity?: number;
 }
 
-export async function editor(directory: string) {
+export async function editor(workspace: string) {
   const child = startCompiler(["--lsp", "--stdio"]);
   let stderr = "";
   child.stderr.on("data", (chunk: Buffer) => {
@@ -108,7 +108,7 @@ export async function editor(directory: string) {
     });
 
   try {
-    const rootUri = pathToFileURL(directory).href;
+    const rootUri = pathToFileURL(workspace).href;
     await request("initialize", {
       processId: process.pid,
       rootUri,

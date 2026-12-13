@@ -31,8 +31,8 @@ toolchain, Go 1.27 with cgo, Node.js 24.13.1 or later, npm and Bazelisk.
 Run Bazelisk as `bazel` so it picks up the version in `.bazelversion`.
 Use the pnpm version in `package.json` for linting and editor tooling.
 
-Bazel downloads LLVM and a pinned glibc 2.28 sysroot for the Linux x64
-addon and IPC library. Go builds your application's worker with the local
+Bazel uses hermetic-llvm to target glibc 2.28 for the Linux x64 addon
+and IPC library. Go builds your application's worker with the local
 C toolchain, so build it on the oldest Linux environment you deploy to.
 
 ```sh

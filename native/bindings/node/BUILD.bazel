@@ -16,11 +16,7 @@ cc_import(
 
 cc_binary(
     name = "addon",
-    srcs = [
-        "addon.cpp",
-        "dispatcher.cpp",
-        "dispatcher.hpp",
-    ],
+    srcs = glob(["*.cpp", "*.hpp"]),
     linkopts = select({
         "@platforms//os:macos": ["-Wl,-undefined,dynamic_lookup"],
         "//conditions:default": [],

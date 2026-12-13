@@ -42,73 +42,102 @@ filegroup(
 )
 
 js_library(
-    name = "test_sources",
-    srcs = glob(
-        [
-            "tests/**",
-            "bench/**/*.ts",
-            "stress/**/*.ts",
-            "bench/fixture/*.go",
-            "bench/fixture/groups/**",
-            "stress/fixture/*.go",
-        ],
-    ) + [
-        "go.mod",
-        "go.sum",
-        "package.json",
-        "tools/typecheck.ts",
-        "tsconfig.json",
-        "vitest.config.ts",
-        "vitest.e2e.config.ts",
-        "vitest.mutation.config.ts",
-        "//tools/release:verify_ts",
-    ],
+    name = "project_files",
+    srcs = ["go.mod", "go.sum", "package.json", "tsconfig.json"],
 )
 
-_TEST_DATA = [
-    ":test_sources",
-    "//native/bindings/node:mapper",
+js_library(
+    name = "test_support",
+    srcs = glob(["tests/fixtures/**", "tests/support/**", "vitest*.config.ts"]),
+)
+
+js_library(
+    name = "unit_sources",
+    srcs = glob(["tests/unit/**"]),
+)
+
+js_library(
+    name = "type_sources",
+    srcs = glob(["tests/types/**"], exclude = ["tests/types/*.go"]) + ["tools/typecheck.ts"],
+)
+
+# The compiler integration suite analyzes the same Go package as the type tests.
+js_library(
+    name = "type_fixtures",
+    srcs = glob(["tests/types/*.go"]),
+)
+
+js_library(
+    name = "integration_sources",
+    srcs = glob(["tests/integration/**"]),
+)
+
+js_library(
+    name = "bench_sources",
+    srcs = glob(["bench/**/*.ts"]),
+)
+
+js_library(
+    name = "stress_sources",
+    srcs = glob(["stress/**/*.ts"]),
+)
+
+_RUNTIME = [
+    ":project_files",
     ":node_modules",
     "//packages/go-content-mapper:compile",
-    "//packages/go-content-mapper:test_sources",
     "//packages/go-content-mapper:go_sources",
     "//packages/go-content-mapper:runtime_files",
     "//packages/go-content-mapper:manifest",
     "//packages/go-content-mapper:node_modules",
 ]
 
+_TEST_DATA = _RUNTIME + [":test_support"]
+
+# Unit tests exercise benchmark reporting and suite selection.
+_UNIT = [
+    ":unit_sources",
+    ":bench_sources",
+    "//packages/go-content-mapper:test_sources",
+]
+
+_ADDON = "//native/bindings/node:mapper"
+
 [vitest.vitest_test(
     name = name,
     size = "large",
     timeout = "long",
     args = ["run"] + args,
-    data = _TEST_DATA,
+    data = _TEST_DATA + sources,
     include_types = True,
     tags = ["requires-network"],
-) for name, args in [
+) for name, args, sources in [
     (
         "unit",
         ["tests/unit"],
+        _UNIT + [_ADDON],
     ),
     (
         "types",
         ["--typecheck.only"],
+        [":type_sources", ":type_fixtures"],
     ),
     (
         "e2e",
         ["--config", "vitest.e2e.config.ts", "tests/integration/"],
+        [":integration_sources", ":type_fixtures", _ADDON],
     ),
 ]]
 
 stryker.stryker_binary(
     name = "mutation",
     args = ["run"],
-    data = [
+    data = _UNIT + [
         ":node_modules",
-        ":test_sources",
+        ":project_files",
+        ":test_support",
         "stryker.config.json",
         "//packages/go-content-mapper:node_modules",
-        "//packages/go-content-mapper:test_sources",
         "//packages/go-content-mapper:manifest",
     ],
     tags = ["manual"],
@@ -117,7 +146,7 @@ stryker.stryker_binary(
 vitest.vitest_binary(
     name = "property",
     args = ["run", "property.test.ts"],
-    data = _TEST_DATA,
+    data = _TEST_DATA + _UNIT + [":integration_sources", _ADDON],
     tags = ["manual"],
 )
 
@@ -127,7 +156,12 @@ typescript.tsc_test(
         "--noEmit",
         "--runExternalCode",
     ],
-    data = _TEST_DATA,
+    data = _TEST_DATA + _UNIT + [
+        ":integration_sources",
+        ":stress_sources",
+        "tools/typecheck.ts",
+        "//tools/release:verify_ts",
+    ],
     include_types = True,
 )
 
@@ -142,15 +176,17 @@ exports_files([
     "README.md",
 ])
 
+_BENCH = [":bench_sources"] + glob(["bench/fixture/**", "tests/fixtures/arithmetic/**"])
+
 [js_binary(
     name = name,
-    data = _TEST_DATA + (["//bench/native:echo"] if name == "bench" else []),
+    data = _RUNTIME + sources,
     entry_point = entry,
     env = {"GO_MAPPER_BAZEL_MODE": "$(COMPILATION_MODE)"},
     node_options = ["--expose-gc"] if name == "stress" else [],
     tags = ["manual"],
-) for name, entry in [
-    ("bench", "bench/run.ts"),
-    ("bench-pair", "bench/pair.ts"),
-    ("stress", "stress/run.ts"),
+) for name, entry, sources in [
+    ("bench", "bench/run.ts", _BENCH + ["//bench/native:echo"]),
+    ("bench-pair", "bench/pair.ts", _BENCH),
+    ("stress", "stress/run.ts", [":stress_sources"] + glob(["stress/fixture/**"])),
 ]]

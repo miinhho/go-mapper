@@ -6,9 +6,11 @@ load("@npm//:defs.bzl", "npm_link_all_packages")
 
 npm_link_all_packages(name = "node_modules")
 
+_SOURCES = glob(["src/**/*.ts"])
+
 ts_project(
     name = "compile",
-    srcs = glob(["src/**/*.ts"]) + ["package.json"],
+    srcs = _SOURCES + ["package.json"],
     declaration = True,
     extends = "//:tsconfig",
     out_dir = "dist",
@@ -63,7 +65,7 @@ js_library(
 
 js_library(
     name = "test_sources",
-    srcs = glob(["src/**/*.ts"]),
+    srcs = _SOURCES,
     visibility = ["//:__pkg__"],
 )
 

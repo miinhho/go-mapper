@@ -2,14 +2,11 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 
 exports_files(["trace_disabled.go"], visibility = ["//tools/release:__pkg__"])
 
+_SOURCES = glob(["*.go"], exclude = ["*_test.go"])
+
 go_library(
     name = "worker",
-    srcs = [
-        "dispatch.go",
-        "trace.go",
-        "trace_disabled.go",
-        "worker.go",
-    ],
+    srcs = _SOURCES,
     importpath = "github.com/miinhho/go-mapper/internal/worker",
     visibility = ["//:__subpackages__"],
     deps = [
@@ -23,12 +20,7 @@ go_library(
 
 go_test(
     name = "worker_test",
-    srcs = [
-        "dispatch_test.go",
-        "trace_disabled_test.go",
-        "trace_test.go",
-        "worker_test.go",
-    ],
+    srcs = glob(["*_test.go"]),
     embed = [":worker"],
     deps = [
         "//internal/binding",
@@ -42,9 +34,6 @@ go_test(
 
 filegroup(
     name = "sources",
-    srcs = glob(
-        ["*.go"],
-        exclude = ["*_test.go"],
-    ),
+    srcs = _SOURCES,
     visibility = ["//visibility:public"],
 )

@@ -30,7 +30,9 @@ enum {
     // Serialized protobuf messages must be strictly smaller than 2 GiB.
     // iceoryx2 sizes each loan dynamically, subject to host resources.
     GM_MAX_PAYLOAD = INT32_MAX,
-    GM_MAX_ACTIVE = 16
+    GM_MAX_ACTIVE = 16,
+    // The client can loan requests up to this size without growing its segment.
+    GM_INITIAL_REQUEST_BYTES = 1024
 };
 
 // The server creates the service. The client joins after worker readiness.

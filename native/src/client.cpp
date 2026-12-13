@@ -1,5 +1,5 @@
-#include "go_mapper/trace.hpp"
 #include "events.hpp"
+#include "go_mapper/trace.hpp"
 
 #include <optional>
 
@@ -31,7 +31,7 @@ int gm_client_open(const char* name, gm_client** client) try {
         }
         auto port = factory.value()
                         .client_builder()
-                        .initial_max_slice_len(1024)
+                        .initial_max_slice_len(GM_INITIAL_REQUEST_BYTES)
                         .allocation_strategy(iox2::AllocationStrategy::PowerOfTwo)
                         .backpressure_strategy(iox2::BackpressureStrategy::DiscardData)
                         .create();

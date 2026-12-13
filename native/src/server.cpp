@@ -1,5 +1,5 @@
-#include "go_mapper/trace.hpp"
 #include "events.hpp"
+#include "go_mapper/trace.hpp"
 
 #include <cstring>
 #include <optional>

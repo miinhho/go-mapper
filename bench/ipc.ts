@@ -35,7 +35,7 @@ function read(directory: string, file: string, count: number, columns = 1) {
 }
 
 export function collect(directory: string, count: number, warmup: number, trace: boolean, go: boolean) {
-  const node = read(directory, "node.txt", count, 4);
+  const node = read(directory, "node.txt", count, 5);
   const marks = trace ? sites.map((site) => read(directory, site, count)) : [];
   const worker = trace && go ? read(directory, "go.txt", count + 1, 5) : undefined;
   const samples: Report["samples"] = {};
@@ -44,8 +44,9 @@ export function collect(directory: string, count: number, warmup: number, trace:
     (samples[key] ??= []).push(Number(n));
   }
   for (let i = warmup; i < count; i++) {
-    const [start, send, resume, end] = node[i];
+    const [start, send, returned, resume, end] = node[i];
     add("total", end - start);
+    add("sendSync", returned - send);
     if (trace) {
       const points = [start, send, ...marks.map((site) => site[i][0]), resume, end];
       stages.forEach((name, index) => add(name, points[index + 1] - points[index]));

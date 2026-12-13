@@ -10,12 +10,14 @@ const expected = Buffer.from(output, "hex");
 const now = () => process.hrtime.bigint();
 const rows: bigint[][] = [];
 let submitted = 0n;
+let returned = 0n;
 let resumed = 0n;
 const session = await startWorker(
   binary,
   (client) => async (_name, _args, signal) => {
     submitted = now();
     const pending = client.send(Number(method), body);
+    returned = now();
     const cancel = () => client.cancel(pending);
     signal.addEventListener("abort", cancel, { once: true });
     try {
@@ -37,7 +39,7 @@ try {
     const end = now();
     assert.deepEqual(result, expected);
     if (i < Number(count)) {
-      rows.push([start, submitted, resumed, end]);
+      rows.push([start, submitted, returned, resumed, end]);
     }
   }
 } finally {

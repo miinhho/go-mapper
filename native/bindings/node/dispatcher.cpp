@@ -1,5 +1,5 @@
-#include "go_mapper/trace.hpp"
 #include "dispatcher.hpp"
+#include "go_mapper/trace.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -23,6 +23,9 @@ struct Request {
         }
         if (opened != GM_OK) {
             call->status = opened;
+            return true;
+        }
+        if (call->status != GM_OK && call->status != GM_AGAIN) {
             return true;
         }
         if (!pending) {
@@ -71,6 +74,14 @@ void Dispatcher::interrupt_locked() {
 
 void Dispatcher::submit(Call* call) {
     std::lock_guard lock(mutex);
+    // Only use already provisioned slices on the JS thread. Opening, growing
+    // the segment and all receive work stay on the background thread.
+    if (idle && incoming.empty() && call->size <= GM_INITIAL_REQUEST_BYTES) {
+        gm_pending* handle = nullptr;
+        call->status = gm_client_send(idle, call->method, call->bytes.get(), call->size, &handle);
+        submitted.reset(handle);
+        idle = nullptr;
+    }
     incoming.push_back(call);
     interrupt_locked();
 }
@@ -147,7 +158,9 @@ void Dispatcher::run(const std::string& name, napi_threadsafe_function notify) {
             std::unique_lock lock(mutex);
             auto ready = [&] { return stopping || !incoming.empty(); };
             if (requests.empty()) {
+                idle = opened == GM_OK ? client.get() : nullptr;
                 wake.wait(lock, ready);
+                idle = nullptr;
             } else if (wait_for_reply && !ready() && !canceled) {
                 // Only outstanding loans need a timeout, to recover after a
                 // missed notification or an abrupt server exit.
@@ -161,11 +174,17 @@ void Dispatcher::run(const std::string& name, napi_threadsafe_function notify) {
                 }
             }
             if (stopping) {
+                submitted.reset();
                 break;
             }
             scan_backlog = std::exchange(canceled, false) || opened != GM_OK;
             for (auto* call : incoming) {
                 requests.push_back({call});
+                if (submitted) {
+                    requests.back().pending = std::move(submitted);
+                    call->bytes.reset();
+                    call->size = 0;
+                }
             }
             incoming.clear();
         }

@@ -19,12 +19,12 @@ struct Call {
     std::unique_ptr<uint8_t[]> bytes;
     size_t size = 0;
     std::atomic_bool canceled{false};
-    int status = GM_ERROR;
+    int status = GM_AGAIN;
     uint32_t code = 0;
 };
 
-// The JS thread owns Call objects until their completion is delivered. Only
-// the dispatcher uses iceoryx2 handles, except for the thread-safe wake signal.
+// JS owns each Call until completion. The dispatcher lends its client to JS
+// only while asleep with no outstanding requests. The mutex bounds that loan.
 class Dispatcher {
   public:
     static constexpr size_t capacity = 256;
@@ -51,6 +51,9 @@ class Dispatcher {
     std::mutex mutex;
     std::condition_variable wake;
     gm_client* waiting = nullptr;
+    gm_client* idle = nullptr;
+    // Only the head of an empty queue can be published before wakeup.
+    std::unique_ptr<gm_pending, decltype(&gm_pending_close)> submitted{nullptr, gm_pending_close};
     std::vector<Call*> incoming;
     size_t reply_bytes = 0;
     bool canceled = false;

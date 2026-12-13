@@ -1,5 +1,5 @@
-#include "go_mapper/trace.hpp"
 #include "dispatcher.hpp"
+#include "go_mapper/trace.hpp"
 
 #include <napi.h>
 

@@ -45,7 +45,11 @@ class Series {
 };
 } // namespace mapper::bench
 
-#define GM_MARK(name) do { static mapper::bench::Series series; series.mark(#name); } while (false)
+#define GM_MARK(name)                                                                              \
+    do {                                                                                           \
+        static mapper::bench::Series series;                                                       \
+        series.mark(#name);                                                                        \
+    } while (false)
 #else
 #define GM_MARK(name) ((void)0)
 #endif

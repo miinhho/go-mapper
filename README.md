@@ -169,9 +169,22 @@ Run stress scenarios and benchmarks manually from the checkout.
 bazel run -c opt //:stress
 bazel run -c opt //:bench
 bazel run -c opt //:bench -- integration
+bazel run -c opt //:bench -- ipc
+bazel run -c opt --config=ipc-trace //:bench -- ipc-trace
 bazel run -c opt //:bench -- scheduling
 bazel run -c opt //:bench -- groups
 ```
+
+On Linux, `ipc` runs the same Node client against separate Go and C++ processes.
+`EchoBytes` reflects the serialized bytes. For `Add`, the C++ peer verifies the
+four request bytes and returns the same two bytes as Go. Both use the same
+iceoryx2 service and deadline path. Use `ipc-trace` to locate delays, then
+check totals again with `ipc` and public calls with `integration`.
+The trace matches serial calls by order using Linux monotonic timestamps.
+`request` and `response` include publication, notification and receive.
+`handler` spans native request receipt to response publication.
+Go substeps and synchronous Node send time overlap the path and must not
+be added to the total. The last call flushes native samples and is discarded.
 
 The package is assembled in `bazel-bin/packages/go-content-mapper/pkg`.
 The consumer fixtures use npm to install the package in temporary projects.

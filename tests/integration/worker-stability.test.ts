@@ -139,3 +139,54 @@ test("native replies remain readable after cancellation and session teardown", a
     await artifact.remove();
   }
 });
+
+test("idle submissions and queued calls are delivered once across the initial loan size", async () => {
+  const { directory, put } = await goProject();
+  await put(
+    "handoff.go",
+    `package fixture
+
+import "sync/atomic"
+
+var calls atomic.Int32
+func Mirror(data []byte) []byte { calls.Add(1); return data }
+func Total() int32 { return calls.Load() }
+`,
+  );
+  const revision = analyzeRevision(join(directory, "handoff.go"));
+  const artifact = await buildWorker(revision);
+  try {
+    let client!: NativeClient;
+    const session = await startWorker(
+      artifact.binary,
+      (native) => {
+        client = native;
+        return protobufClient(revision.module, native);
+      },
+      () => {},
+    );
+    try {
+      const send = async (size: number, id: number) => {
+        const data = Buffer.alloc(size, id);
+        const result = await invokeWorker(session, "Mirror", { arg0: data });
+        expect(Buffer.from(result as Uint8Array)).toEqual(data);
+      };
+      // Three bytes of protobuf tag and length precede these payloads.
+      for (const size of [1020, 1021, 1022, 1021]) {
+        await send(size, 1);
+        await Promise.all(Array.from({ length: 32 }, (_, i) => send(size, i + 2)));
+      }
+      expect(await invokeWorker(session, "Total", {})).toBe(132);
+      const call = client.send(
+        revision.module.signatures.findIndex((s) => s.name === "Total"),
+        Buffer.alloc(0),
+      );
+      client.close();
+      await expect(call).rejects.toMatchObject({ code: "GM_CLOSED" });
+    } finally {
+      await session.stop();
+    }
+  } finally {
+    await artifact.remove();
+  }
+});

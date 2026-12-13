@@ -1,5 +1,7 @@
 load("@rules_go//go:def.bzl", "go_library", "go_test")
 
+exports_files(["trace_disabled.go"], visibility = ["//tools/release:__pkg__"])
+
 go_library(
     name = "worker",
     srcs = [

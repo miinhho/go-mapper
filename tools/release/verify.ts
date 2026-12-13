@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -49,6 +49,10 @@ function mapperArchive() {
   assert.deepEqual(metadata.optionalDependencies, { [host]: source.version });
   assert.deepEqual(metadata.exports, source.exports);
   assert.deepEqual(metadata.typescript, source.typescript);
+  assert.deepEqual(
+    files.filter((file) => file.startsWith("package/dist/go/internal/worker/trace")),
+    ["package/dist/go/internal/worker/trace_disabled.go"],
+  );
   for (const file of files) {
     assert.match(
       file,
@@ -104,13 +108,21 @@ async function verify(directory: string) {
     join(directory, "entry.mjs"),
     'import { Echo } from "./example.go"; console.log(await Echo(42));\n',
   );
-  const result = execFileSync(process.execPath, ["--import", "go-content-mapper/register", "entry.mjs"], {
-    cwd: directory,
-    env,
-    encoding: "utf8",
-    timeout: 120_000,
-  });
-  assert.equal(result.trim(), "42");
+  // A consumer's build tags must never activate the repository's benchmark probe.
+  for (const goFlag of ["", "-tags=gomapperbench"]) {
+    const result = execFileSync(process.execPath, ["--import", "go-content-mapper/register", "entry.mjs"], {
+      cwd: directory,
+      env: {
+        ...env,
+        GOFLAGS: [process.env.GOFLAGS, goFlag].filter(Boolean).join(" "),
+        GO_MAPPER_BENCH_TRACE: directory,
+      },
+      encoding: "utf8",
+      timeout: 120_000,
+    });
+    assert.equal(result.trim(), "42");
+    assert.equal(existsSync(join(directory, "go.txt")), false);
+  }
 
   // Hosts without an optional package can still run the analyzer from Go sources.
   execFileSync("npm", ["ci", "--omit=optional", ...flags], { cwd: directory, env });

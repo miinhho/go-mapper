@@ -18,7 +18,7 @@ const stages = [
   "handler",
   "response",
   "copy",
-  "tsfn",
+  "delivery",
   "resolve",
   "cleanup",
 ];
@@ -45,6 +45,10 @@ export function collect(directory: string, count: number, warmup: number, trace:
   }
   for (let i = warmup; i < count; i++) {
     const [start, send, returned, resume, end] = node[i];
+    assert(
+      start <= send && send <= returned && returned <= resume && resume <= end,
+      "Invalid Node timestamps",
+    );
     add("total", end - start);
     add("sendSync", returned - send);
     if (trace) {

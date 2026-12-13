@@ -30,6 +30,9 @@ test("serial trace partitions the call and excludes warmup and final flush", () 
 
 test("rejects missing or misordered samples rather than aligning different calls", () => {
   const { dir, put } = fixture();
+  put("node.txt", "0 1 4 10 11\n100 101 999 110 111");
+  expect(() => collect(dir, 2, 1, false, false)).toThrow(/Invalid Node/);
+  put("node.txt", "0 1 4 10 11\n100 101 106 110 111");
   put("accept", "4");
   expect(() => collect(dir, 2, 1, true, false)).toThrow(/accept/);
   put("accept", "4\n103");

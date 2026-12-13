@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := verify
 
-.PHONY: verify build check test test-go test-types race lint lint-arch fmt bench bench-go bench-calls
+.PHONY: verify build check test test-go test-types race lint lint-arch fmt bench bench-go bench-ts bench-integration bench-compare
 
 verify build check test lint:
 	npm run $@
@@ -20,10 +20,14 @@ lint-arch:
 fmt:
 	npm run format
 
-bench: bench-go bench-calls
+bench:
+	npm run bench
 
 bench-go:
-	go test ./bench -run=^$$ -bench=. -benchmem
+	node bench/run.ts go
 
-bench-calls:
-	npm run bench
+bench-ts bench-integration: build
+	node bench/run.ts $(patsubst bench-%,%,$@)
+
+bench-compare:
+	node bench/run.ts compare "$(BASE)" "$(CURRENT)"

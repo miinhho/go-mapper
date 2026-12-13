@@ -1,5 +1,5 @@
 import { chmod, readFile, writeFile } from "node:fs/promises";
-import { dirname, join, posix, resolve } from "node:path";
+import { dirname, extname, join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Metafile, Plugin, PluginBuild } from "esbuild";
 import { WorkerBuild, prebuiltSource } from "../build/workers.js";
@@ -121,7 +121,14 @@ async function plan(plugin: PluginBuild) {
                 if (resolved.errors.length) {
                   return { errors: resolved.errors };
                 }
-                if (resolved.external || resolved.namespace !== "file") {
+                // Asset loaders belong to the real build. The scan only needs
+                // modules that can contain imports and Go package entry points.
+                const extension = extname(resolved.path);
+                const source =
+                  !extension ||
+                  /^\.(?:[cm]?[jt]sx?|go)$/.test(extension) ||
+                  ["js", "jsx", "ts", "tsx"].includes(options.loader?.[extension] ?? "");
+                if (resolved.external || resolved.namespace !== "file" || !source) {
                   return { path: resolved.path, external: true };
                 }
                 return { path: resolved.path, suffix: resolved.suffix };

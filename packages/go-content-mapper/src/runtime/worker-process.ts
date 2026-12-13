@@ -108,27 +108,30 @@ export async function startWorker(
   defaults?: TimeoutDefaults,
 ): Promise<WorkerSession> {
   const timeouts = resolveTimeouts(defaults);
-  const directory = await mkdtemp(join(tmpdir(), "go-mapper-session-"));
-  const ready = join(directory, "ready");
   const service = "gomapper-" + randomBytes(24).toString("hex");
   const controller = new AbortController();
-  const started = performance.now();
-  const child = spawn(binary, [], {
-    cwd: process.cwd(),
-    windowsHide: true,
-    env: { ...workerEnvironment(native), GO_MAPPER_READY: ready, GO_MAPPER_SHM_NAME: service },
-    stdio: ["pipe", "inherit", "inherit"],
-  });
-  const { stop, checkFailure } = monitor(child, controller, onExit, timeouts.shutdown);
+  const directory = await mkdtemp(join(tmpdir(), "go-mapper-session-"));
+  const ready = join(directory, "ready");
 
   const removeReadiness = async () => {
     await rm(ready, { force: true });
     await rmdir(directory);
   };
 
+  let processMonitor: ReturnType<typeof monitor> | undefined;
   let cleanupStarted = false;
 
   try {
+    const started = performance.now();
+    const child = spawn(binary, [], {
+      cwd: process.cwd(),
+      windowsHide: true,
+      env: { ...workerEnvironment(native), GO_MAPPER_READY: ready, GO_MAPPER_SHM_NAME: service },
+      stdio: ["pipe", "inherit", "inherit"],
+    });
+    processMonitor = monitor(child, controller, onExit, timeouts.shutdown);
+    const { stop, checkFailure } = processMonitor;
+
     await waitForReady(ready, started, checkFailure, timeouts.startup);
     checkFailure();
     const startupMs = performance.now() - started;
@@ -146,7 +149,7 @@ export async function startWorker(
 
     return { pid: child.pid, signal: controller.signal, send, stop, startupMs, callTimeoutMs: timeouts.call };
   } catch (error) {
-    await stop();
+    await processMonitor?.stop();
     if (!cleanupStarted) {
       await removeReadiness().catch((cleanupError) => process.emitWarning(cleanupError));
     }

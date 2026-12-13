@@ -4,7 +4,7 @@ import {
   buildWatchInputs,
   packageStamp,
   sourceStampReader,
-} from "../../packages/go-content-mapper/dist/compiler/sources.js";
+} from "../../packages/go-content-mapper/src/compiler/sources.js";
 import { goProject } from "../support/go-project.js";
 
 afterEach(() => {

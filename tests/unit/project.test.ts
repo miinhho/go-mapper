@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { expect, test, vi, onTestFinished } from "vitest";
-import { watchGoSources } from "../../packages/go-content-mapper/dist/content-mapper/project.js";
+import { watchGoSources } from "../../packages/go-content-mapper/src/content-mapper/project.js";
 import { goProject } from "../support/go-project.js";
 
 test("projects watch explicit GOENV before creation and after edits", async () => {

@@ -2,9 +2,9 @@ import { mkdtemp, mkdir, writeFile, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, onTestFinished, expect } from "vitest";
-import { projectInputs } from "../../packages/go-content-mapper/dist/build/inputs.js";
-import { discover } from "../../packages/go-content-mapper/dist/build/imports.js";
-import { publishProject } from "../../packages/go-content-mapper/dist/build/output.js";
+import { projectInputs } from "../../packages/go-content-mapper/src/build/inputs.js";
+import { discover } from "../../packages/go-content-mapper/src/build/imports.js";
+import { publishProject } from "../../packages/go-content-mapper/src/build/output.js";
 
 async function fixture(config: object) {
   const dir = await mkdtemp(join(tmpdir(), "mapper-inputs-"));

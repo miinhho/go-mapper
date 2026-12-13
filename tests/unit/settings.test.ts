@@ -2,8 +2,8 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, onTestFinished, test } from "vitest";
-import { projectSettings } from "../../packages/go-content-mapper/dist/build/settings.js";
-import { resolveTimeouts, timeoutDefaults } from "../../packages/go-content-mapper/dist/settings.js";
+import { projectSettings } from "../../packages/go-content-mapper/src/build/settings.js";
+import { resolveTimeouts, timeoutDefaults } from "../../packages/go-content-mapper/src/settings.js";
 
 test("each timeout resolves independently from environment, project and built-in defaults", () => {
   const project = timeoutDefaults({ startup: 1, call: 200 });

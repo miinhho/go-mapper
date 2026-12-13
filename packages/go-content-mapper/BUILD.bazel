@@ -61,6 +61,12 @@ js_library(
     visibility = ["//:__pkg__"],
 )
 
+js_library(
+    name = "test_sources",
+    srcs = glob(["src/**/*.ts"]),
+    visibility = ["//:__pkg__"],
+)
+
 exports_files(["package.json"])
 
 copy_to_directory(

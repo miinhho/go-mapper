@@ -1,7 +1,7 @@
 import { expect, test, vi } from "vitest";
-import { createWorker } from "../../packages/go-content-mapper/dist/runtime/worker-session.js";
-import type { RuntimeRules, Signature } from "../../packages/go-content-mapper/dist/types/signature.js";
-import { compileSignature as bind } from "../../packages/go-content-mapper/dist/types/compile.js";
+import { createWorker } from "../../packages/go-content-mapper/src/runtime/worker-session.js";
+import type { RuntimeRules, Signature } from "../../packages/go-content-mapper/src/types/signature.js";
+import { compileSignature as bind } from "../../packages/go-content-mapper/src/types/compile.js";
 
 const rules: RuntimeRules = {
   scalars: {

@@ -2,7 +2,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import {
   invokeWorker,
   type WorkerSession,
-} from "../../packages/go-content-mapper/dist/runtime/worker-process.js";
+} from "../../packages/go-content-mapper/src/runtime/worker-process.js";
 
 afterEach(() => {
   vi.useRealTimers();

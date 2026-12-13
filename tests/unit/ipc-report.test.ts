@@ -16,16 +16,30 @@ function fixture() {
 
 test("serial trace partitions the call and excludes warmup and final flush", () => {
   const { dir, put } = fixture();
+  put("reply", "6\n107");
+  put("receive", "7\n110");
+  put("notify", "8\n111");
+  put("deliver", "9\n112");
+  put("node.txt", "0 1 4 10 11\n100 101 106 113 114");
   put("go.txt", "0 0 0 0 0\n1 2 3 4 5\n0 0 0 0 0");
   const samples = collect(dir, 2, 1, true, true);
-  expect(samples.total).toEqual([11]);
+  expect(samples.total).toEqual([14]);
   expect(samples.sendSync).toEqual([5]);
   expect(samples["go.pickup"]).toEqual([4]);
-  const path = Object.entries(samples).filter(
-    ([key]) => !key.startsWith("go.") && !["sendSync", "total"].includes(key),
-  );
-  expect(path.map(([, n]) => n)).toEqual(Array(11).fill([1]));
-  expect(collect(dir, 2, 1, false, false)).toEqual({ total: [11], sendSync: [5] });
+  expect(samples).toMatchObject({
+    deadline: [1],
+    enqueue: [1],
+    dispatch: [1],
+    loan: [1],
+    request: [1],
+    handler: [2],
+    response: [3],
+    copy: [1],
+    delivery: [1],
+    resolve: [1],
+    cleanup: [1],
+  });
+  expect(collect(dir, 2, 1, false, false)).toEqual({ total: [14], sendSync: [5] });
 });
 
 test("rejects missing or misordered samples rather than aligning different calls", () => {

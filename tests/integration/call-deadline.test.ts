@@ -67,7 +67,9 @@ assert.equal(await Attempts(), 1);
 assert.equal(await PID(), pid);
 `,
   );
-  const result = runNode(["--import", "go-content-mapper/register", join(directory, "entry.ts")]);
+  const result = runNode(["--import", "go-content-mapper/register", join(directory, "entry.ts")], {
+    env: { ...process.env, GO_MAPPER_CALL_TIMEOUT_MS: "10000" },
+  });
   expect(result.status, result.stdout + result.stderr).toBe(0);
 });
 
@@ -114,6 +116,8 @@ for (let batch = 0; batch < 2; batch++) {
 await assert.rejects(PID(), /Go worker busy/);
 `,
   );
-  const result = runNode(["--import", "go-content-mapper/register", join(directory, "entry.ts")]);
+  const result = runNode(["--import", "go-content-mapper/register", join(directory, "entry.ts")], {
+    env: { ...process.env, GO_MAPPER_CALL_TIMEOUT_MS: "1000" },
+  });
   expect(result.status, result.stdout + result.stderr).toBe(0);
 });

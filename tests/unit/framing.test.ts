@@ -1,6 +1,6 @@
 import { PassThrough } from "node:stream";
 import { expect, test } from "vitest";
-import { readMessages, writeMessage } from "../../packages/go-content-mapper/dist/content-mapper/framing.js";
+import { readMessages, writeMessage } from "../../packages/go-content-mapper/src/content-mapper/framing.js";
 
 test("mapper frames preserve split UTF-8 characters and adjacent messages", () => {
   const output = new PassThrough();

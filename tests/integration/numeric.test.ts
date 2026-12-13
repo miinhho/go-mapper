@@ -27,10 +27,11 @@ func Point(n rune) rune {return n}
   );
   await put(
     "src/main.ts",
-    `import { Add, Echo, Large, Octet, Point, type Sample } from "./values.go";
+    `import assert from "node:assert/strict";
+import { Add, Echo, Large, Octet, Point, type Sample } from "./values.go";
 import {int32,uint8,type uint16,type uint64,type int8,type float32} from "go-content-mapper/types";
 export const inferred = await Add(10,20);
-const n: int32 = inferred;
+export const n: int32 = inferred;
 const primitive: number = n;
 const b: uint8 = await Octet(255);
 const r: int32 = await Point(65);
@@ -56,11 +57,16 @@ if(false){
 }
 if (again.A!==-128 || again.B!==-32768 || count!==65535 || out.D!==4294967295 || out.E!==18446744073709551615n || out.F!==1n || first!==127 || f!==Math.fround(0.1) || !Object.is(out.H,-0)) throw Error("lost numeric value");
 if(int32(30)!==n || b!==uint8(255) || r!==65) throw Error("incorrect aliases");
-for(const result of await Promise.allSettled([Octet(-1),Large(1n<<64n),Echo({...input,I:[128]})])){
- if(result.status!=="rejected") throw Error("invalid argument accepted");
+for (const call of [Octet(-1),Large(1n<<64n),Echo({...input,I:[128]})]){
+ await assert.rejects(call,{name:"TypeError",message:/argument 1/});
 }
 console.log("ok");`,
   );
   tsc("--declaration", "--emitDeclarationOnly");
+  await put(
+    "dist/check.mts",
+    'import {n} from "./main.js"; import type {int32} from "go-content-mapper/types"; const count: int32=n;',
+  );
+  tsc("--ignoreConfig", "--strict", "--module", "nodenext", "--noEmit", "dist/check.mts");
   expect(dev()).toBe("ok");
 });

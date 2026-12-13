@@ -28,11 +28,16 @@ func Check(ctx context.Context) error { return ctx.Err() }
   );
   await put(
     "src/main.ts",
-    `import { Split, Empty, Check } from "./results.go";
+    `import assert from "node:assert/strict";
+import { Split, Empty, Check } from "./results.go";
 await Check();
 const [info, label, first, values] = await Split("ok", 0, -1);
 const failure = await Split("").catch((error: Error) => error.message);
-console.log(JSON.stringify([info.Count, label, first, values, await Split("nil"), await Empty(), failure]));
+const nil = await Split("nil");
+const empty = await Empty();
+assert.deepEqual(nil.slice(2), [null, null]);
+assert.deepEqual(empty, [null,null]);
+console.log(JSON.stringify([info.Count, label, first, values, nil, empty, failure]));
 `,
   );
   const expected = [2, "ok", 0, [0, -1], [{ Count: 0 }, "nil", null, null], [null, null], "invalid request"];

@@ -1,10 +1,10 @@
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
-import { bind, closeWorkers } from "../../packages/go-content-mapper/dist/adapters/node/binding.js";
-import * as analyzer from "../../packages/go-content-mapper/dist/compiler/analyze.js";
-import * as builder from "../../packages/go-content-mapper/dist/compiler/worker-build.js";
-import { packageStamp } from "../../packages/go-content-mapper/dist/compiler/sources.js";
-import * as processManager from "../../packages/go-content-mapper/dist/runtime/worker-process.js";
+import { bind, closeWorkers } from "../../packages/go-content-mapper/src/adapters/node/binding.js";
+import * as analyzer from "../../packages/go-content-mapper/src/compiler/analyze.js";
+import * as builder from "../../packages/go-content-mapper/src/compiler/worker-build.js";
+import { packageStamp } from "../../packages/go-content-mapper/src/compiler/sources.js";
+import * as processManager from "../../packages/go-content-mapper/src/runtime/worker-process.js";
 import { goProject } from "../support/go-project.js";
 
 afterEach(async () => {

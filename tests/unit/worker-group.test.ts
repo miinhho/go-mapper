@@ -3,11 +3,11 @@ import { pathToFileURL } from "node:url";
 import { create, toBinary } from "@bufbuild/protobuf";
 import { FieldDescriptorProto_Type, FileDescriptorProtoSchema } from "@bufbuild/protobuf/wkt";
 import { afterEach, expect, test, vi } from "vitest";
-import type { WorkerModule } from "../../packages/go-content-mapper/dist/contract.js";
-import type { NativeClient } from "../../packages/go-content-mapper/dist/platform/binding.js";
-import { bindBundled, bindPrebuilt } from "../../packages/go-content-mapper/dist/runtime/prebuilt.js";
-import * as processManager from "../../packages/go-content-mapper/dist/runtime/worker-process.js";
-import { createWorkerGroup } from "../../packages/go-content-mapper/dist/runtime/worker-session.js";
+import type { WorkerModule } from "../../packages/go-content-mapper/src/contract.js";
+import type { NativeClient } from "../../packages/go-content-mapper/src/platform/binding.js";
+import { bindBundled, bindPrebuilt } from "../../packages/go-content-mapper/src/runtime/prebuilt.js";
+import * as processManager from "../../packages/go-content-mapper/src/runtime/worker-process.js";
+import { createWorkerGroup } from "../../packages/go-content-mapper/src/runtime/worker-session.js";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -104,6 +104,13 @@ test("package offsets cannot alias existing methods or overflow the native metho
   const descriptor = echo("int32", ["Other", "Echo"]);
   group.bind(descriptor, 2);
   expect(() => group.bind(echo("string"), 2)).toThrow("Conflicting");
+  expect(() => group.bind({ ...descriptor, signatures: descriptor.signatures.slice(1) }, 2)).toThrow(
+    "Conflicting",
+  );
+  expect(() => group.bind({ ...descriptor, rules: { ...descriptor.rules, nullable: ["slice"] } }, 2)).toThrow(
+    "Conflicting",
+  );
+  expect(typeof group.bind(echo("int32"), 0xffffffff)).toBe("function");
   expect(() => group.bind(descriptor, 1)).toThrow("Overlapping");
   for (const offset of [-1, 1.5, NaN, Infinity, 0xffffffff]) {
     expect(() => group.bind(descriptor, offset)).toThrow(RangeError);

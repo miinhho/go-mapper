@@ -41,11 +41,19 @@ func mountConnect(router *http.ServeMux, functions []binding.Function, schema st
 	return nil
 }
 
-func serveConnect(ctx context.Context, fn *binding.Binding, stream connect.ServerStream) error {
+func serveConnect(ctx context.Context, fn *binding.Binding, stream connect.ServerStream) (err error) {
 	input := fn.NewRequest()
 	if err := stream.Receive(input); err != nil {
 		return err
 	}
+	// Isolate a panic to this call. A dropped HTTP connection would make
+	// the client discard the worker and interrupt unrelated requests.
+	defer func() {
+		if recover() != nil {
+			err = connect.NewError(connect.CodeInternal, "Go function panicked")
+		}
+	}()
+
 	output, err := fn.Invoke(ctx, input)
 	if err != nil {
 		code := connect.CodeFailedPrecondition

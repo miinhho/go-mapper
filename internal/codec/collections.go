@@ -74,14 +74,15 @@ func (p compiler) compileItem(typ contract.Value, target reflect.Type, items pro
 	if err != nil {
 		return conversion{}, err
 	}
+	wrap := recordEncoder(entry)
 	return conversion{
 		decode: func(input protoreflect.Value, out reflect.Value) error { return child.read(input.Message(), out) },
 		encode: func(value reflect.Value) (protoreflect.Value, error) {
-			msg := dynamicpb.NewMessage(entry)
-			if err := child.Encode(msg, value); err != nil {
+			slot, err := child.slot(value)
+			if err != nil {
 				return protoreflect.Value{}, err
 			}
-			return protoreflect.ValueOfMessage(msg), nil
+			return wrap([]protoreflect.Value{slot}), nil
 		},
 	}, nil
 }
@@ -100,6 +101,7 @@ func (p compiler) compileMap(elem contract.Value, target reflect.Type, desc prot
 	if err != nil {
 		return conversion{}, err
 	}
+	wrap := recordEncoder(entry)
 	return conversion{
 		decode: func(input protoreflect.Value, out reflect.Value) error {
 			list := input.Message().Get(items).List()
@@ -138,12 +140,11 @@ func (p compiler) compileMap(elem contract.Value, target reflect.Type, desc prot
 				if !utf8.ValidString(key) {
 					return protoreflect.Value{}, fmt.Errorf("invalid UTF-8 map key")
 				}
-				msg := dynamicpb.NewMessage(entry)
-				if err := child.Encode(msg, iter.Value()); err != nil {
+				slot, err := child.slot(iter.Value())
+				if err != nil {
 					return protoreflect.Value{}, fmt.Errorf("map key %q: %w", key, err)
 				}
-				msg.Set(keyField, protoreflect.ValueOfString(key))
-				list.Append(protoreflect.ValueOfMessage(msg))
+				list.Append(wrap([]protoreflect.Value{slot, protoreflect.ValueOfString(key)}))
 			}
 			return protoreflect.ValueOfMessage(wrapper), nil
 		},

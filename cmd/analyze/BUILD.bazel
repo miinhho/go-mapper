@@ -1,8 +1,10 @@
 load("@rules_go//go:def.bzl", "go_binary", "go_library")
 
+_SOURCES = glob(["*.go"], exclude = ["*_test.go"])
+
 go_library(
     name = "analyze_lib",
-    srcs = ["main.go"],
+    srcs = _SOURCES,
     importpath = "github.com/miinhho/go-mapper/cmd/analyze",
     visibility = ["//visibility:private"],
     deps = ["//internal/mapper"],
@@ -16,6 +18,6 @@ go_binary(
 
 filegroup(
     name = "sources",
-    srcs = glob(["*.go"], exclude = ["*_test.go"]),
+    srcs = _SOURCES,
     visibility = ["//visibility:public"],
 )

@@ -1,11 +1,10 @@
 load("@rules_go//go:def.bzl", "go_library", "go_test")
 
+_SOURCES = glob(["*.go"], exclude = ["*_test.go"])
+
 go_library(
     name = "mapper",
-    srcs = [
-        "editor.go",
-        "request.go",
-    ],
+    srcs = _SOURCES,
     importpath = "github.com/miinhho/go-mapper/internal/mapper",
     visibility = ["//:__subpackages__"],
     deps = [
@@ -17,7 +16,7 @@ go_library(
 
 go_test(
     name = "mapper_test",
-    srcs = ["schema_test.go"],
+    srcs = glob(["*_test.go"]),
     deps = [
         "//internal/analyzer",
         "//internal/contract",
@@ -34,6 +33,6 @@ go_test(
 
 filegroup(
     name = "sources",
-    srcs = glob(["*.go"], exclude = ["*_test.go"]),
+    srcs = _SOURCES,
     visibility = ["//visibility:public"],
 )

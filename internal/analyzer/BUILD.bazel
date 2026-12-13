@@ -1,16 +1,10 @@
 load("@rules_go//go:def.bzl", "go_library", "go_test")
 
+_SOURCES = glob(["*.go"], exclude = ["*_test.go"])
+
 go_library(
     name = "analyzer",
-    srcs = [
-        "dependencies.go",
-        "embed.go",
-        "exports.go",
-        "fields.go",
-        "loader.go",
-        "text.go",
-        "types.go",
-    ],
+    srcs = _SOURCES,
     importpath = "github.com/miinhho/go-mapper/internal/analyzer",
     visibility = ["//:__subpackages__"],
     deps = [
@@ -21,14 +15,7 @@ go_library(
 
 go_test(
     name = "analyzer_test",
-    srcs = [
-        "expansion_test.go",
-        "exports_test.go",
-        "fields_test.go",
-        "loader_test.go",
-        "text_test.go",
-        "types_test.go",
-    ],
+    srcs = glob(["*_test.go"]),
     embed = [":analyzer"],
     env = {"RAPID_SEED": "167"},
     deps = [
@@ -40,6 +27,6 @@ go_test(
 
 filegroup(
     name = "sources",
-    srcs = glob(["*.go"], exclude = ["*_test.go"]),
+    srcs = _SOURCES,
     visibility = ["//visibility:public"],
 )

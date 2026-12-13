@@ -1,8 +1,10 @@
 load("@rules_go//go:def.bzl", "go_library", "go_test")
 
+_SOURCES = glob(["*.go"], exclude = ["*_test.go"])
+
 go_library(
     name = "binding",
-    srcs = ["binding.go"],
+    srcs = _SOURCES,
     importpath = "github.com/miinhho/go-mapper/internal/binding",
     visibility = ["//:__subpackages__"],
     deps = [
@@ -15,11 +17,7 @@ go_library(
 
 go_test(
     name = "binding_test",
-    srcs = [
-        "binding_test.go",
-        "bytes_test.go",
-        "results_test.go",
-    ],
+    srcs = glob(["*_test.go"]),
     embed = [":binding"],
     deps = [
         "//internal/contract",
@@ -32,6 +30,6 @@ go_test(
 
 filegroup(
     name = "sources",
-    srcs = glob(["*.go"], exclude = ["*_test.go"]),
+    srcs = _SOURCES,
     visibility = ["//visibility:public"],
 )

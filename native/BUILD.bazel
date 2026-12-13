@@ -3,13 +3,7 @@ load("@rules_cc//cc:cc_shared_library.bzl", "cc_shared_library")
 
 cc_library(
     name = "ipc",
-    srcs = [
-        "src/client.cpp",
-        "src/events.cpp",
-        "src/events.hpp",
-        "src/server.cpp",
-        "src/service.hpp",
-    ],
+    srcs = glob(["src/*.cpp", "src/*.hpp"]),
     hdrs = [
         "include/go_mapper/ipc.h",
         "include/go_mapper/trace.hpp",

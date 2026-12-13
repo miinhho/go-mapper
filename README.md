@@ -8,8 +8,8 @@ result from a local Go process.
 // main.go
 package greeting
 
-func Greet(language string) string {
-    return "Hello Go (feat: " + language + ")"
+func Greet() string {
+    return "Hello Go (feat: TypeScript)"
 }
 ```
 
@@ -17,7 +17,8 @@ func Greet(language string) string {
 // main.ts
 import { Greet } from "./main.go";
 
-console.log(await Greet("TypeScript"));
+const message = await Greet();
+console.log(message);
 ```
 
 ## Try it
@@ -38,8 +39,7 @@ The first call builds the Go worker and prints
 Hello Go (feat: TypeScript)
 ```
 
-Try `Greet(42)` and run `npm run check` again. TypeScript reports that
-the Go function expects a string.
+TypeScript infers `message` as a `string` from the Go return type.
 
 ## Guides
 

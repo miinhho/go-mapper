@@ -1,3 +1,4 @@
 import { Greet } from "./main.go";
 
-console.log(await Greet("TypeScript"));
+const message = await Greet();
+console.log(message);

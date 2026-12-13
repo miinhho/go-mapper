@@ -59,6 +59,28 @@ the legacy TypeScript JS API. The sandbox contains the whole project config.
 Keep running `//:check` and `//:types` separately. Inspect survivors, uncovered
 mutations and module initialization errors in the linked HTML report.
 
+## Exercise shared memory pressure
+
+On Linux with unprivileged user namespaces enabled, build the manual probe
+once and run it in two private mounts. Each mount disappears when its last
+process exits. The probe requires an empty `/dev/shm`.
+
+```sh
+probe=$(mktemp)
+bazel run -c opt --script_path="$probe" //:stress-shm
+for size in 64m 256m; do
+  unshare --user --map-root-user --mount --ipc --fork \
+    bash -ec 'mount -t tmpfs -o size="$1" tmpfs /dev/shm && exec "$2"' -- "$size" "$probe"
+done
+```
+
+In a dedicated Docker container with the build toolchain, run
+`bazel run -c opt //:stress-shm` with the default mount and again with
+`--shm-size=256m`. The probe checks single-worker request and response failures,
+then four workers sharing the mount. It reports sampled usage in bytes during
+echo bursts, after cancellation, after a forced worker exit and after shutdown.
+Only the smaller mount should report pressure. See [worker sizing](docs/workers.md#linux-shared-memory).
+
 ## Before opening a pull request
 
 - Link the issue and describe how a caller can observe the change.

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "go_mapper/ipc.h"
+#include "capacity.hpp"
 #include "iox2/iceoryx2.hpp"
 
 #include <filesystem>
@@ -45,6 +45,13 @@ int open_endpoint(const char* name, Endpoint** out, Open open) {
     if (!id.has_value()) {
         return GM_INVALID;
     }
+
+#if defined(__linux__)
+    // Even a zero-byte message needs writable service metadata.
+    if (!has_space(0)) {
+        return GM_SHM_FULL;
+    }
+#endif
 
     // A fresh host may not have the management directory. Use the library's
     // platform default and avoid inheriting configuration from the app's cwd.

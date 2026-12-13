@@ -78,6 +78,8 @@ struct Pending {
     void finish(Napi::Env env) {
         if (call.canceled) {
             reject(env, "GM_CANCELED", "Go call canceled");
+        } else if (call.status == GM_SHM_FULL) {
+            reject(env, "GM_SHM_FULL", "Insufficient shared memory for Go IPC. Check /dev/shm capacity.");
         } else if (call.status == GM_DISCONNECTED) {
             reject(env, "GM_DISCONNECTED", "Go worker disconnected");
         } else if (call.status != GM_OK) {

@@ -1,28 +1,21 @@
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
-import { analyzeRevision } from "../packages/go-content-mapper/dist/compiler/analyze.js";
-import { sourceStampReader } from "../packages/go-content-mapper/dist/compiler/sources.js";
-import { compileSignature } from "../packages/go-content-mapper/dist/types/compile.js";
-import { compileValue } from "../packages/go-content-mapper/dist/types/codec.js";
-import { Path } from "../packages/go-content-mapper/dist/types/validation.js";
 
-export function typescript({ rounds, warmup }: { rounds: number; warmup: number }) {
+import { analyzeRevision } from "../../packages/go-content-mapper/dist/compiler/analyze.js";
+import { sourceStampReader } from "../../packages/go-content-mapper/dist/compiler/sources.js";
+import { compileSignature } from "../../packages/go-content-mapper/dist/types/compile.js";
+import { compileValue } from "../../packages/go-content-mapper/dist/types/codec.js";
+import { Path } from "../../packages/go-content-mapper/dist/types/validation.js";
+
+import type { Sampling } from "../core/runner.ts";
+import { measureBatch } from "../core/measure.ts";
+
+export function typescript(sampling: Sampling) {
   const revision = analyzeRevision(resolve("tests/fixtures/arithmetic/math.go"));
   const { rules, signatures, dependencies } = revision.module;
   const results: Record<string, number[]> = {};
   function measure(name: string, batch: number, operation: () => unknown) {
-    const samples: number[] = [];
-    for (let round = -warmup; round < rounds; round++) {
-      const started = process.hrtime.bigint();
-      for (let i = 0; i < batch; i++) {
-        operation();
-      }
-      const ns = Number(process.hrtime.bigint() - started) / batch;
-      if (round >= 0) {
-        samples.push(ns);
-      }
-    }
-    results["ts." + name + ".ns"] = samples;
+    results["ts." + name + ".ns"] = measureBatch(sampling, batch, operation);
   }
 
   const add = compileSignature(

@@ -81,6 +81,10 @@ async function verify(directory: string) {
   const flags = ["--ignore-scripts", "--no-audit", "--no-fund", "--prefer-offline"];
   const env = { ...process.env, GOWORK: "off" };
   execFileSync("npm", ["install", "--include=optional", ...flags], { cwd: directory, env });
+  const readme = readFileSync(join(directory, "node_modules", source.name, "README.md"), "utf8");
+  for (const [, link] of readme.matchAll(/\]\(([^)]+)\)/g)) {
+    assert.ok(link === "LICENSE" || link.startsWith("https://"), "Unresolved package link " + link);
+  }
   const installed = createRequire(join(directory, "package.json"));
   assert.equal(typeof installed(host + "/native/mapper.node").open, "function");
 

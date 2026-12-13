@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
-import type { createWorker } from "../packages/go-content-mapper/dist/runtime/worker-session.js";
-import type { Report } from "./report.ts";
-import { command } from "./runner.ts";
+import type { createWorker } from "../../packages/go-content-mapper/dist/runtime/worker-session.js";
+import type { Report } from "../core/report.ts";
+import { command } from "../core/runner.ts";
 
 type Worker = ReturnType<typeof createWorker>;
 

@@ -1,4 +1,4 @@
-package typescript
+package bench
 
 import (
 	"fmt"
@@ -12,6 +12,7 @@ import (
 	"golang.org/x/tools/go/packages"
 
 	"github.com/miinhho/go-mapper/internal/analyzer"
+	"github.com/miinhho/go-mapper/internal/typescript"
 )
 
 // Isolate declaration analysis from the Go toolchain, file I/O and process startup.
@@ -53,7 +54,7 @@ func BenchmarkDeclarations(b *testing.B) {
 				pkg := analyzer.New(checkedPackage)
 				for _, file := range files {
 					analysis := pkg.Analyze(file)
-					result := Render(analysis)
+					result := typescript.Render(analysis)
 					if len(result.Names) != shape.functions || len(result.Mappings) == 0 {
 						b.Fatal("missing declarations")
 					}

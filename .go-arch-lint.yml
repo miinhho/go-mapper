@@ -1,5 +1,6 @@
 version: 3
-workdir: internal
+workdir: .
+exclude: [.go-mapper, node_modules, packages, examples, tests, bench, dist]
 
 excludeFiles:
   - '.*_test\.go$'
@@ -14,15 +15,25 @@ vendors:
   connect: { in: ["connectrpc.com/connect/v2", "connectrpc.com/connect/v2/**"] }
 
 components:
-  contract: { in: contract }
-  analyzer: { in: analyzer }
-  typescript: { in: typescript }
-  schema: { in: protobuf }
-  codec: { in: codec }
-  binding: { in: binding }
-  worker: { in: worker }
+  command: { in: cmd/analyze }
+  mapper: { in: internal/mapper }
+  workergen: { in: internal/workergen }
+  contract: { in: internal/contract }
+  analyzer: { in: internal/analyzer }
+  typescript: { in: internal/typescript }
+  schema: { in: internal/protobuf }
+  codec: { in: internal/codec }
+  binding: { in: internal/binding }
+  worker: { in: internal/worker }
 
 deps:
+  command:
+    mayDependOn: [mapper]
+  mapper:
+    mayDependOn: [analyzer, typescript, workergen]
+  workergen:
+    mayDependOn: [analyzer, contract, schema]
+    canUse: [tools]
   analyzer:
     mayDependOn: [contract]
     canUse: [tools]

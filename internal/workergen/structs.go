@@ -1,4 +1,4 @@
-package main
+package workergen
 
 import "github.com/miinhho/go-mapper/internal/contract"
 

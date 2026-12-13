@@ -1,15 +1,14 @@
-package main
+package mapper
 
 import (
 	"encoding/json"
 	"errors"
-
 	"io"
 
 	"github.com/miinhho/go-mapper/internal/analyzer"
 )
 
-func serveEditor(input io.Reader, output io.Writer) error {
+func ServeEditor(input io.Reader, output io.Writer) error {
 	decoder, encoder := json.NewDecoder(input), json.NewEncoder(output)
 	var session analyzer.Loader
 	for {

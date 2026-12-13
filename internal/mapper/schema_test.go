@@ -1,11 +1,10 @@
-package main
+package mapper_test
 
 import (
 	"encoding/base64"
 	"go/token"
 	"go/types"
 	"strings"
-
 	"testing"
 
 	"golang.org/x/tools/go/packages"

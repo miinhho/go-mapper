@@ -2,7 +2,7 @@ build --enable_platform_specific_config
 build:linux --cxxopt=-std=c++17
 build:macos --cxxopt=-std=c++17
 # Bindgen needs Clang resource headers in the C++ toolchain inputs.
-build:macos --extra_toolchains=@llvm_toolchain//:all
+build:macos --extra_toolchains=@macos_cc//:all
 # Keep build-time proc macros loadable by the macOS 27 dynamic linker.
 build:macos --@rules_rust//:extra_exec_rustc_flags=-Cstrip=none
 build:windows --cxxopt=/std:c++17 --cxxopt=/EHsc

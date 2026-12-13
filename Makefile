@@ -1,5 +1,13 @@
 .DEFAULT_GOAL := verify
 
+.PHONY: build-release pack
+
+build-release:
+	npm run build:release
+
+pack: build-release
+	npm run pack:verify
+
 .PHONY: test-unit test-e2e stress stress-concurrency stress-memory stress-lifecycle stress-recovery
 
 .PHONY: verify build check test test-go test-types race lint lint-arch fmt bench bench-go bench-ts bench-integration bench-compare

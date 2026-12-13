@@ -1,0 +1,83 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish verified packages to npm from main
+        required: true
+        default: false
+        type: boolean
+      version:
+        description: Exact package version to confirm publishing
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-release
+  cancel-in-progress: false
+
+jobs:
+  pack:
+    name: Verify release archives
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      version: ${{ steps.manifest.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.27.x"
+      - id: manifest
+        env:
+          PUBLISH: ${{ inputs.publish }}
+          EXPECTED: ${{ inputs.version }}
+        run: |
+          version=$(node -p 'require("./packages/go-content-mapper/package.json").version')
+          if [[ "$PUBLISH" == true ]]; then
+            test "$GITHUB_REF" = refs/heads/main
+            test "$version" = "$EXPECTED"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - run: npm ci
+      - run: make pack
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm-archives
+          path: dist/npm/archives/*.tgz
+          if-no-files-found: error
+
+  publish:
+    name: Publish verified packages
+    needs: pack
+    if: inputs.publish && github.ref == 'refs/heads/main' && inputs.version == needs.pack.outputs.version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: npm-archives
+      - name: Publish analyzers before the mapper
+        env:
+          VERSION: ${{ needs.pack.outputs.version }}
+        run: |
+          set -euo pipefail
+          for archive in go-content-mapper-{linux,darwin,win32}-{x64,arm64}-"$VERSION".tgz "go-content-mapper-$VERSION.tgz"; do
+            npm publish "./$archive" --access public --ignore-scripts
+          done

@@ -128,10 +128,21 @@ npm run verify
 steps as CI. Use `npm run format` to apply formatting.
 
 `npm run build` stages a host analyzer alongside the portable Go sources.
-For a multi-platform tarball, run `npm run build:release` instead. It builds
-Linux, macOS and Windows analyzers for x64 and arm64. Other hosts compile
-the analyzer from source on demand. Analyzing Go packages still requires Go.
-Use `npm pack --workspace go-content-mapper` to create a local tarball.
+Use `npm pack --workspace go-content-mapper` for local development.
+For release archives, `make pack` stages and verifies the main package and
+six version-matched optional packages under `dist/npm/archives`. npm selects
+the analyzer for Linux, macOS or Windows on x64 or arm64. Missing optional
+binaries are built from source on demand. Go is required for analysis and
+worker builds. Create release archives on Ubuntu to preserve executable bits.
+
+`make bench` saves raw Go, TypeScript and worker samples to `.go-mapper/bench`.
+Run a single suite with `make bench-go`, `make bench-ts` or `make bench-integration`.
+Compare matching reports with `make bench-compare BASE=before.json CURRENT=after.json`.
+
+Run `make stress` manually or choose `stress-concurrency`, `stress-memory`,
+`stress-lifecycle` or `stress-recovery`. Tune the load with `STRESS_ROUNDS`,
+`STRESS_CONCURRENCY`, `STRESS_CYCLES` and `STRESS_BYTES`. Memory samples
+describe the run and do not establish a leak threshold.
 
 ## Call deadlines
 

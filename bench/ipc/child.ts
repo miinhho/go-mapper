@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { startWorker, invokeWorker } from "../packages/go-content-mapper/dist/runtime/worker-process.js";
+import { startWorker, invokeWorker } from "../../packages/go-content-mapper/dist/runtime/worker-process.js";
 
 // Fresh Node and peer processes keep the clocks, warmup and trace files independent.
 const [binary, directory, method, input, output, count] = process.argv.slice(2);

@@ -1,17 +1,19 @@
 import assert from "node:assert/strict";
+
 import { create, createFileRegistry, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { FileDescriptorProtoSchema } from "@bufbuild/protobuf/wkt";
-import type { WorkerModule } from "../packages/go-content-mapper/dist/contract.js";
-import { compileSignature } from "../packages/go-content-mapper/dist/types/compile.js";
-import { protobufClient } from "../packages/go-content-mapper/dist/runtime/client.js";
-import { invokeWorker, startWorker } from "../packages/go-content-mapper/dist/runtime/worker-process.js";
-import type { Report } from "./report.ts";
 
-export async function stages(
-  binary: string,
-  module: WorkerModule,
-  { warmup, rounds }: { warmup: number; rounds: number },
-) {
+import type { WorkerModule } from "../../packages/go-content-mapper/dist/contract.js";
+import { compileSignature } from "../../packages/go-content-mapper/dist/types/compile.js";
+import { protobufClient } from "../../packages/go-content-mapper/dist/runtime/client.js";
+import { invokeWorker, startWorker } from "../../packages/go-content-mapper/dist/runtime/worker-process.js";
+
+import type { Sampling } from "../core/runner.ts";
+import { measureBatch } from "../core/measure.ts";
+import type { Report } from "../core/report.ts";
+
+export async function stages(binary: string, module: WorkerModule, sampling: Sampling) {
+  const { warmup, rounds } = sampling;
   const descriptor = fromBinary(FileDescriptorProtoSchema, Buffer.from(module.schema, "base64"));
   const service = createFileRegistry(descriptor, () => undefined).getService("gomapper.Worker");
   assert.ok(service);
@@ -110,18 +112,7 @@ export async function stages(
     ["requestEncode", encode],
     ["responseDecode", decode],
   ] as const) {
-    const times: number[] = [];
-    for (let i = -warmup; i < rounds; i++) {
-      const start = process.hrtime.bigint();
-      for (let j = 0; j < 1000; j++) {
-        op();
-      }
-      const elapsed = Number(process.hrtime.bigint() - start);
-      if (i >= 0) {
-        times.push(elapsed / 1000);
-      }
-    }
-    samples["stage." + name + ".ns"] = times;
+    samples["stage." + name + ".ns"] = measureBatch(sampling, 1000, op);
   }
   return samples;
 }

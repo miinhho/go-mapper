@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, expect, onTestFinished } from "vitest";
-import { collect } from "../../bench/ipc.ts";
+import { collect } from "../../bench/ipc/trace.ts";
 
 function fixture() {
   const dir = mkdtempSync(join(tmpdir(), "mapper-test-clock-"));
@@ -37,4 +37,10 @@ test("rejects missing or misordered samples rather than aligning different calls
   expect(() => collect(dir, 2, 1, true, false)).toThrow(/accept/);
   put("accept", "4\n103");
   expect(() => collect(dir, 2, 1, true, false)).toThrow(/request/);
+});
+
+test("rejects blank trace fields before coercing timestamps", () => {
+  const { dir, put } = fixture();
+  put("accept", "\n104");
+  expect(() => collect(dir, 2, 1, true, false)).toThrow(/accept/);
 });

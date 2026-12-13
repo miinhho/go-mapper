@@ -3,9 +3,12 @@ import { execFileSync } from "node:child_process";
 import { copyFile, mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { build } from "esbuild";
 import { goModulePlugin } from "go-content-mapper/esbuild";
-import type { Report } from "./report.ts";
+
+import type { Sampling } from "../core/runner.ts";
+import type { Report } from "../core/report.ts";
 
 const packages = ["left", "right", "jobs"];
 const node = process.env.JS_BINARY__NODE_BINARY ?? process.execPath;
@@ -16,11 +19,11 @@ async function prepare(root: string) {
     "module github.com/miinhho/go-mapper/bench/fixture/groups\n\ngo 1.26.0\n",
   );
   await mkdir(join(root, "pool"));
-  await copyFile(new URL("./fixture/groups/pool/pool.go", import.meta.url), join(root, "pool/pool.go"));
-  await copyFile(new URL("./fixture/groups/app.mjs", import.meta.url), join(root, "app.mjs"));
+  await copyFile(new URL("../fixture/groups/pool/pool.go", import.meta.url), join(root, "pool/pool.go"));
+  await copyFile(new URL("../fixture/groups/app.mjs", import.meta.url), join(root, "app.mjs"));
   for (const name of packages) {
     await mkdir(join(root, name));
-    await copyFile(new URL("./fixture/groups/api.go", import.meta.url), join(root, name, "api.go"));
+    await copyFile(new URL("../fixture/groups/api.go", import.meta.url), join(root, name, "api.go"));
   }
 }
 
@@ -81,7 +84,7 @@ async function compile(root: string, mode: "shared" | "isolated", samples: Repor
   };
 }
 
-export async function groups({ warmup, rounds }: { warmup: number; rounds: number }) {
+export async function groups({ warmup, rounds }: Sampling) {
   const root = await mkdtemp(join(tmpdir(), "go-mapper-groups-"));
   const samples: Report["samples"] = {};
   try {

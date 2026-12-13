@@ -1,18 +1,30 @@
 import assert from "node:assert/strict";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+
 import { analyzeRevision } from "../packages/go-content-mapper/dist/compiler/analyze.js";
 import { executable } from "../packages/go-content-mapper/dist/compiler/workspace.js";
 import { buildWorker } from "../packages/go-content-mapper/dist/compiler/worker-build.js";
 import { createWorker } from "../packages/go-content-mapper/dist/runtime/worker-session.js";
-import { sampleCalls, source } from "./integration.ts";
-import { summarize, type Report } from "./report.ts";
-import { command, makeReport, goCount, goDurationMs, options, parseGo, save, workspace } from "./runner.ts";
+
+import { sampleCalls } from "./integration/calls.ts";
+import { summarize, type Report } from "./core/report.ts";
+import {
+  callsFixture,
+  command,
+  makeReport,
+  goCount,
+  goDurationMs,
+  options,
+  save,
+  workspace,
+} from "./core/runner.ts";
+import { parseGo } from "./core/go-output.ts";
 
 const root = resolve(workspace, ".go-mapper", "bench");
 const host = makeReport("pair");
 assert.match(host.revision, /^[a-f0-9]{40}$/, "Snapshot and compare from a clean checkout");
-const revision = analyzeRevision(source);
+const revision = analyzeRevision(callsFixture);
 const workload = {
   bench: command("git", "rev-parse", "HEAD:bench"),
   client: command("git", "rev-parse", "HEAD:packages/go-content-mapper/src"),

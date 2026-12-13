@@ -61,7 +61,10 @@ bazel_dep(name = "toolchains_llvm", version = "1.13.0")
 llvm = use_extension("@toolchains_llvm//toolchain/extensions:llvm.bzl", "llvm")
 # Use Apple's linker for the SDK's text-based system libraries.
 llvm.toolchain(
-    llvm_version = "17.0.6",
+    llvm_versions = {
+        "": "17.0.6",
+        "darwin-aarch64": "22.1.8",
+    },
     linker = {"darwin-aarch64": "auto"},
 )
 use_repo(llvm, "llvm_toolchain", "llvm_toolchain_llvm")

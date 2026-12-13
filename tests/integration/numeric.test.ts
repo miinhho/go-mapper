@@ -31,7 +31,7 @@ func Point(n rune) rune {return n}
 import { Add, Echo, Large, Octet, Point, type Sample } from "./values.go";
 import {int32,uint8,type uint16,type uint64,type int8,type float32} from "go-content-mapper/types";
 export const inferred = await Add(10,20);
-export const n: int32 = inferred;
+const n: int32 = inferred;
 const primitive: number = n;
 const b: uint8 = await Octet(255);
 const r: int32 = await Point(65);
@@ -65,7 +65,11 @@ console.log("ok");`,
   tsc("--declaration", "--emitDeclarationOnly");
   await put(
     "dist/check.mts",
-    'import {n} from "./main.js"; import type {int32} from "go-content-mapper/types"; const count: int32=n;',
+    `import { inferred } from "./main.js";
+import type { int32, uint8 } from "go-content-mapper/types";
+const count: int32 = inferred;
+// @ts-expect-error the inferred result retains its specific Go brand
+const wrong: uint8 = inferred;`,
   );
   tsc("--ignoreConfig", "--strict", "--module", "nodenext", "--noEmit", "dist/check.mts");
   expect(dev()).toBe("ok");

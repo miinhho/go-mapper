@@ -2,6 +2,7 @@ import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { inject, expect, onTestFinished } from "vitest";
+import { installConsumer } from "./installed-consumer.js";
 import { runNode } from "./process.js";
 
 export async function consumer() {
@@ -21,7 +22,13 @@ export async function consumer() {
   if (!npm) {
     throw new Error("Run the consumer suite through npm");
   }
-  await cp(inject("installedConsumer"), directory, { recursive: true, verbatimSymlinks: true });
+  const installed = inject("installedConsumer");
+  if (installed) {
+    await cp(installed, directory, { recursive: true, verbatimSymlinks: true });
+  } else {
+    // Direct Vitest runs can select one file without the E2E global setup.
+    await installConsumer(directory, npm);
+  }
   await put(
     "tsconfig.json",
     JSON.stringify({

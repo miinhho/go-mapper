@@ -6,7 +6,7 @@ import { root, runNode } from "./process.js";
 
 declare module "vitest" {
   export interface ProvidedContext {
-    installedConsumer: string;
+    installedConsumer?: string;
   }
 }
 
@@ -18,6 +18,17 @@ export default async function setup(project: TestProject) {
   const directory = await mkdtemp(join(tmpdir(), "go mapper install-"));
   const cleanup = () => rm(directory, { recursive: true, force: true, maxRetries: 4 });
 
+  try {
+    await installConsumer(directory, npm);
+    project.provide("installedConsumer", directory);
+    return cleanup;
+  } catch (error) {
+    await cleanup();
+    throw error;
+  }
+}
+
+export async function installConsumer(directory: string, npm: string) {
   function run(args: string[], cwd = directory) {
     const result = runNode(args, { cwd });
     if (result.status !== 0) {
@@ -26,30 +37,23 @@ export default async function setup(project: TestProject) {
     return result.stdout.trim();
   }
 
-  try {
-    const archive = run(
-      [npm, "pack", "--silent", "--pack-destination", directory],
-      join(root, "packages/go-content-mapper"),
-    );
-    const { devDependencies } = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
-    await writeFile(
-      join(directory, "package.json"),
-      JSON.stringify({
-        name: "fixture",
-        private: true,
-        scripts: { build: "go-mapper build" },
-        type: "module",
-        devDependencies: {
-          typescript: devDependencies.typescript,
-          "@types/node": devDependencies["@types/node"],
-        },
-      }),
-    );
-    run([npm, "install", "--ignore-scripts", "--no-audit", "--no-fund", "--prefer-offline", "./" + archive]);
-    project.provide("installedConsumer", directory);
-    return cleanup;
-  } catch (error) {
-    await cleanup();
-    throw error;
-  }
+  const archive = run(
+    [npm, "pack", "--silent", "--pack-destination", directory],
+    join(root, "packages/go-content-mapper"),
+  );
+  const { devDependencies } = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
+  await writeFile(
+    join(directory, "package.json"),
+    JSON.stringify({
+      name: "fixture",
+      private: true,
+      scripts: { build: "go-mapper build" },
+      type: "module",
+      devDependencies: {
+        typescript: devDependencies.typescript,
+        "@types/node": devDependencies["@types/node"],
+      },
+    }),
+  );
+  run([npm, "install", "--ignore-scripts", "--no-audit", "--no-fund", "--prefer-offline", "./" + archive]);
 }

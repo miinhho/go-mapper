@@ -36,6 +36,6 @@ test("every representable float32 survives including signed zero and NaN", () =>
     fc.property(fc.float(), (value) => {
       expect(float32(value)).toBe(value);
     }),
-    sampling,
+    { ...sampling, examples: [[NaN], [-0]] },
   );
 });

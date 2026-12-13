@@ -60,6 +60,7 @@ js_library(
         "tsconfig.json",
         "vitest.config.ts",
         "vitest.e2e.config.ts",
+        "vitest.mutation.config.ts",
         "//tools/release:verify_ts",
     ],
 )
@@ -106,7 +107,6 @@ stryker.stryker_binary(
         ":node_modules",
         ":test_sources",
         "stryker.config.json",
-        "vitest.mutation.config.ts",
         "//packages/go-content-mapper:node_modules",
         "//packages/go-content-mapper:test_sources",
         "//packages/go-content-mapper:manifest",

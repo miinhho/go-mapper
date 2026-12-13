@@ -36,3 +36,13 @@ func Hold() {
 func Blocked() int32 { return blocked.Load() }
 
 func Crash() { os.Exit(17) }
+
+// Trigger the crash from inside the worker when no slot remains for another RPC.
+func CrashWhenBlocked(count int32) {
+	go func() {
+		for blocked.Load() < count {
+			time.Sleep(time.Millisecond)
+		}
+		Crash()
+	}()
+}

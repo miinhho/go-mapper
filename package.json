@@ -15,6 +15,7 @@
     "test": "npm run build && npm run test:built",
     "test:built": "npm run test:unit && npm run test:e2e",
     "test:unit": "vitest run tests/unit && npm run test:go",
+    "test:shm": "node native/shm/run.ts test",
     "test:e2e": "vitest run tests/integration",
     "test:types": "vitest run --typecheck.only",
     "test:go": "go test ./internal/... ./cmd/... ./tests/...",

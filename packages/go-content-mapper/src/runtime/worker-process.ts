@@ -9,6 +9,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
+import type { SharedOptions, prepareShared } from "./shared-session.js";
+
 export type WorkerClient = (
   name: string,
   args: Record<string, unknown>,
@@ -45,8 +47,8 @@ function disconnected(error: unknown): boolean {
 function monitor(
   child: ChildProcessByStdio<Writable, null, null>,
   controller: AbortController,
-  agent: Agent,
   onExit: () => void,
+  release: () => Promise<void>,
 ) {
   child.stdin.on("error", () => {});
   let failure: Error | undefined;
@@ -57,9 +59,10 @@ function monitor(
     child.once("close", (code, signal) => {
       failure ??= new Error("Go worker stopped (" + (signal ?? code) + ")");
       controller.abort(failure);
-      agent.destroy();
       onExit();
-      done();
+      void release()
+        .catch((error) => process.emitWarning(error))
+        .finally(done);
     });
   });
   const shutdown = async () => {
@@ -111,52 +114,84 @@ export async function startWorker(
   binary: string,
   createClient: ClientFactory,
   onExit: () => void,
+  shared?: SharedOptions,
 ): Promise<WorkerSession> {
   const directory = await mkdtemp(join(tmpdir(), "go-mapper-session-"));
   const ready = join(directory, "ready");
   const token = randomBytes(24).toString("hex");
-  const agent = new Agent({ keepAlive: true });
   const controller = new AbortController();
   const started = performance.now();
-  const child = spawn(binary, [], {
-    cwd: process.cwd(),
-    windowsHide: true,
-    env: { ...process.env, GO_MAPPER_READY: ready, GO_MAPPER_TOKEN: token },
-    stdio: ["pipe", "inherit", "inherit"],
-  });
-  const { stop, checkFailure } = monitor(child, controller, agent, onExit);
-
-  const removeReadiness = async () => {
+  let channel: Awaited<ReturnType<typeof prepareShared>> | undefined;
+  let agent: Agent | undefined;
+  let monitorState: ReturnType<typeof monitor> | undefined;
+  let sharedDir: string | undefined;
+  const removeReady = async () => {
     await rm(ready, { force: true });
     await rm(ready + ".tmp", { force: true });
     await rmdir(directory);
   };
-
-  let cleanupStarted = false;
+  let removing = false;
+  const release = async () => {
+    agent?.destroy();
+    channel?.dispose();
+    if (sharedDir) {
+      await rm(sharedDir, { recursive: true, force: true, maxRetries: 3 });
+    }
+  };
 
   try {
+    if (shared) {
+      const { prepareShared } = await import("./shared-session.js");
+      sharedDir = await mkdtemp(join(tmpdir(), "gm-"));
+      channel = await prepareShared(shared, sharedDir, token);
+    }
+    const env: NodeJS.ProcessEnv = { ...process.env, GO_MAPPER_READY: ready, GO_MAPPER_TOKEN: token };
+    delete env.GO_MAPPER_SHM_DIR;
+    delete env.GO_MAPPER_SHM_NOTIFY;
+    delete env.GO_MAPPER_SHM_ADDON;
+    Object.assign(env, channel?.env);
+    const child = spawn(binary, [], {
+      cwd: process.cwd(),
+      windowsHide: true,
+      env,
+      stdio: ["pipe", "inherit", "inherit"],
+    });
+    monitorState = monitor(child, controller, onExit, release);
+    const { stop, checkFailure } = monitorState;
     const address = await waitForAddress(ready, started, checkFailure);
     const startupMs = performance.now() - started;
-    const baseUrl = "http://" + address;
-    const authorization = "Bearer " + token;
-    const send = await createClient(baseUrl, agent, authorization);
+    let send: WorkerClient;
+    if (channel) {
+      if (address !== "shm") {
+        throw new Error("Go worker does not support shared messaging. Rebuild its executable.");
+      }
+      send = await channel.attach((error) => {
+        onExit();
+        controller.abort(error);
+        void stop();
+      });
+    } else {
+      agent = new Agent({ keepAlive: true });
+      send = await createClient("http://" + address, agent, "Bearer " + token);
+    }
     checkFailure();
-    // Keep ownership until cleanup succeeds so a rejected startup cannot orphan the child.
-    cleanupStarted = true;
-    await removeReadiness();
+    removing = true;
+    await removeReady();
     checkFailure();
     child.unref();
     if (child.stdin instanceof Socket) {
       child.stdin.unref();
     }
-
     return { pid: child.pid, signal: controller.signal, send, stop, startupMs };
   } catch (error) {
-    await stop();
-    if (!cleanupStarted) {
-      await removeReadiness().catch((cleanupError) => process.emitWarning(cleanupError));
+    if (monitorState) {
+      await monitorState.stop();
+    } else {
+      await release();
     }
-
+    if (!removing) {
+      await removeReady().catch((err) => process.emitWarning(err));
+    }
     throw error;
   }
 }

@@ -35,7 +35,7 @@ stress-concurrency stress-memory stress-lifecycle stress-recovery stress-deadlin
 	node --expose-gc stress/run.ts $(patsubst stress-%,%,$@)
 
 race:
-	go test -race ./internal/binding ./internal/codec
+	go test -race ./internal/binding ./internal/codec ./internal/worker
 
 lint-arch:
 	npm run lint:arch
@@ -61,3 +61,17 @@ bench-snapshot: build
 
 bench-pair: build
 	node bench/pair.ts compare "$(BASE)" "$(CURRENT)"
+
+.PHONY: build-shm test-shm bench-shm stress-shm
+build-shm: build
+	node native/shm/build.ts
+	node native/shm/check.ts
+
+test-shm: build-shm
+	npm run test:shm
+
+stress-shm: build-shm
+	node native/shm/run.ts stress
+
+bench-shm: build-shm
+	node bench/messaging.ts

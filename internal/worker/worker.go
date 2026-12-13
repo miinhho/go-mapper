@@ -14,6 +14,9 @@ import (
 const maxPayload = 1 << 20
 
 func Serve(functions []binding.Function, schema string) error {
+	if dir := os.Getenv("GO_MAPPER_SHM_DIR"); dir != "" {
+		return serveShared(dir, functions, schema)
+	}
 	router := http.NewServeMux()
 	if err := MountConnect(router, functions, schema); err != nil {
 		return err
@@ -34,11 +37,7 @@ func Serve(functions []binding.Function, schema string) error {
 			router.ServeHTTP(w, r)
 		}),
 	}
-	ready := os.Getenv("GO_MAPPER_READY")
-	if err := os.WriteFile(ready+".tmp", []byte(listener.Addr().String()), 0600); err != nil {
-		return err
-	}
-	if err := os.Rename(ready+".tmp", ready); err != nil {
+	if err := publishReady(listener.Addr().String()); err != nil {
 		return err
 	}
 	go func() {
@@ -50,4 +49,12 @@ func Serve(functions []binding.Function, schema string) error {
 		return err
 	}
 	return nil
+}
+
+func publishReady(value string) error {
+	ready := os.Getenv("GO_MAPPER_READY")
+	if err := os.WriteFile(ready+".tmp", []byte(value), 0600); err != nil {
+		return err
+	}
+	return os.Rename(ready+".tmp", ready)
 }

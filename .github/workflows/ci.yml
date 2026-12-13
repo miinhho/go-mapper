@@ -49,6 +49,8 @@ jobs:
             target: test-types
           - name: E2E tests
             target: test-e2e
+          - name: Shared memory E2E
+            target: test-shm
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

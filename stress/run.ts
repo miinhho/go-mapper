@@ -133,15 +133,21 @@ async function lifecycle() {
 async function recovery() {
   for (let i = 0; i < cycles; i++) {
     const first = await pid();
-    const pending = Promise.allSettled(Array.from({ length: parallel }, () => call("Hold", [])));
-    const deadline = performance.now() + 5_000;
-
-    while ((await call("Blocked", [])) !== parallel) {
-      assert(performance.now() < deadline, "Timed out waiting for in-flight calls");
-      await delay(10);
+    const saturate = process.env.GO_MAPPER_SHM_ADDON && parallel >= 16;
+    if (saturate) {
+      await call("CrashWhenBlocked", [16]);
     }
+    const pending = Promise.allSettled(Array.from({ length: parallel }, () => call("Hold", [])));
+    if (!saturate) {
+      const deadline = performance.now() + 5_000;
 
-    await assert.rejects(call("Crash", []));
+      while ((await call("Blocked", [])) !== parallel) {
+        assert(performance.now() < deadline, "Timed out waiting for in-flight calls");
+        await delay(10);
+      }
+
+      await assert.rejects(call("Crash", []));
+    }
     for (const result of await pending) {
       assert.equal(result.status, "rejected");
       assert.notEqual(result.reason?.name, "TimeoutError");

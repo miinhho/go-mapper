@@ -26,7 +26,12 @@ import (
 
 func PID() int32 { return int32(os.Getpid()) }
 
-func Block(ctx context.Context) { <-ctx.Done() }
+func Block(ctx context.Context) {
+  select {
+  case <-ctx.Done():
+  case <-time.After(8 * time.Second):
+  }
+}
 
 func Slow(ctx context.Context) (int32, error) {
   select {
@@ -46,12 +51,16 @@ import { Block, PID, Slow } from "./timer/timer.go";
 if (process.argv[2] === "project") {
   await assert.rejects(Slow(), { name: "TimeoutError" }, "Slow should hit the project deadline");
 } else {
-  assert.equal(await Slow(), 42, "Slow should complete with the environment override");
   // Check worker reuse with the override so PID replies have time to arrive under load.
   const pid = await PID();
-  await assert.rejects(Block(), { name: "TimeoutError" }, "blocked call should hit the override deadline");
+  const [result] = await Promise.all([
+    Slow(),
+    assert.rejects(Block(), { name: "TimeoutError" }, "blocked call should hit the override deadline"),
+  ]);
+  assert.equal(result, 42, "Slow should complete with the environment override");
   assert.equal(await PID(), pid, "worker PID after the timeout");
 }
+console.log("verified");
 `,
   );
 
@@ -60,12 +69,14 @@ if (process.argv[2] === "project") {
     const args = ["--import", hook, entry];
     const timedOut = runNode([...args, "project"], { cwd: directory, env });
     expect(timedOut.status, entry + " project deadline:\n" + timedOut.stderr).toBe(0);
+    expect(timedOut.stdout.trim(), entry + " project deadline").toBe("verified");
 
     const overridden = runNode([...args, "override"], {
       cwd: directory,
       env: { ...env, GO_MAPPER_CALL_TIMEOUT_MS: "5000" },
     });
     expect(overridden.status, entry + " environment override:\n" + overridden.stderr).toBe(0);
+    expect(overridden.stdout.trim(), entry + " environment override").toBe("verified");
   }
 
   check("src/main.ts", "go-content-mapper/register", { ...process.env });

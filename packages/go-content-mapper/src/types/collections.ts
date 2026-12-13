@@ -1,3 +1,4 @@
+import type { Value } from "./signature.js";
 import type { Codec } from "./codec.js";
 import { checkedKey, checkedList, checkedMap, checkedObject, present, type Path } from "./validation.js";
 
@@ -76,18 +77,22 @@ export function dictionary(element: Codec): Codec {
       const message = checkedObject(value, path);
       const entries = checkedList(message.values, path);
 
-      // Preserve arbitrary Go keys such as "__proto__" as own properties.
-      return Object.fromEntries(
-        entries.map((item) => {
-          const entry = checkedObject(item, path);
-          const key = checkedKey(present(entry, "field1"), path);
+      const result: Record<string, Value> = {};
+      for (const item of entries) {
+        const entry = checkedObject(item, path);
+        const key = checkedKey(present(entry, "field1"), path);
+        if (Object.hasOwn(result, key)) {
+          throw new TypeError(`${path} has duplicate map key ${JSON.stringify(key)}`);
+        }
 
-          path.parts.push(key);
-          const result = element.decode(present(entry, "field0"), path);
-          path.parts.pop();
-          return [key, result];
-        }),
-      );
+        path.parts.push(key);
+        const value = element.decode(present(entry, "field0"), path);
+        path.parts.pop();
+
+        // Define an own property even for "__proto__", just like Object.fromEntries.
+        Object.defineProperty(result, key, { value, enumerable: true, writable: true, configurable: true });
+      }
+      return result;
     },
   };
 }

@@ -135,25 +135,28 @@ type member struct {
 // Use the analyzer's exact path: two embedded structs can promote fields
 // with identical Go names but distinct property tags. Only value embeds
 // are traversable without allocating or losing a nil parent.
-func resolveField(target reflect.Type, field contract.Field) (reflect.StructField, bool) {
+func resolveField(target reflect.Type, field contract.Field) (reflect.Type, error) {
 	if len(field.Index) == 0 {
-		sf, ok := target.FieldByName(field.GoName)
-		return sf, ok && sf.IsExported() && len(sf.Index) == 1
+		return nil, fmt.Errorf("missing index path for field %q", field.GoName)
 	}
 
-	var sf reflect.StructField
 	for depth, index := range field.Index {
 		if target.Kind() != reflect.Struct || index < 0 || index >= target.NumField() {
-			return reflect.StructField{}, false
+			break
 		}
-		sf = target.Field(index)
-		if depth < len(field.Index)-1 && !sf.Anonymous {
-			return reflect.StructField{}, false
+		sf := target.Field(index)
+		if depth == len(field.Index)-1 {
+			if sf.IsExported() && sf.Name == field.GoName {
+				return sf.Type, nil
+			}
+			break
+		}
+		if !sf.Anonymous {
+			break
 		}
 		target = sf.Type
 	}
-	sf.Index = slices.Clone(field.Index)
-	return sf, sf.IsExported() && sf.Name == field.GoName
+	return nil, fmt.Errorf("invalid index path %v for field %q", field.Index, field.GoName)
 }
 
 func (p compiler) compileStruct(typ contract.Value, target reflect.Type, desc protoreflect.MessageDescriptor) (conversion, error) {
@@ -163,15 +166,15 @@ func (p compiler) compileStruct(typ contract.Value, target reflect.Type, desc pr
 	}
 	members := make([]member, len(typ.Fields))
 	for i, field := range typ.Fields {
-		sf, ok := resolveField(target, field)
-		if !ok {
-			return conversion{}, fmt.Errorf("%v: invalid field %q", target, field.GoName)
+		fieldType, err := resolveField(target, field)
+		if err != nil {
+			return conversion{}, fmt.Errorf("%v: %w", target, err)
 		}
-		c, err := p.compile(field.Value, sf.Type, fields.Get(i))
+		c, err := p.compile(field.Value, fieldType, fields.Get(i))
 		if err != nil {
 			return conversion{}, fmt.Errorf("field %q: %w", field.Name, err)
 		}
-		members[i] = member{c, sf.Index, field.Name}
+		members[i] = member{c, slices.Clone(field.Index), field.Name}
 	}
 	wrap := recordEncoder(desc)
 	return conversion{

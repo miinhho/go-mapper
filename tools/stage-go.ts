@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { architectures, buildAnalyzer, platforms } from "./platforms.ts";
 import { cpSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,31 +15,6 @@ for (const name of ["go.mod", "go.sum", "internal", "cmd/analyze"]) {
   });
 }
 
-const hosts = [
-  ["linux", "linux"],
-  ["darwin", "darwin"],
-  ["win32", "windows"],
-] as const;
-const architectures = [
-  ["x64", "amd64"],
-  ["arm64", "arm64"],
-] as const;
-const all = process.argv.includes("--all");
-for (const [platform, GOOS] of hosts) {
-  for (const [arch, GOARCH] of architectures) {
-    if (!all && (platform !== process.platform || arch !== process.arch)) {
-      continue;
-    }
-    const name = platform === "win32" ? "analyzer.exe" : "analyzer";
-    const binary = join(output, platform + "-" + arch, name);
-    execFileSync(
-      "go",
-      ["build", "-mod=readonly", "-trimpath", "-ldflags=-s -w", "-o", binary, "./cmd/analyze"],
-      {
-        cwd: output,
-        env: { ...process.env, GOOS, GOARCH, CGO_ENABLED: "0", GOWORK: "off" },
-        stdio: "inherit",
-      },
-    );
-  }
+if (platforms.some((p) => p === process.platform) && architectures.some((a) => a === process.arch)) {
+  buildAnalyzer(output, join(output, process.platform + "-" + process.arch), process.platform, process.arch);
 }

@@ -39,6 +39,7 @@ async function fixture() {
     send: async () => undefined,
     signal: new AbortController().signal,
     startupMs: 3,
+    callTimeoutMs: 10_000,
     stop: async () => {},
   }));
 
@@ -70,6 +71,7 @@ test("replaced workers are retained until their last call completes", async () =
   const sent = Promise.withResolvers<void>();
   start.mockResolvedValueOnce({
     startupMs: 0,
+    callTimeoutMs: 10_000,
     signal: new AbortController().signal,
     stop: async () => {},
     send: () => {

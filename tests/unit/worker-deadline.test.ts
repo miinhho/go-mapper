@@ -22,7 +22,7 @@ function fixture() {
     }
     return 30;
   };
-  const worker: WorkerSession = { signal: session.signal, send, stop, startupMs: 0 };
+  const worker: WorkerSession = { signal: session.signal, send, stop, startupMs: 0, callTimeoutMs: 10_000 };
   return { call: (name: string) => invokeWorker(worker, name, {}), session, stop };
 }
 

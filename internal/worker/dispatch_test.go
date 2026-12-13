@@ -24,7 +24,7 @@ func fixture(t *testing.T, target func(context.Context, []byte) ([]byte, error))
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := compile([]binding.Function{{Signature: sig, Target: target}}, schema)
+	d, err := compile(Package{Functions: []binding.Function{{Signature: sig, Target: target}}, Schema: schema})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestEmptyResponseCanCommitNilLoan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := compile([]binding.Function{{Signature: sig, Target: func() {}}}, schema)
+	d, err := compile(Package{Functions: []binding.Function{{Signature: sig, Target: func() {}}}, Schema: schema})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func TestOptionalFieldsStillRequireArguments(t *testing.T) {
 		t.Fatal(err)
 	}
 	fn := binding.Function{Signature: sig, Target: func(value int32) int32 { return value }}
-	d, err := compile([]binding.Function{fn}, schema)
+	d, err := compile(Package{Functions: []binding.Function{fn}, Schema: schema})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,11 +229,36 @@ func TestNestedRequiredFieldKeepsStrictCodec(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := compile(nil, base64.StdEncoding.EncodeToString(wire))
+	d, err := compile(Package{Schema: base64.StdEncoding.EncodeToString(wire)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if d.decode.AllowPartial || d.encode.AllowPartial {
 		t.Fatal("required input or output might be skipped")
+	}
+}
+
+func TestDispatchAcrossPackageSchemas(t *testing.T) {
+	pkg := func(path, kind string, target any) Package {
+		sig := contract.Signature{Name: "Parse", Result: contract.Value{Kind: kind}}
+		schema, err := protobuf.Schema([]contract.Signature{sig})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return Package{Path: path, Functions: []binding.Function{{Signature: sig, Target: target}}, Schema: schema}
+	}
+	d, err := compile(pkg("z", "string", func() string { return "z" }), pkg("a", "bool", func() bool { return true }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for index, want := range map[uint32][]byte{0: {10, 1, 'z'}, 1: {8, 1}} {
+		c, err := d.prepare(index, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := new(testRequest)
+		if err = d.invoke(t.Context(), c, 64).send(req, d.encode); err != nil || !req.committed || !bytes.Equal(req.loan, want) {
+			t.Fatalf("method %d: %+v, %v", index, req, err)
+		}
 	}
 }

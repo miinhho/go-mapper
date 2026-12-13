@@ -6,7 +6,10 @@ import { fileURLToPath } from "node:url";
 import { bind, closeWorkers } from "../packages/go-content-mapper/dist/adapters/node/binding.js";
 import { analyzeRevision } from "../packages/go-content-mapper/dist/compiler/analyze.js";
 import { buildWorker } from "../packages/go-content-mapper/dist/compiler/worker-build.js";
-import { createWorker } from "../packages/go-content-mapper/dist/runtime/worker-session.js";
+import {
+  type createWorker,
+  createWorkerGroup,
+} from "../packages/go-content-mapper/dist/runtime/worker-session.js";
 
 interface Options {
   rounds: number;
@@ -111,7 +114,10 @@ export async function integration(
   }
 
   const artifact = await buildWorker(revision, { trimpath: true });
-  const open = () => createWorker(() => artifact.binary, revision.module);
+  const open = () => {
+    const group = createWorkerGroup(() => artifact.binary);
+    return { ...group, call: group.bind(revision.module) };
+  };
   try {
     samples["prebuilt.build.ns"] = [artifact.buildMs * 1e6];
     samples["prebuilt.executable.bytes"] = [artifact.binaryBytes];

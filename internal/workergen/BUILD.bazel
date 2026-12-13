@@ -1,8 +1,9 @@
-load("@rules_go//go:def.bzl", "go_library")
+load("@rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "workergen",
     srcs = [
+        "group.go",
         "module.go",
         "structs.go",
         "workspace.go",
@@ -14,6 +15,16 @@ go_library(
         "//internal/analyzer",
         "//internal/contract",
         "//internal/protobuf",
+        "@org_golang_x_mod//modfile:go_default_library",
+    ],
+)
+
+go_test(
+    name = "workergen_test",
+    srcs = ["group_test.go"],
+    embed = [":workergen"],
+    deps = [
+        "//internal/analyzer",
         "@org_golang_x_mod//modfile:go_default_library",
     ],
 )

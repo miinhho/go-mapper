@@ -49,6 +49,7 @@ js_library(
             "bench/**/*.ts",
             "stress/**/*.ts",
             "bench/fixture/*.go",
+            "bench/fixture/groups/**",
             "stress/fixture/*.go",
         ],
         exclude = [

@@ -1,3 +1,4 @@
+import { projectSettings } from "../../build/settings.js";
 import { realpathSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { analyzeRevision, type RuntimeRevision } from "../../compiler/analyze.js";
@@ -28,13 +29,18 @@ class Revision {
     this.stamp = stamp;
     this.files = new Map(module.signatures.map((item) => [item.name, resolve(item.file)]));
 
-    this.worker = createWorker(async () => {
-      this.artifact ??= buildWorker(analysis).catch((error) => {
-        this.artifact = undefined;
-        throw error;
-      });
-      return (await this.artifact).binary;
-    }, module);
+    this.worker = createWorker(
+      async () => {
+        this.artifact ??= buildWorker(analysis).catch((error) => {
+          this.artifact = undefined;
+          throw error;
+        });
+        return (await this.artifact).binary;
+      },
+      module,
+      undefined,
+      projectSettings(process.argv[1] ? dirname(resolve(process.argv[1])) : process.cwd()).timeout,
+    );
     revisions.add(this);
   }
 

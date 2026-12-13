@@ -9,12 +9,11 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/miinhho/go-mapper/internal/binding"
 	"github.com/miinhho/go-mapper/internal/ipc"
 )
 
-func Serve(functions []binding.Function, schema string) error {
-	d, err := compile(functions, schema)
+func Serve(packages ...Package) error {
+	d, err := compile(packages...)
 	if err != nil {
 		return err
 	}
@@ -23,9 +22,8 @@ func Serve(functions []binding.Function, schema string) error {
 		return errors.New("missing worker readiness path")
 	}
 
-	// The dispatcher owns all native handles. Only Wake is thread-safe.
-	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
+	// The C API requires serialized ownership, not thread affinity. Only
+	// this goroutine accesses the server and its loans, except for Wake.
 	server, err := ipc.Open(os.Getenv("GO_MAPPER_SHM_NAME"))
 	if err != nil {
 		return err
@@ -56,7 +54,7 @@ type completion struct {
 // times out. Reserve a second window for recovery calls, then reject overload.
 const maxRunning = 2 * ipc.MaxActive
 
-// Only the dispatcher thread touches loans. Running counts user goroutines,
+// Only the dispatcher goroutine touches loans. Running counts user goroutines,
 // including those whose loans have already been returned to iceoryx2.
 type calls struct {
 	dispatcher *dispatcher
@@ -180,12 +178,17 @@ func (d *dispatcher) run(ctx context.Context, server *ipc.Server) error {
 			}
 		}
 
-		// Arm before rechecking completions. A concurrent send either lands
-		// in the queue before this check or posts a wake for the native wait.
 		timeout := idleCheck
 		if len(c.active) > 0 {
 			timeout = cancellationCheck
+			// The receive queue is drained. Give a short call one turn to
+			// finish in Go before paying for a native wait and wake.
+			if len(c.done) == 0 {
+				runtime.Gosched()
+			}
 		}
+		// Arm before rechecking completions. A concurrent send either lands
+		// in the queue before this check or posts a wake for the native wait.
 		c.waiting.Store(true)
 		if len(c.done) != 0 {
 			c.waiting.Store(false)

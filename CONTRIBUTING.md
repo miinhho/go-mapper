@@ -2,9 +2,10 @@
 
 ## Build from a checkout
 
-Work on Linux x64 with glibc. Install a C/C++ toolchain, Git, npm and
-Node.js 24.13.1 or later. Use Bazelisk with the pinned Bazel version, Node.js 24 and Go 1.27.
-Install the pinned pnpm version from `package.json` for editor tooling.
+For the full test suite, use Linux x64 with glibc. Install Git, a C/C++
+toolchain, Go 1.27 with cgo, Node.js 24.13.1 or later, npm and Bazelisk.
+Run Bazelisk as `bazel` so it picks up the version in `.bazelversion`.
+Use the pnpm version in `package.json` for linting and editor tooling.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -13,14 +14,32 @@ export npm_execpath="$(npm root -g)/npm/bin/npm-cli.js"
 bazel build //packages/go-content-mapper:pkg
 ```
 
-The local package is assembled in `bazel-bin/packages/go-content-mapper/pkg`.
-Follow the [Node setup guide](docs/node.md) to try it in a separate project.
+Run `realpath bazel-bin/packages/go-content-mapper/pkg` and use that path in
+the [Node setup guide](docs/node.md) to try your build in a separate project.
 
 ## Check your changes
 
-Start with the affected targets. For example, run
-`bazel test //internal/worker:worker_test` for dispatcher changes.
-The pull request workflow runs these checks on Linux.
+Choose the smallest check that exercises the behavior you changed.
+
+| What to check                                                    | Command                                         |
+| ---------------------------------------------------------------- | ----------------------------------------------- |
+| TypeScript implementation and unit tests                         | `bazel test //:check //:unit`                   |
+| Types inferred from Go signatures                                | `bazel test //:types`                           |
+| Go worker dispatch                                               | `bazel test //internal/worker:worker_test`      |
+| All internal Go packages and native IPC                          | `bazel test //internal/... //native/tests:unit` |
+| Importing, building and calling Go from Node                     | `bazel test -c opt //:e2e`                      |
+| Installing the packed mapper and calling Go outside the checkout | `bazel test -c opt //tools/release:verify`      |
+
+For changes to shared state, also run the Go race detector.
+
+```sh
+bazel test --@rules_go//go/config:race //internal/binding:binding_test //internal/codec:codec_test //internal/worker:worker_test
+```
+
+## Format and lint
+
+Use `pnpm exec oxfmt --write` and `gofmt` to format changed files.
+Install the [golangci-lint version used in CI](.github/workflows/ci.yml).
 
 ```sh
 pnpm exec oxfmt --check
@@ -28,16 +47,19 @@ pnpm exec oxlint --deny-warnings
 export CGO_CPPFLAGS="-I$PWD/native/include"
 golangci-lint run
 go run github.com/fe3dback/go-arch-lint@v1.19.3 check
-
-bazel test //:unit //native/tests:unit //internal/...
-bazel test //:check //:types
-bazel test -c opt //:e2e //tools/release:verify
-bazel test --@rules_go//go/config:race //internal/binding:binding_test //internal/codec:codec_test //internal/worker:worker_test
 ```
 
-Use `pnpm exec oxfmt --write` and `gofmt` for formatting. Check
-[the workflow](.github/workflows) for tool versions. The package verification
-test installs archives into temporary consumer projects.
+## Check a release candidate
+
+Run `bazel build -c opt //tools/release:packages` to inspect the archives
+under `bazel-bin/tools/release/`. Install both `mapper.tgz` and the matching
+`platform.tgz` together when trying an unpublished version.
+
+To check all three platforms, select [Release](.github/workflows/release.yml)
+in GitHub Actions, choose your branch and leave **Publish** unchecked.
+Each runner installs its own archives and calls Go. If the comparison fails,
+download the three artifacts and compare the extracted contents of
+`mapper.tgz`. Only `platform.tgz` should differ across hosts.
 
 ## Explore test gaps
 
@@ -54,10 +76,9 @@ bazel run -c opt //:mutation
 Replay failures with the reported seed and keep the smallest failing input as
 a regression case. The mutation target pairs selected source files in
 `stryker.config.json` with fast unit tests in `vitest.mutation.config.ts`.
-An empty `tsconfigFile` skips Stryker's project-reference rewriting, which uses
-the legacy TypeScript JS API. The sandbox contains the whole project config.
-Keep running `//:check` and `//:types` separately. Inspect survivors, uncovered
-mutations and module initialization errors in the linked HTML report.
+Open the HTML report and check whether a surviving mutation changes observable
+behavior. Add a regression case if it does. Run `//:check` and `//:types`
+separately to catch type errors.
 
 ## Before opening a pull request
 

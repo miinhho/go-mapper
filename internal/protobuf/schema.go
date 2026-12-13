@@ -12,7 +12,7 @@ import (
 	"github.com/miinhho/go-mapper/internal/contract"
 )
 
-// Schema builds the descriptor consumed by both Connect implementations.
+// Schema builds the descriptor consumed by the TypeScript client and Go worker.
 // Proto2 optional fields retain zero-value presence. The slice wrapper retains nil.
 func Schema(functions []contract.Signature) (string, error) {
 	file := &descriptorpb.FileDescriptorProto{

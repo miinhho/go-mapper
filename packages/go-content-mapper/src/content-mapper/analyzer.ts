@@ -5,7 +5,7 @@ import { dirname } from "node:path";
 import { createInterface } from "node:readline";
 import type { MappedModule } from "../contract.js";
 import { packageStamp } from "../compiler/sources.js";
-import { analyzer } from "../compiler/workspace.js";
+import { analyzer, goEnvironment } from "../compiler/workspace.js";
 
 function editorRequest(path: string, content: string) {
   const file = realpathSync(path);
@@ -21,7 +21,11 @@ function editorRequest(path: string, content: string) {
 
 // The mapper serializes transforms, so there is only one outstanding response.
 export function startAnalyzer() {
-  const child = spawn(analyzer(), ["--editor"], { windowsHide: true, stdio: ["pipe", "pipe", "inherit"] });
+  const child = spawn(analyzer(), ["--editor"], {
+    env: goEnvironment(),
+    windowsHide: true,
+    stdio: ["pipe", "pipe", "inherit"],
+  });
   let failure: Error | undefined;
   const fail = (error: Error) => {
     failure ??= error;

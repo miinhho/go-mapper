@@ -34,5 +34,3 @@ func Hold() {
 }
 
 func Blocked() int32 { return blocked.Load() }
-
-func Crash() { os.Exit(17) }

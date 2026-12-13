@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { compare, summarize } from "./report.ts";
 import {
   command,
@@ -8,6 +9,7 @@ import {
   goDurationMs,
   makeReport,
   save,
+  workspace,
 } from "./runner.ts";
 
 async function run(suite: string) {
@@ -44,7 +46,10 @@ async function run(suite: string) {
 }
 const [suite = "all", base, current] = process.argv.slice(2);
 if (suite === "compare") {
-  compare(base, current);
+  if (!base || !current) {
+    throw new Error("Supply both <before.json> and <after.json> for comparison");
+  }
+  compare(resolve(workspace, base), resolve(workspace, current));
 } else {
   await run(suite);
 }

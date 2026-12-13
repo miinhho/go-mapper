@@ -24,7 +24,7 @@ jobs:
   pack:
     name: Verify release archives
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     outputs:
       version: ${{ steps.manifest.outputs.version }}
     steps:
@@ -50,15 +50,18 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: bazel-contrib/setup-bazel@0.19.2
-      - run: bazel build //packages/go-content-mapper:pkg
-      - run: |
-          cp -r bazel-bin/packages/go-content-mapper/pkg/dist packages/go-content-mapper/
-          node tools/pack.ts
-          node tools/verify-pack.ts
+        with:
+          bazelisk-cache: true
+          repository-cache: true
+          disk-cache: release
+      - name: Build and install both archives in a temporary project
+        run: |
+          export GOROOT="$(go env GOROOT)"
+          bazel test //tools/release:verify
       - uses: actions/upload-artifact@v4
         with:
-          name: npm-archives
-          path: dist/npm/archives/*.tgz
+          name: npm-linux-x64
+          path: bazel-bin/tools/release/*.tgz
           if-no-files-found: error
 
   publish:
@@ -76,12 +79,8 @@ jobs:
           package-manager-cache: false
       - uses: actions/download-artifact@v4
         with:
-          name: npm-archives
-      - name: Publish analyzers before the mapper
-        env:
-          VERSION: ${{ needs.pack.outputs.version }}
-        run: |
-          set -euo pipefail
-          for archive in go-content-mapper-{linux,darwin,win32}-{x64,arm64}-"$VERSION".tgz "go-content-mapper-$VERSION.tgz"; do
-            npm publish "./$archive" --access public --ignore-scripts
-          done
+          name: npm-linux-x64
+      - name: Publish the verified platform archive first
+        run: npm publish ./platform.tgz --access public --ignore-scripts
+      - name: Publish the mapper
+        run: npm publish ./mapper.tgz --access public --ignore-scripts

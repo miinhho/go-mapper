@@ -1,46 +1,11 @@
 import assert from "node:assert/strict";
-import { request, type Agent } from "node:http";
 import { create, createFileRegistry, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { FileDescriptorProtoSchema } from "@bufbuild/protobuf/wkt";
-import { createNodeHttpClient } from "@connectrpc/connect-node";
 import type { WorkerModule } from "../packages/go-content-mapper/dist/contract.js";
-import { connectClient } from "../packages/go-content-mapper/dist/runtime/connect-client.js";
+import { compileSignature } from "../packages/go-content-mapper/dist/types/compile.js";
+import { protobufClient } from "../packages/go-content-mapper/dist/runtime/client.js";
 import { invokeWorker, startWorker } from "../packages/go-content-mapper/dist/runtime/worker-process.js";
 import type { Report } from "./report.ts";
-
-// Replay a pre-encoded Connect request against the same server and keep-alive agent.
-function replay(url: URL, agent: Agent, authorization: string, body: Uint8Array, signal: AbortSignal) {
-  return new Promise<Buffer>((resolve, reject) => {
-    const req = request(
-      url,
-      {
-        agent,
-        signal,
-        method: "POST",
-        headers: {
-          authorization,
-          "Content-Type": "application/proto",
-          "Connect-Protocol-Version": "1",
-          "Content-Length": body.length,
-        },
-      },
-      (response) => {
-        const chunks: Buffer[] = [];
-        response.on("data", (chunk: Buffer) => chunks.push(chunk));
-        response.on("error", reject);
-        response.on("end", () => {
-          if (response.statusCode !== 200) {
-            reject(new Error("Replay returned HTTP " + response.statusCode));
-            return;
-          }
-          resolve(Buffer.concat(chunks));
-        });
-      },
-    );
-    req.on("error", reject);
-    req.end(body);
-  });
-}
 
 export async function stages(
   binary: string,
@@ -50,7 +15,9 @@ export async function stages(
   const descriptor = fromBinary(FileDescriptorProtoSchema, Buffer.from(module.schema, "base64"));
   const service = createFileRegistry(descriptor, () => undefined).getService("gomapper.Worker");
   assert.ok(service);
-  const method = service.methods[module.signatures.findIndex((s) => s.name === "Add")];
+  const index = module.signatures.findIndex((s) => s.name === "Add");
+  assert.ok(index >= 0);
+  const method = service.methods[index];
   const args = { arg0: 10, arg1: 20 };
   const encode = () => toBinary(method.input, create(method.input, args));
   const body = encode();
@@ -59,55 +26,69 @@ export async function stages(
   assert.equal(Reflect.get(decode(), "value"), 30);
   const samples: Report["samples"] = {};
 
+  // Count only explicit ownership transfers for a successful single send.
+  // Request: JS -> pending -> loan. Reply: Go -> loan -> pending -> Buffer.
+  // These are estimates from the wire lengths, excluding codec allocations.
+  function recordCopies(name: string, request: number, reply: number) {
+    samples[name + ".request.bytes"] = [request];
+    samples[name + ".response.bytes"] = [reply];
+    samples[name + ".estimatedNativeCopy.bytes"] = [2 * request + 3 * reply];
+  }
+
+  const echo = module.signatures.findIndex((s) => s.name === "EchoBytes");
+  assert.ok(echo >= 0 && module.rules);
+  const codec = compileSignature(module.signatures[echo], module.rules);
+  const bytes = new Uint8Array(64 * 1024).fill(42);
+  const echoMethod = service.methods[echo];
+  const echoBody = toBinary(echoMethod.input, create(echoMethod.input, codec.encode([bytes])));
+
+  // Replay identical request bytes through the same session and deadlines.
+  // Both paths include native scheduling, protobuf decoding and Go execution.
   const worker = await startWorker(
     binary,
-    async (base, agent, authorization) => {
-      const client = await connectClient(module, base, agent, authorization);
-      const url = new URL("/" + service.typeName + "/" + method.name, base);
-      const adapter = createNodeHttpClient({ httpVersion: "1.1", nodeOptions: { agent } });
-      const header = new Headers({
-        authorization,
-        "Content-Type": "application/proto",
-        "Connect-Protocol-Version": "1",
-        "Content-Length": String(body.length),
-      });
+    (native) => {
+      const client = protobufClient(module, native);
       return async (name, input, signal) => {
-        if (name === "nodeHttpReplay") {
-          return replay(url, agent, authorization, body, signal);
+        if (name === "protobufClient") {
+          return client("Add", input, signal);
         }
-        if (name === "adapterReplay") {
-          // Keep the adapter's request and response iterators, bypassing unary RPC setup.
-          const response = await adapter({
-            url: url.href,
-            method: "POST",
-            header,
-            signal,
-            body: (async function* () {
-              yield body;
-            })(),
-          });
-          assert.equal(response.status, 200);
-          const chunks: Uint8Array[] = [];
-          for await (const chunk of response.body) {
-            chunks.push(chunk);
+
+        signal.throwIfAborted();
+        const pending = name === "EchoBytes" ? native.send(echo, echoBody) : native.send(index, body);
+        const cancel = () => native.cancel(pending);
+        signal.addEventListener("abort", cancel, { once: true });
+        try {
+          const response = await pending;
+          if (response.code !== 0) {
+            throw new Error(response.data.toString());
           }
-          return Buffer.concat(chunks);
+          return response.data;
+        } finally {
+          signal.removeEventListener("abort", cancel);
         }
-        return client("Add", input, signal);
       };
     },
     () => {},
   );
 
   try {
-    const paths = ["nodeHttpReplay", "adapterReplay", "connectClient"];
+    const reply = await invokeWorker(worker, "EchoBytes", {});
+    assert.ok(Buffer.isBuffer(reply));
+    const message = fromBinary(echoMethod.output, reply);
+    const result = codec.decode(Reflect.get(message, "value"));
+    assert.ok(result instanceof Uint8Array);
+    assert.ok(Buffer.compare(result, bytes) === 0);
+    recordCopies("stage.bytes64KiB", echoBody.length, reply.length);
+    recordCopies("stage.add", body.length, expected.length);
+
+    const paths = ["nativeReplay", "protobufClient"];
     for (let i = -warmup; i < rounds; i++) {
       for (let offset = 0; offset < paths.length; offset++) {
         const path = paths[(i + warmup + offset) % paths.length];
         const start = process.hrtime.bigint();
         const result = await invokeWorker(worker, path, args);
         const ns = Number(process.hrtime.bigint() - start);
-        const raw = path !== "connectClient";
+        const raw = path !== "protobufClient";
         if (raw) {
           assert.deepEqual(result, Buffer.from(expected));
         } else {

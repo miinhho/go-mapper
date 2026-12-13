@@ -3,10 +3,15 @@ import { existingFiles, install, stageAssets, verifyAssets } from "./assets.js";
 import { basename, dirname, join, relative } from "node:path";
 import type { OutputFile } from "esbuild";
 import { cleanup, withBundleLock } from "./bundle-lock.js";
+import { libraryName } from "../platform/platform.js";
 
 const bundleFormat = "go-content-mapper/bundle";
 const marker = ".go-mapper-build";
 const workerAsset = /^worker-[A-Z0-9]{8}(?:\.exe)?$/;
+
+function isRuntimeAsset(name: string) {
+  return workerAsset.test(name) || name === "mapper.node" || name === libraryName;
+}
 
 async function hasPreviousBundle(directory: string) {
   const occupied = new Error(`Bundle output contains files Go Content Mapper does not manage: ${directory}`);
@@ -28,7 +33,7 @@ async function hasPreviousBundle(directory: string) {
   }
 
   const manifest = JSON.parse(text);
-  if (manifest?.format !== bundleFormat || !assets.every((name) => workerAsset.test(name))) {
+  if (manifest?.format !== bundleFormat || !assets.every(isRuntimeAsset)) {
     throw occupied;
   }
 
@@ -69,7 +74,7 @@ export async function publishBundle(outDir: string, files: readonly OutputFile[]
   }
 
   for (const name of outputs.keys()) {
-    if (name !== "app.mjs" && !workerAsset.test(name)) {
+    if (name !== "app.mjs" && !isRuntimeAsset(name)) {
       throw new Error("Unexpected application bundle output " + name);
     }
   }

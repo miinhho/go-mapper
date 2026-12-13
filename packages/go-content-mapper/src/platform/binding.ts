@@ -1,0 +1,22 @@
+import { createRequire } from "node:module";
+import { join } from "node:path";
+
+interface Reply {
+  code: number;
+  data: Buffer;
+}
+
+export interface NativeClient {
+  send(method: number, bytes: Uint8Array): Promise<Reply>;
+  cancel(pending: Promise<Reply>): void;
+  close(): void;
+}
+
+interface Addon {
+  open(service: string): NativeClient;
+}
+
+export function openClient(directory: string, service: string) {
+  const addon: Addon = createRequire(import.meta.url)(join(directory, "mapper.node"));
+  return addon.open(service);
+}

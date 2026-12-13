@@ -1,0 +1,135 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const source = JSON.parse(
+  readFileSync(new URL("../../packages/go-content-mapper/package.json", import.meta.url), "utf8"),
+);
+const host = `@${source.name}/${process.platform}-${process.arch}`;
+const workspace = "./node_modules/go-content-mapper/dist/compiler/workspace.js";
+
+function archive(file: string, name: string) {
+  const path = fileURLToPath(new URL("./" + file + ".tgz", import.meta.url));
+  const metadata = JSON.parse(
+    execFileSync("tar", ["-xOzf", path, "package/package.json"], { encoding: "utf8" }),
+  );
+  assert.equal(metadata.name, name);
+  assert.equal(metadata.version, source.version);
+  assert.equal(metadata.license, "MIT");
+  const files = execFileSync("tar", ["-tzf", path], { encoding: "utf8" }).trim().split(/\r?\n/);
+  assert.ok(files.includes("package/LICENSE"), file);
+  return { url: pathToFileURL(path).href, metadata, files };
+}
+
+function platformArchive() {
+  const { url, metadata, files } = archive("platform", host);
+  assert.deepEqual(metadata.os, [process.platform]);
+  assert.deepEqual(metadata.cpu, [process.arch]);
+  assert.deepEqual(metadata.libc, ["glibc"]);
+  assert.deepEqual(files.sort(), [
+    "package/LICENSE",
+    "package/bin/analyzer",
+    "package/iceoryx2/LICENSE-MIT",
+    "package/iceoryx2/NOTICE.md",
+    "package/native/include/go_mapper/ipc.h",
+    "package/native/libgomapper_ipc.so",
+    "package/native/mapper.node",
+    "package/node-addon-api/LICENSE.md",
+    "package/package.json",
+  ]);
+  return url;
+}
+
+function mapperArchive() {
+  const { url, metadata, files } = archive("mapper", source.name);
+  assert.deepEqual(metadata.optionalDependencies, { [host]: source.version });
+  assert.deepEqual(metadata.exports, source.exports);
+  assert.deepEqual(metadata.typescript, source.typescript);
+  for (const file of files) {
+    assert.match(
+      file,
+      /^package\/(?:LICENSE|README\.md|package\.json|dist\/.+\.(?:js|d\.ts|go|tmpl|mod|sum))$/,
+    );
+  }
+  for (const entry of [
+    "dist/platform/binding.js",
+    "dist/platform/platform.js",
+    ...Object.values<string>(metadata.exports),
+    metadata.bin["go-mapper"],
+    metadata.typescript.contentMapper.exec[1],
+  ]) {
+    assert.ok(files.includes("package/" + entry.replace(/^\.\//, "")), entry);
+  }
+  return url;
+}
+
+async function verify(directory: string) {
+  const app = {
+    private: true,
+    dependencies: { [source.name]: mapperArchive() },
+    optionalDependencies: { [host]: platformArchive() },
+  };
+  writeFileSync(join(directory, "package.json"), JSON.stringify(app));
+  const flags = ["--ignore-scripts", "--no-audit", "--no-fund", "--prefer-offline"];
+  const env = { ...process.env, GOWORK: "off" };
+  execFileSync("npm", ["install", "--include=optional", ...flags], { cwd: directory, env });
+  const installed = createRequire(join(directory, "package.json"));
+  assert.equal(typeof installed(host + "/native/mapper.node").open, "function");
+
+  // Resolve the packaged analyzer, then run it without Go on PATH.
+  const probe = `import { analyzer } from "${workspace}"; process.stdout.write(analyzer());`;
+  const resolved = execFileSync(process.execPath, ["--input-type=module", "-e", probe], {
+    cwd: directory,
+    env,
+    encoding: "utf8",
+  });
+  const expected = join(directory, "node_modules", host, "bin/analyzer");
+  assert.equal(realpathSync(resolved), realpathSync(expected));
+  execFileSync(resolved, ["--editor"], {
+    cwd: directory,
+    env: { ...env, PATH: "" },
+    input: "",
+    timeout: 10000,
+  });
+
+  // A real call checks the Node addon, cgo headers, linker flags and service startup.
+  const file = join(directory, "example.go");
+  writeFileSync(join(directory, "go.mod"), "module example.org/verify\n\ngo 1.26.0\n");
+  writeFileSync(file, "package example\nfunc Echo(n int32) int32 { return n }\n");
+  writeFileSync(
+    join(directory, "entry.mjs"),
+    'import { Echo } from "./example.go"; console.log(await Echo(42));\n',
+  );
+  const result = execFileSync(process.execPath, ["--import", "go-content-mapper/register", "entry.mjs"], {
+    cwd: directory,
+    env,
+    encoding: "utf8",
+    timeout: 120_000,
+  });
+  assert.equal(result.trim(), "42");
+
+  // Hosts without an optional package can still run the analyzer from Go sources.
+  execFileSync("npm", ["ci", "--omit=optional", ...flags], { cwd: directory, env });
+  const { analyzer } = await import(pathToFileURL(join(directory, workspace)).href);
+  const fallback = execFileSync(analyzer(), [], {
+    cwd: directory,
+    input: JSON.stringify({ file }),
+    env,
+    encoding: "utf8",
+    timeout: 120_000,
+  });
+  assert.deepEqual(JSON.parse(fallback).names, ["Echo"]);
+}
+
+// Exercise the installed cgo include and library flags under a path containing spaces.
+const directory = mkdtempSync(join(tmpdir(), "go mapper pack "));
+try {
+  await verify(directory);
+  console.log("Verified package contents, native execution and analyzer fallback for " + host);
+} finally {
+  rmSync(directory, { recursive: true, force: true, maxRetries: 3 });
+}

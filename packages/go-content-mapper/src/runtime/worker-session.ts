@@ -1,10 +1,14 @@
 import { compileSignature } from "../types/compile.js";
 import type { WorkerModule } from "../contract.js";
-import { connectClient } from "./connect-client.js";
+import { protobufClient } from "./client.js";
 import { invokeWorker, startWorker } from "./worker-process.js";
 import type { WorkerSession } from "./worker-process.js";
 
-export function createWorker(getBinary: () => string | Promise<string>, module: WorkerModule) {
+export function createWorker(
+  getBinary: () => string | Promise<string>,
+  module: WorkerModule,
+  native?: string,
+) {
   if (!module.rules) {
     throw new Error("Missing Go type rules. Rebuild the Go worker assets.");
   }
@@ -32,7 +36,7 @@ export function createWorker(getBinary: () => string | Promise<string>, module: 
     };
     const opening = Promise.resolve()
       .then(getBinary)
-      .then((binary) => startWorker(binary, (...options) => connectClient(module, ...options), forget));
+      .then((binary) => startWorker(binary, (client) => protobufClient(module, client), forget, native));
     session = opening;
     opening.catch(forget);
     return opening;

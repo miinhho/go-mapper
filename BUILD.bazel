@@ -58,7 +58,13 @@ js_library(
 
 js_library(
     name = "type_sources",
-    srcs = glob(["tests/types/**"]) + ["tools/typecheck.ts"],
+    srcs = glob(["tests/types/**"], exclude = ["tests/types/*.go"]) + ["tools/typecheck.ts"],
+)
+
+# The compiler integration suite analyzes the same Go package as the type tests.
+js_library(
+    name = "type_fixtures",
+    srcs = glob(["tests/types/*.go"]),
 )
 
 js_library(
@@ -114,12 +120,12 @@ _ADDON = "//native/bindings/node:mapper"
     (
         "types",
         ["--typecheck.only"],
-        [":type_sources"],
+        [":type_sources", ":type_fixtures"],
     ),
     (
         "e2e",
         ["--config", "vitest.e2e.config.ts", "tests/integration/"],
-        [":integration_sources", _ADDON],
+        [":integration_sources", ":type_fixtures", _ADDON],
     ),
 ]]
 

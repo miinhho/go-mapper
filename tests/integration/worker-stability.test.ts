@@ -60,7 +60,9 @@ func RoundTrip(value []byte) []byte { return value }
     "entry.ts",
     `import assert from "node:assert/strict";
 import { RoundTrip } from "./bytes.go";
+import { Crash, PID } from "./api.go";
 
+const first = await PID();
 const bytes = new Uint8Array(2 * 1024 * 1024 + 1).fill(37);
 const expected = bytes.slice();
 const pending = RoundTrip(bytes);
@@ -68,7 +70,14 @@ bytes.fill(0);
 const [large, small] = await Promise.all([pending, RoundTrip(Uint8Array.of(1, 2, 3))]);
 assert.deepEqual(large, expected);
 assert.deepEqual(small, Uint8Array.of(1, 2, 3));
-await RoundTrip(bytes);
+const burst = Array.from({ length: 64 }, (_, i) => Uint8Array.of(i, 255 - i));
+const replies = await Promise.all(burst.map(value => RoundTrip(value)));
+assert.deepEqual(replies, burst);
+assert.deepEqual(await RoundTrip(new Uint8Array()), new Uint8Array());
+await assert.rejects(Crash());
+assert.notEqual(await PID(), first);
+assert.deepEqual(await RoundTrip(bytes), bytes);
+assert.deepEqual(replies, burst);
 assert.deepEqual(large, expected);
 `,
   );

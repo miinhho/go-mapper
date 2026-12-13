@@ -6,6 +6,7 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -15,14 +16,15 @@ namespace mapper::node {
 
 struct Call {
     uint32_t method;
-    std::vector<uint8_t> bytes;
+    std::unique_ptr<uint8_t[]> bytes;
+    size_t size = 0;
     std::atomic_bool canceled{false};
     int status = GM_ERROR;
     uint32_t code = 0;
 };
 
 // The JS thread owns Call objects until their completion is delivered. Only
-// this thread touches iceoryx2 handles, including during cancellation.
+// the dispatcher uses iceoryx2 handles, except for the thread-safe wake signal.
 class Dispatcher {
   public:
     static constexpr size_t capacity = 256;
@@ -35,19 +37,23 @@ class Dispatcher {
 
     void start(std::string name, napi_threadsafe_function notify);
     void submit(Call* call);
+    void cancel(Call& call);
     void delivered(size_t size);
     void stop();
     void join();
 
   private:
+    void interrupt_locked();
     bool copy_reply(Call& call, const uint8_t* data, size_t size);
     void run(const std::string& name, napi_threadsafe_function notify);
 
     std::thread worker;
     std::mutex mutex;
     std::condition_variable wake;
+    gm_client* waiting = nullptr;
     std::vector<Call*> incoming;
     size_t reply_bytes = 0;
+    bool canceled = false;
     bool stopping = false;
 };
 

@@ -3,6 +3,7 @@
 #include <napi.h>
 
 #include <cmath>
+#include <cstring>
 #include <list>
 #include <memory>
 #include <utility>
@@ -27,7 +28,12 @@ struct Pending {
         : input_size(input.ByteLength()), deferred(result) {
         call.method = method;
         if (input_size) {
-            call.bytes.assign(input.Data(), input.Data() + input_size);
+            call.bytes.reset(new (std::nothrow) uint8_t[input_size]);
+            if (!call.bytes) {
+                throw failure(env, "GM_ERROR", "Cannot allocate Go request");
+            }
+            std::memcpy(call.bytes.get(), input.Data(), input_size);
+            call.size = input_size;
         }
         if (napi_create_reference(env, deferred.Promise(), 1, &promise) != napi_ok) {
             throw failure(env, "GM_ERROR", "Cannot retain Go call");
@@ -36,6 +42,31 @@ struct Pending {
 
     void reject(Napi::Env env, const char* code, const char* message) {
         deferred.Reject(failure(env, code, message).Value());
+    }
+
+    Napi::Value response_bytes(Napi::Env env) {
+        if (!call.size) {
+            return Napi::Buffer<uint8_t>::New(env, 0);
+        }
+#ifndef NODE_API_NO_EXTERNAL_BUFFERS_ALLOWED
+        // Transfer only the dispatcher's private copy. In Node's Buffer::New
+        // the finalizer owns data even when constructing its JS view fails
+        // (napi_generic_failure). Preamble errors never reach Buffer::New.
+        napi_value buffer = nullptr;
+        auto release = [](napi_env, void* bytes, void*) { delete[] static_cast<uint8_t*>(bytes); };
+        const auto status = napi_create_external_buffer(env, call.size, call.bytes.get(), release,
+                                                        nullptr, &buffer);
+        if (buffer || status == napi_generic_failure) {
+            call.bytes.release();
+        }
+        if (status == napi_ok) {
+            return Napi::Value(env, buffer);
+        }
+        if (status != napi_no_external_buffers_allowed) {
+            throw Napi::Error::New(env);
+        }
+#endif
+        return Napi::Buffer<uint8_t>::Copy(env, call.bytes.get(), call.size);
     }
 
     void finish(Napi::Env env) {
@@ -48,8 +79,7 @@ struct Pending {
         } else {
             auto response = Napi::Object::New(env);
             response.Set("code", call.code);
-            response.Set("data",
-                         Napi::Buffer<uint8_t>::Copy(env, call.bytes.data(), call.bytes.size()));
+            response.Set("data", response_bytes(env));
             deferred.Resolve(response);
         }
     }
@@ -94,7 +124,7 @@ struct Session {
             napi_value promise = nullptr;
             napi_get_reference_value(info.Env(), request.promise, &promise);
             if (info[0].StrictEquals(Napi::Value(info.Env(), promise))) {
-                request.call.canceled = true;
+                dispatcher.cancel(request.call);
                 return;
             }
         }
@@ -170,8 +200,8 @@ struct Session {
                     session.shutdown();
                 }
             }
-            if (it->call.status == GM_OK && !it->call.bytes.empty()) {
-                const auto size = it->call.bytes.size();
+            if (it->call.status == GM_OK && it->call.size) {
+                const auto size = it->call.size;
                 completed.clear();
                 session.dispatcher.delivered(size);
             }

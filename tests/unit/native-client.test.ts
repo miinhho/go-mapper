@@ -70,6 +70,25 @@ test("cancel identifies a single promise and remains safe after settlement", asy
   }
 });
 
+test("canceling the backlog tail preserves every other completion and releases its budget", async () => {
+  const client = open(randomUUID());
+  try {
+    const input = Buffer.alloc(64 << 10);
+    const calls = Array.from({ length: 256 }, (_, method) => client.send(method, input));
+    const tail = calls[calls.length - 1];
+    client.cancel(tail);
+    client.cancel(tail);
+    await Promise.all(
+      calls.map((call) =>
+        expect(call).rejects.toMatchObject({ code: call === tail ? "GM_CANCELED" : "GM_DISCONNECTED" }),
+      ),
+    );
+    await expect(client.send(1, input)).rejects.toMatchObject({ code: "GM_DISCONNECTED" });
+  } finally {
+    client.close();
+  }
+});
+
 test("the native backlog is bounded and closing rejects every accepted call", async () => {
   const client = open(randomUUID());
   const input = Buffer.alloc(0);

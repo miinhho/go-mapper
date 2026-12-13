@@ -1,7 +1,7 @@
 #include "dispatcher.hpp"
 
 #include <algorithm>
-#include <chrono>
+#include <cstring>
 #include <memory>
 #include <utility>
 
@@ -29,8 +29,8 @@ struct Request {
                 return false;
             }
             gm_pending* handle = nullptr;
-            call->status = gm_client_send(client, call->method, call->bytes.data(),
-                                          call->bytes.size(), &handle);
+            call->status =
+                gm_client_send(client, call->method, call->bytes.get(), call->size, &handle);
             if (call->status == GM_AGAIN) {
                 available = 0;
                 return false;
@@ -38,6 +38,8 @@ struct Request {
             if (call->status != GM_OK) {
                 return true;
             }
+            call->bytes.reset();
+            call->size = 0;
             pending.reset(handle);
         }
 
@@ -57,16 +59,29 @@ void Dispatcher::start(std::string name, napi_threadsafe_function notify) {
     worker = std::thread(&Dispatcher::run, this, std::move(name), notify);
 }
 
-void Dispatcher::submit(Call* call) {
-    {
-        std::lock_guard lock(mutex);
-        incoming.push_back(call);
+// Holding the lock keeps the borrowed wait target alive until wake returns.
+void Dispatcher::interrupt_locked() {
+    if (waiting) {
+        gm_client_wake(waiting);
+    } else {
+        wake.notify_one();
     }
-    wake.notify_one();
+}
+
+void Dispatcher::submit(Call* call) {
+    std::lock_guard lock(mutex);
+    incoming.push_back(call);
+    interrupt_locked();
+}
+
+void Dispatcher::cancel(Call& call) {
+    std::lock_guard lock(mutex);
+    call.canceled = true;
+    canceled = true;
+    interrupt_locked();
 }
 
 bool Dispatcher::copy_reply(Call& call, const uint8_t* data, size_t size) {
-    call.bytes.clear();
     if (!size) {
         return true;
     }
@@ -75,19 +90,26 @@ bool Dispatcher::copy_reply(Call& call, const uint8_t* data, size_t size) {
     // Shutdown must be able to interrupt this wait even during env teardown.
     {
         std::unique_lock lock(mutex);
-        wake.wait(lock, [&] { return stopping || !reply_bytes || fits_budget(reply_bytes, size); });
+        wake.wait(lock, [&] {
+            return stopping || call.canceled || !reply_bytes || fits_budget(reply_bytes, size);
+        });
         if (stopping) {
             return false;
+        }
+        if (call.canceled) {
+            return true;
         }
         reply_bytes += size;
     }
 
-    try {
-        call.bytes.assign(data, data + size);
-    } catch (const std::bad_alloc&) {
+    call.bytes.reset(new (std::nothrow) uint8_t[size]);
+    if (!call.bytes) {
         delivered(size);
         call.status = GM_ERROR;
+        return true;
     }
+    std::memcpy(call.bytes.get(), data, size);
+    call.size = size;
     return true;
 }
 
@@ -100,11 +122,9 @@ void Dispatcher::delivered(size_t size) {
 }
 
 void Dispatcher::stop() {
-    {
-        std::lock_guard lock(mutex);
-        stopping = true;
-    }
-    wake.notify_one();
+    std::lock_guard lock(mutex);
+    stopping = true;
+    interrupt_locked();
 }
 
 void Dispatcher::join() {
@@ -115,32 +135,47 @@ void Dispatcher::join() {
 }
 
 void Dispatcher::run(const std::string& name, napi_threadsafe_function notify) {
-    using namespace std::chrono_literals;
-    gm_client* raw = nullptr;
-    const int opened = gm_client_open(name.c_str(), &raw);
-    std::unique_ptr<gm_client, decltype(&gm_client_close)> client(raw, gm_client_close);
+    int opened = GM_OK;
+    std::unique_ptr<gm_client, decltype(&gm_client_close)> client(nullptr, gm_client_close);
     std::vector<Request> requests;
     requests.reserve(capacity);
-    auto delay = 0us;
+    bool wait_for_reply = false;
     for (;;) {
+        bool scan_backlog;
         {
             std::unique_lock lock(mutex);
             auto ready = [&] { return stopping || !incoming.empty(); };
             if (requests.empty()) {
                 wake.wait(lock, ready);
-            } else if (delay.count()) {
-                wake.wait_for(lock, delay, ready);
+            } else if (wait_for_reply && !ready() && !canceled) {
+                // Only outstanding loans need a timeout, to recover after a
+                // missed notification or an abrupt server exit.
+                waiting = client.get();
+                lock.unlock();
+                const auto status = gm_client_wait(client.get(), 100);
+                lock.lock();
+                waiting = nullptr;
+                if (status != GM_OK && status != GM_AGAIN) {
+                    opened = status;
+                }
             }
             if (stopping) {
                 break;
             }
-            if (!incoming.empty()) {
-                delay = 0us;
-                for (auto* call : incoming) {
-                    requests.push_back({call});
-                }
-                incoming.clear();
+            scan_backlog = std::exchange(canceled, false) || opened != GM_OK;
+            for (auto* call : incoming) {
+                requests.push_back({call});
             }
+            incoming.clear();
+        }
+
+        // A worker can stop after readiness without ever receiving a call.
+        // Avoid advertising a transient sender while the server tears down.
+        if (!client && opened == GM_OK) {
+            gm_client* raw = nullptr;
+            opened = gm_client_open(name.c_str(), &raw);
+            client.reset(raw);
+            scan_backlog = true;
         }
 
         // Active requests precede queued ones. Account for their loans before
@@ -164,12 +199,16 @@ void Dispatcher::run(const std::string& name, napi_threadsafe_function notify) {
             closing = status == napi_closing;
             return true;
         };
-        auto end = std::remove_if(requests.begin(), requests.end(), finished);
+        // Unsent calls cannot complete until a loan is freed, unless canceled.
+        const auto limit =
+            scan_backlog ? requests.size() : std::min<size_t>(requests.size(), GM_MAX_ACTIVE);
+        auto last = requests.begin() + limit;
+        auto end = std::remove_if(requests.begin(), last, finished);
         if (closing) {
             return;
         }
-        delay = end != requests.end() ? 0us : std::min(1000us, delay * 2 + 10us);
-        requests.erase(end, requests.end());
+        wait_for_reply = end == last || last == requests.end();
+        requests.erase(end, last);
     }
     napi_release_threadsafe_function(notify, napi_tsfn_release);
 }

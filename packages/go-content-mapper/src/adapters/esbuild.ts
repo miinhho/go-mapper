@@ -92,7 +92,7 @@ function configureExecutableAssets(plugin: PluginBuild) {
 }
 
 // The file loader needs the final executable before esbuild hashes assets.
-// Collect Go imports without running the user's plugins a second time.
+// Reuse the active resolvers for aliases and externals without replaying setup or load hooks.
 async function plan(plugin: PluginBuild) {
   const options = plugin.initialOptions;
   const cwd = options.absWorkingDir ?? process.cwd();
@@ -107,6 +107,27 @@ async function plan(plugin: PluginBuild) {
       {
         name: "go-imports",
         setup(scan) {
+          if ((options.plugins?.length ?? 0) > 1) {
+            scan.onResolve(
+              { filter: /.*/ },
+              async ({ path, kind, importer, namespace, resolveDir, with: attributes }) => {
+                const resolved = await plugin.resolve(path, {
+                  kind,
+                  importer,
+                  namespace,
+                  resolveDir,
+                  with: attributes,
+                });
+                if (resolved.errors.length) {
+                  return { errors: resolved.errors };
+                }
+                if (resolved.external || resolved.namespace !== "file") {
+                  return { path: resolved.path, external: true };
+                }
+                return { path: resolved.path, suffix: resolved.suffix };
+              },
+            );
+          }
           scan.onLoad({ filter: /\.go$/, namespace: "file" }, ({ path }) => {
             paths.add(path);
             return { contents: "", loader: "empty" };

@@ -205,7 +205,10 @@ test("checks the selected entry and replaces only managed bundle output", async 
 test("the esbuild plugin writes runnable Go worker assets directly", async () => {
   const { directory, put } = await goProject();
   await put("url.go", 'package fixture\nfunc URL() string { return "ok" }\n');
-  await put("entry.ts", 'import { URL } from "./url.go";\nconsole.log(await URL());\n');
+  await put(
+    "entry.ts",
+    'import { URL } from "alias:go";\nimport { value } from "virtual:hello";\nconsole.log(value + await URL());\n',
+  );
   const scratch = await mkdtemp(join(await realpath(tmpdir()), "go-mapper-plugin-"));
   onTestFinished(async () => {
     expect(dirname(await realpath(scratch))).toBe(await realpath(tmpdir()));
@@ -221,7 +224,19 @@ test("the esbuild plugin writes runnable Go worker assets directly", async () =>
       assetNames: "bin/worker-[hash]",
       outdir: scratch,
       platform: "node",
-      plugins: [goModulePlugin()],
+      plugins: [
+        {
+          name: "app-resolver",
+          setup(plugin) {
+            plugin.onResolve({ filter: /^alias:go$/ }, () => ({ path: join(directory, "url.go") }));
+            plugin.onResolve({ filter: /^virtual:hello$/ }, () => ({ path: "hello", namespace: "virtual" }));
+            plugin.onLoad({ filter: /.*/, namespace: "virtual" }, () => ({
+              contents: 'export const value="hello ";',
+            }));
+          },
+        },
+        goModulePlugin(),
+      ],
     });
   await compile();
   const bin = join(scratch, "bin");
@@ -233,7 +248,7 @@ test("the esbuild plugin writes runnable Go worker assets directly", async () =>
     expect((await stat(join(bin, workers[0]))).mode & 0o111).toBe(0o111);
   }
   const result = runNode([join(scratch, "entry.mjs")]);
-  expect(result).toMatchObject({ status: 0, stdout: expect.stringMatching(/^ok\r?\n$/) });
+  expect(result).toMatchObject({ status: 0, stdout: expect.stringMatching(/^hello ok\r?\n$/) });
 
   const addon = join(bin, "mapper.node");
   await writeFile(addon, "user data");

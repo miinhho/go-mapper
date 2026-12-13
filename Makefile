@@ -54,3 +54,10 @@ bench-ts bench-integration: build
 
 bench-compare:
 	node bench/run.ts compare "$(BASE)" "$(CURRENT)"
+
+.PHONY: bench-snapshot bench-pair
+bench-snapshot: build
+	node bench/pair.ts snapshot
+
+bench-pair: build
+	node bench/pair.ts compare "$(BASE)" "$(CURRENT)"

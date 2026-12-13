@@ -12,7 +12,8 @@ import (
 	"github.com/miinhho/go-mapper/internal/protobuf"
 )
 
-func mountConnect(router *http.ServeMux, functions []binding.Function, schema string) error {
+// MountConnect registers the compiled worker methods on router.
+func MountConnect(router *http.ServeMux, functions []binding.Function, schema string) error {
 	service, err := protobuf.Service(schema)
 	if err != nil {
 		return err

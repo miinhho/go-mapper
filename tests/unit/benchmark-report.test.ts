@@ -1,3 +1,4 @@
+import { parseGo } from "../../bench/runner.ts";
 import { expect, test } from "vitest";
 import { summarize, type Report } from "../../bench/report.ts";
 
@@ -28,4 +29,20 @@ test("rejects empty, invalid or incomparable benchmark reports", () => {
   for (const change of cases) {
     expect(() => summarize({ ...baseline, ...change }, baseline)).toThrow();
   }
+});
+
+test("reports p99 only for sufficiently sampled request latencies", () => {
+  const values = Array.from({ length: 100 }, (_, i) => i + 1);
+  const stats = summarize({
+    ...baseline,
+    samples: { "prebuilt.add.ns": values, "go.example.ns/op": values, "dev.build.ns": [1] },
+  });
+  expect(stats.map((s) => s.p99)).toEqual([undefined, undefined, 99]);
+  expect(stats[0].p95).toBeUndefined();
+});
+
+test("parses Go metrics and refuses incomplete repetitions", () => {
+  const line = "BenchmarkBinding/Add-12 100 2.5 ns/op 32 B/op 1 allocs/op";
+  expect(parseGo(line, 1)["go.BenchmarkBinding/Add.ns/op"]).toEqual([2.5]);
+  expect(() => parseGo(line, 2)).toThrow("Incomplete");
 });

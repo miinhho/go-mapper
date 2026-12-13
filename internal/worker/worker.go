@@ -15,7 +15,7 @@ const maxPayload = 1 << 20
 
 func Serve(functions []binding.Function, schema string) error {
 	router := http.NewServeMux()
-	if err := mountConnect(router, functions, schema); err != nil {
+	if err := MountConnect(router, functions, schema); err != nil {
 		return err
 	}
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")

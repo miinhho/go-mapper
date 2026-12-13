@@ -141,17 +141,14 @@ func BenchmarkCodecDecode(b *testing.B) {
 // Invoke includes argument decoding, context injection, reflection, error
 // handling and response construction on an already compiled worker binding.
 func BenchmarkBinding(b *testing.B) {
-	for _, p := range payloads() {
+	for _, p := range wireCases() {
 		b.Run(p.name, func(b *testing.B) {
 			method := p.method(b)
 			bound, err := p.fn.Compile(method)
 			if err != nil {
 				b.Fatal(err)
 			}
-			request := bound.NewRequest()
-			if err := p.fieldCodec(b, method.Input()).Encode(request, p.value); err != nil {
-				b.Fatal(err)
-			}
+			request := p.request(b, method.Input())
 
 			ctx := b.Context()
 			var response *dynamicpb.Message

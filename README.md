@@ -139,6 +139,13 @@ worker builds. Create release archives on Ubuntu to preserve executable bits.
 Run a single suite with `make bench-go`, `make bench-ts` or `make bench-integration`.
 Compare matching reports with `make bench-compare BASE=before.json CURRENT=after.json`.
 
+For Go worker changes, run `make bench-snapshot` on each clean commit. Use both printed hashes in
+`make bench-pair BASE=<first> CURRENT=<second>` on the same host. This alternates the two Go test
+binaries and prebuilt workers for six rounds, saving JSON and raw Go output for benchstat. Keep the
+benchmark, schema and TS client identical. Request percentiles measure individual calls. Go samples
+are run averages. The in-memory Connect handler includes a response recorder. HTTP replay and the
+Connect client both include the real server, so the stage timings overlap.
+
 Run `make stress` manually or choose `stress-concurrency`, `stress-memory`,
 `stress-lifecycle` or `stress-recovery`. Tune the load with `STRESS_ROUNDS`,
 `STRESS_CONCURRENCY`, `STRESS_CYCLES` and `STRESS_BYTES`. Memory samples

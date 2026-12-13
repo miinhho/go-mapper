@@ -10,13 +10,18 @@ export interface Report {
   samples: Record<string, number[]>;
 }
 
-function stats(samples: number[]) {
+function stats(samples: number[], requests: boolean) {
   if (!samples.length || samples.some((n) => !Number.isFinite(n) || n < 0)) {
     throw new Error("Expected finite, nonnegative benchmark samples");
   }
   const sorted = [...samples].sort((a, b) => a - b);
   const percentile = (p: number) => sorted[Math.ceil(p * sorted.length) - 1];
-  return { n: sorted.length, p50: percentile(0.5), p95: percentile(0.95) };
+  return {
+    n: sorted.length,
+    p50: percentile(0.5),
+    p95: sorted.length > 1 ? percentile(0.95) : undefined,
+    p99: requests && sorted.length >= 100 ? percentile(0.99) : undefined,
+  };
 }
 
 export function summarize(report: Report, baseline?: Report) {
@@ -35,11 +40,15 @@ export function summarize(report: Report, baseline?: Report) {
   }
 
   return names.map((metric) => {
-    const current = stats(report.samples[metric]);
+    const requests =
+      /^(?:(dev|prebuilt)\.(add|int32x1024|bytes64KiB|nested|addConcurrent8)|stage\.(nodeHttpReplay|connectClient))\.ns$/.test(
+        metric,
+      );
+    const current = stats(report.samples[metric], requests);
     if (!baseline) {
       return { metric, ...current };
     }
-    const before = stats(baseline.samples[metric]);
+    const before = stats(baseline.samples[metric], requests);
     if (before.n !== current.n) {
       throw new Error("Sample count mismatch for " + metric);
     }

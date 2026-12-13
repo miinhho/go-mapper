@@ -14,8 +14,7 @@ bazel build //packages/go-content-mapper:pkg
 ```
 
 The local package is assembled in `bazel-bin/packages/go-content-mapper/pkg`.
-Use [the Fastify service](examples/fastify) to test a consumer. It uses npm
-to install the local package. The repository workspace uses pnpm.
+Follow the [Node setup guide](docs/node.md) to try it in a separate project.
 
 ## Check your changes
 

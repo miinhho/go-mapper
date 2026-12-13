@@ -25,8 +25,7 @@ The beta targets **Linux x64 with glibc**, Node.js 24.13.1 or later and
 TypeScript 7.1.1-rc. Development and worker builds need Go and a C compiler
 for cgo. The application uses the packaged native libraries.
 
-- [Run the Fastify CSV example](examples/fastify) from a checkout.
-- [Set up a Node project](docs/node.md) with the local package, a Go module and TypeScript.
+[Set up a Node project](docs/node.md) with the local package, a Go module and TypeScript.
 
 Add the mapper at the top level of `tsconfig.json`.
 

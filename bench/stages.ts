@@ -27,12 +27,14 @@ export async function stages(
   const samples: Report["samples"] = {};
 
   // Count only explicit ownership transfers for a successful single send.
-  // Request: JS -> pending -> loan. Reply: Go -> loan -> pending -> Buffer.
-  // These are estimates from the wire lengths, excluding codec allocations.
+  // Request: JS -> pending -> loan. Go marshals into the response loan.
+  // Node owns the dispatcher's copy. Hosts rejecting external buffers copy again.
+  // These estimates exclude codec allocations and error replies.
   function recordCopies(name: string, request: number, reply: number) {
     samples[name + ".request.bytes"] = [request];
     samples[name + ".response.bytes"] = [reply];
-    samples[name + ".estimatedNativeCopy.bytes"] = [2 * request + 3 * reply];
+    samples[name + ".estimatedNativeCopy.bytes"] = [2 * request + reply];
+    samples[name + ".estimatedFallbackCopy.bytes"] = [2 * request + 2 * reply];
   }
 
   const echo = module.signatures.findIndex((s) => s.name === "EchoBytes");

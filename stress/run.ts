@@ -20,11 +20,11 @@ const cycles = setting("STRESS_CYCLES", 5, 100);
 
 // Use a multi-megabyte payload to exercise dynamic loan growth.
 const bytes = setting("STRESS_BYTES", 2 * 1024 * 1024, 16 * 1024 * 1024);
-const scenarios = { concurrency, memory, lifecycle, recovery, deadlines };
+const scenarios = { concurrency, memory, lifecycle, recovery, cancellation, deadlines };
 const selected = process.argv.slice(2);
 
 if (selected.length > 1 || (selected.length && !Object.hasOwn(scenarios, selected[0]))) {
-  throw new Error("Usage: node stress/run.ts [concurrency|memory|lifecycle|recovery|deadlines]");
+  throw new Error("Usage: node stress/run.ts [concurrency|memory|lifecycle|recovery|cancellation|deadlines]");
 }
 
 const path = fileURLToPath(new URL("./fixture/probe.go", import.meta.url));
@@ -134,6 +134,46 @@ async function lifecycle() {
   return { cycles };
 }
 
+async function waitForBlocked(worker: ReturnType<typeof createWorker>, count: number) {
+  const deadline = performance.now() + 5_000;
+  while ((await worker.call("Blocked", [])) !== count) {
+    assert(performance.now() < deadline, "Timed out waiting for " + count + " blocked calls");
+    await delay(10);
+  }
+}
+
+// Abort calls in flight and at the tail of a saturated native backlog.
+// Exercise the transport cancellation path without waiting for real deadlines.
+async function cancellation() {
+  const artifact = await buildWorker(revision);
+  const worker = createWorker(() => artifact.binary, module);
+  try {
+    const session = await worker.start();
+    for (let i = 0; i < cycles; i++) {
+      const controllers = Array.from({ length: parallel }, () => new AbortController());
+      const first = Promise.allSettled([session.send("Hold", {}, controllers[0].signal)]);
+      await waitForBlocked(worker, 1);
+      const queued = Promise.allSettled(
+        controllers.slice(1).map(({ signal }) => session.send("Hold", {}, signal)),
+      );
+      await tick();
+      for (const controller of controllers.reverse()) {
+        controller.abort();
+      }
+      for (const result of [...(await first), ...(await queued)]) {
+        assert.equal(result.status, "rejected");
+        assert.equal(result.reason?.code, "GM_CANCELED");
+      }
+      await waitForBlocked(worker, 0);
+      assert.equal(await worker.call("PID", []), session.pid);
+    }
+  } finally {
+    await worker.stop();
+    await artifact.remove();
+  }
+  return { cycles, parallel };
+}
+
 async function recovery() {
   const artifact = await buildWorker(revision);
   const worker = createWorker(() => artifact.binary, module);
@@ -146,11 +186,7 @@ async function recovery() {
       // Confirm a running call before saturating the service. A control RPC
       // issued afterwards would queue behind the blocked requests.
       const running = Promise.allSettled([worker.call("Hold", [])]);
-      const deadline = performance.now() + 5_000;
-      while ((await worker.call("Blocked", [])) !== 1) {
-        assert(performance.now() < deadline, "Timed out waiting for a running call");
-        await delay(10);
-      }
+      await waitForBlocked(worker, 1);
 
       const queued = Promise.allSettled(Array.from({ length: parallel - 1 }, () => worker.call("Hold", [])));
       await tick();

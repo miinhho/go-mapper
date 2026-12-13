@@ -2,6 +2,7 @@
 package probe
 
 import (
+	"context"
 	"os"
 	"runtime"
 	"sync/atomic"
@@ -27,10 +28,13 @@ func Collect() Stats {
 
 var blocked atomic.Int32
 
-func Hold() {
+func Hold(ctx context.Context) {
 	blocked.Add(1)
 	defer blocked.Add(-1)
-	time.Sleep(15 * time.Second)
+	select {
+	case <-ctx.Done():
+	case <-time.After(15 * time.Second):
+	}
 }
 
 func Blocked() int32 { return blocked.Load() }

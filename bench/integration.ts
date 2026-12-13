@@ -1,3 +1,4 @@
+import { sampleWakeup } from "./wakeup.ts";
 import { stages } from "./stages.ts";
 import assert from "node:assert/strict";
 import { hrtime } from "node:process";
@@ -120,7 +121,12 @@ export async function integration(
     const worker = open();
     try {
       await worker.start();
+      // Readiness precedes the first native connection. Keep that cost visible.
+      const first = await timed(worker.call, "Add", [10, 20]);
+      assert.equal(first.result, 30);
+      samples["prebuilt.firstCall.ns"] = [first.elapsed];
       Object.assign(samples, await sampleCalls(worker.call, "prebuilt", options));
+      Object.assign(samples, await sampleWakeup(worker, options.rounds));
     } finally {
       await worker.stop();
     }

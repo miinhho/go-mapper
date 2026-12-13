@@ -20,7 +20,7 @@ test("npm can select the native package for this host and it includes its notice
   expect(manifest).toMatchObject({
     name: host,
     version: source.version,
-    publishConfig: { access: "public", tag: "beta" },
+    publishConfig: source.publishConfig,
     license: "MIT",
     os: [process.platform],
     cpu: [process.arch],
@@ -40,7 +40,7 @@ test("npm can select the native package for this host and it includes its notice
 test("the common mapper declares matching optional dependencies and ships no binaries", () => {
   const { manifest, files } = archive("mapper.tgz");
   expect(manifest).toMatchObject({ name: source.name, version: source.version, license: "MIT" });
-  expect(manifest.publishConfig).toMatchObject({ access: "public", tag: "beta" });
+  expect(manifest.publishConfig).toEqual(source.publishConfig);
   expect(manifest.optionalDependencies).toEqual({
     [`@${source.name}/linux-x64`]: source.version,
     [`@${source.name}/darwin-arm64`]: source.version,

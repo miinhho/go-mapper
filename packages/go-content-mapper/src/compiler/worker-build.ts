@@ -20,8 +20,10 @@ async function prepareModule(directory: string, target: string) {
       source.replaceAll("github.com/miinhho/go-mapper", () => prefix),
     );
   };
+
   await copy("go.mod");
   await copyFile(join(tools, "go.sum"), join(directory, "go.sum"));
+
   for (const sub of [
     "internal/worker",
     "internal/contract",
@@ -58,10 +60,8 @@ export async function buildWorker(
     await prepareModule(directory, module.package);
     await writeFile(join(directory, "go.work"), module.workspace);
     await writeFile(source, module.worker);
-    const flags: string[] = [];
-    if (trimpath) {
-      flags.push("-trimpath");
-    }
+
+    const flags = trimpath ? ["-trimpath"] : [];
 
     const started = performance.now();
     await run("go", ["build", ...flags, "-o", binary, "."], {
@@ -69,6 +69,7 @@ export async function buildWorker(
       env: { ...process.env, GOWORK: join(directory, "go.work") },
       windowsHide: true,
     });
+
     // Go compiles the live package, while the generated wrapper embeds the analyzed schema.
     if (packageStamp(file, module.dependencies) !== stamp) {
       throw new Error("Go sources changed while building " + file);

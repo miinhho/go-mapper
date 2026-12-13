@@ -40,8 +40,22 @@ type Request = {
   | { method: "transform"; params: { fileName: string; content: string } }
 );
 
+async function dispatch(request: Request) {
+  switch (request.method) {
+    case "initialize":
+      return { positionEncoding: "utf-8", diagnosticSource: "go" };
+    case "openProject":
+      return watchGoSources(request.params.configFileName);
+    case "closeProject":
+      return {};
+    case "transform":
+      return transform(request.params);
+  }
+}
+
 async function respond(message: unknown) {
   const request = message as Request;
+  // closeProject may also arrive as a notification.
   if (request.method === "closeProject") {
     closeSession();
   }
@@ -50,29 +64,17 @@ async function respond(message: unknown) {
   }
 
   const response = { jsonrpc: "2.0", id: request.id };
-
   try {
-    switch (request.method) {
-      case "initialize":
-        return writeMessage(process.stdout, {
-          ...response,
-          result: { positionEncoding: "utf-8", diagnosticSource: "go" },
-        });
-      case "openProject":
-        return writeMessage(process.stdout, {
-          ...response,
-          result: watchGoSources(request.params.configFileName),
-        });
-      case "closeProject":
-        return writeMessage(process.stdout, { ...response, result: {} });
-      case "transform":
-        return writeMessage(process.stdout, { ...response, result: await transform(request.params) });
-      default:
-        return writeMessage(process.stdout, {
-          ...response,
-          error: { code: -32601, message: "Unknown mapper method" },
-        });
+    const result = await dispatch(request);
+    if (result === undefined) {
+      writeMessage(process.stdout, {
+        ...response,
+        error: { code: -32601, message: "Unknown mapper method" },
+      });
+      return;
     }
+
+    writeMessage(process.stdout, { ...response, result });
   } catch (error) {
     writeMessage(process.stdout, { ...response, error: { code: -32603, message: String(error) } });
   }

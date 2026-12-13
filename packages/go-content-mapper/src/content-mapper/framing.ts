@@ -6,29 +6,56 @@ export function writeMessage(stream: Writable, message: unknown) {
   stream.write(Buffer.concat([header, body]));
 }
 
+function contentLength(header: string) {
+  const match = /^Content-Length:[ \t]*(\d+)[ \t]*\r?$/im.exec(header);
+  if (!match) {
+    throw new Error("Missing Content-Length");
+  }
+
+  const length = Number(match[1]);
+  if (!Number.isSafeInteger(length) || length === 0) {
+    throw new Error("Invalid Content-Length");
+  }
+
+  return length;
+}
+
 export function readMessages(stream: Readable, receive: (message: unknown) => void) {
-  let pending = Buffer.alloc(0);
+  let header: Buffer = Buffer.alloc(0);
+  let remaining = 0;
+  const parts: Buffer[] = [];
+
   stream.on("data", (chunk: Buffer) => {
-    pending = Buffer.concat([pending, chunk]);
-    while (pending.length !== 0) {
-      const headerEnd = pending.indexOf("\r\n\r\n");
-      if (headerEnd === -1) {
+    while (chunk.length) {
+      if (!remaining) {
+        if (header.length) {
+          chunk = Buffer.concat([header, chunk]);
+          header = Buffer.alloc(0);
+        }
+
+        const end = chunk.indexOf("\r\n\r\n");
+        if (end === -1) {
+          header = chunk;
+          return;
+        }
+
+        remaining = contentLength(chunk.toString("ascii", 0, end));
+        chunk = chunk.subarray(end + 4);
+      }
+
+      // Retain fragments until the entire UTF-8 body is available.
+      if (chunk.length < remaining) {
+        parts.push(chunk);
+        remaining -= chunk.length;
         return;
       }
 
-      const header = pending.toString("ascii", 0, headerEnd);
-      const length = /^Content-Length:\s*(\d+)\s*$/im.exec(header);
-      if (!length) {
-        throw new Error("Missing Content-Length");
-      }
-
-      const bodyStart = headerEnd + 4;
-      const bodyEnd = bodyStart + Number(length[1]);
-      if (pending.length < bodyEnd) {
-        return;
-      }
-      receive(JSON.parse(pending.toString("utf8", bodyStart, bodyEnd)));
-      pending = pending.subarray(bodyEnd);
+      const tail = chunk.subarray(0, remaining);
+      const body = parts.length ? Buffer.concat([...parts, tail]) : tail;
+      chunk = chunk.subarray(remaining);
+      remaining = 0;
+      parts.length = 0;
+      receive(JSON.parse(body.toString("utf8")));
     }
   });
 }

@@ -15,17 +15,26 @@ export function analyzer() {
 
   const staged = join(tools, process.platform + "-" + process.arch, "analyzer" + executable);
   if (existsSync(staged)) {
-    return staged;
+    binary = staged;
+    return binary;
   }
 
   const directory = mkdtempSync(join(tmpdir(), "go-mapper-analyzer-"));
-  process.once("exit", () => rmSync(directory, { recursive: true, force: true }));
+  const cleanup = () => rmSync(directory, { recursive: true, force: true });
   const output = join(directory, "analyzer" + executable);
-  execFileSync("go", ["build", "-mod=readonly", "-o", output, "./cmd/analyze"], {
-    cwd: tools,
-    env: { ...process.env, GOWORK: "off" },
-    windowsHide: true,
-  });
+
+  try {
+    execFileSync("go", ["build", "-mod=readonly", "-o", output, "./cmd/analyze"], {
+      cwd: tools,
+      env: { ...process.env, GOWORK: "off" },
+      windowsHide: true,
+    });
+  } catch (error) {
+    cleanup();
+    throw error;
+  }
+
+  process.once("exit", cleanup);
   binary = output;
   return output;
 }

@@ -1,0 +1,120 @@
+import { join } from "node:path";
+import { afterEach, expect, test, vi } from "vitest";
+import { bind, closeWorkers } from "../../packages/go-content-mapper/dist/adapters/node/binding.js";
+import * as analyzer from "../../packages/go-content-mapper/dist/compiler/analyze.js";
+import * as builder from "../../packages/go-content-mapper/dist/compiler/worker-build.js";
+import { packageStamp } from "../../packages/go-content-mapper/dist/compiler/sources.js";
+import * as processManager from "../../packages/go-content-mapper/dist/runtime/worker-process.js";
+import { goProject } from "../support/go-project.js";
+
+afterEach(async () => {
+  await closeWorkers();
+  vi.restoreAllMocks();
+});
+
+async function fixture() {
+  const { directory, put } = await goProject();
+  const path = join(directory, "api.go");
+  const dependencies = { directories: [directory], files: [path], embedDirectories: [] };
+  const module: analyzer.RuntimeRevision["module"] = {
+    package: "fixture",
+    worker: "",
+    workspace: "",
+    schema: "",
+    dependencies,
+    rules: { scalars: {}, nullable: [] },
+    signatures: [{ name: "Run", file: path, params: [], result: { kind: "void" } }],
+  };
+  const revision = () => ({
+    file: path,
+    stamp: packageStamp(path, dependencies),
+    module: { ...module, names: ["Run"] },
+  });
+  const analyze = vi.spyOn(analyzer, "analyzeRevision").mockImplementation(revision);
+  const remove = vi.fn(async () => {});
+  const build = vi
+    .spyOn(builder, "buildWorker")
+    .mockResolvedValue({ remove, binary: "worker", buildMs: 1, binaryBytes: 2 });
+  const start = vi.spyOn(processManager, "startWorker").mockImplementation(async () => ({
+    send: async () => undefined,
+    signal: new AbortController().signal,
+    startupMs: 3,
+    stop: async () => {},
+  }));
+
+  return { put, analyze, build, start, remove, revision, call: bind({ path, ...revision() }) };
+}
+
+test("concurrent closes wait for the same worker artifact cleanup", async () => {
+  const { call, remove } = await fixture();
+  await call("Run", []);
+  const cleanup = Promise.withResolvers<void>();
+  remove.mockReturnValueOnce(cleanup.promise);
+  const first = closeWorkers();
+  const finished = vi.fn();
+  const second = closeWorkers().then(finished);
+
+  try {
+    await vi.waitFor(() => expect(remove).toHaveBeenCalledOnce());
+    expect(finished).not.toHaveBeenCalled();
+  } finally {
+    cleanup.resolve();
+    await Promise.all([first, second]);
+  }
+  expect(remove).toHaveBeenCalledOnce();
+});
+
+test("replaced workers are retained until their last call completes", async () => {
+  const { call, put, analyze, build, start, remove } = await fixture();
+  const response = Promise.withResolvers<void>();
+  const sent = Promise.withResolvers<void>();
+  start.mockResolvedValueOnce({
+    startupMs: 0,
+    signal: new AbortController().signal,
+    stop: async () => {},
+    send: () => {
+      sent.resolve();
+      return response.promise;
+    },
+  });
+
+  const pending = call("Run", []);
+  await sent.promise;
+  await put("new.go", "package fixture\n");
+  await Promise.all([call("Run", []), call("Run", [])]);
+  expect(analyze).toHaveBeenCalledOnce();
+  expect(build).toHaveBeenCalledTimes(2);
+  expect(remove).not.toHaveBeenCalled();
+
+  response.resolve();
+  await pending;
+  await vi.waitFor(() => expect(remove).toHaveBeenCalledOnce());
+});
+
+test("a failed shared build can be retried on the same revision", async () => {
+  const { call, build } = await fixture();
+  build.mockRejectedValueOnce(new Error("build failed"));
+
+  const attempts = await Promise.allSettled([call("Run", []), call("Run", [])]);
+  expect(attempts.map((result) => result.status)).toEqual(["rejected", "rejected"]);
+  expect(build).toHaveBeenCalledOnce();
+
+  await call("Run", []);
+  expect(build).toHaveBeenCalledTimes(2);
+});
+
+test("renaming a module keeps existing and new imports on one package worker", async () => {
+  const { call, put, revision, analyze, build } = await fixture();
+  await call("Run", []);
+  await put("go.mod", "module new.example/fixture\ngo 1.26.0\n");
+  const updated = revision();
+  updated.module.package = "new.example/fixture";
+  analyze.mockReturnValue(updated);
+
+  await call("Run", []);
+  const reimported = bind({ path: updated.file, ...updated });
+  await reimported("Run", []);
+
+  expect(analyze).toHaveBeenCalledOnce();
+  expect(build).toHaveBeenCalledTimes(2);
+});

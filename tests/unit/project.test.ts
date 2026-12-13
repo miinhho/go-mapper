@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { expect, test } from "vitest";
+import { expect, test, vi, onTestFinished } from "vitest";
 import { watchGoSources } from "../../packages/go-content-mapper/dist/content-mapper/project.js";
 import { goProject } from "../support/go-project.js";
 
@@ -31,4 +31,22 @@ test("an interpolated template does not hide a later Go import", async () => {
   await put("app/entry.ts", 'const label = `hello ${name}`;\nconst load = () => import("../shared/api.go");');
   const watch = watchGoSources(join(directory, "app", "tsconfig.json"));
   expect(watch.watchedFiles).toContain(join(directory, "shared", "helper.go"));
+});
+
+test("project identity tracks an explicit workspace outside the project", async () => {
+  const { directory, put } = await goProject({ sibling: true });
+  const config = join(directory, "app", "tsconfig.json");
+  const work = join(directory, "custom.work");
+  await put("custom.work", "go 1.26.0\n");
+  await put("custom.work.sum", "initial");
+  vi.stubEnv("GOWORK", work);
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const initial = watchGoSources(config);
+  expect(initial.watchedFiles).toEqual(expect.arrayContaining([work, work + ".sum"]));
+
+  await put("custom.work.sum", "changed");
+  expect(watchGoSources(config).configIdentity).not.toEqual(initial.configIdentity);
 });

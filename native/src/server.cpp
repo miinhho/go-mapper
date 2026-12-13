@@ -127,7 +127,7 @@ int gm_request_loan(gm_request* request, size_t size, uint8_t** data) try {
     if (!loan.has_value()) {
         return GM_ERROR;
     }
-    if (size && !prepare_payload(loan.value().payload_mut().data(), size, budget)) {
+    if (size && !prepare_payload(loan.value().payload_mut().data(), size)) {
         return GM_SHM_FULL;
     }
     auto& response = request->loan.emplace(std::move(loan.value()));

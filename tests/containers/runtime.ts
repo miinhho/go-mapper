@@ -27,7 +27,7 @@ export function runtime(sizeMiB: number) {
     ]);
 }
 
-export async function execute(container: StartedTestContainer, command: string[]) {
+async function execute(container: StartedTestContainer, command: string[]) {
   const { output, exitCode } = await container.exec(command);
   if (exitCode !== 0) {
     throw new Error(`${command.join(" ")} exited with ${exitCode}\n${output}`);

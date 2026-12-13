@@ -6,7 +6,7 @@ ENV GOROOT=/usr/local/go \
     PATH=/usr/local/go/bin:$PATH \
     npm_execpath=/usr/local/lib/node_modules/npm/bin/npm-cli.js
 
-RUN npm install --global @bazel/bazelisk@1.27.0 pnpm@10.34.10
+RUN npm install --global @bazel/bazelisk@1.28.1 pnpm@10.34.10
 WORKDIR /workspace
 COPY .bazelversion ./
-RUN bazel version --gnu
+RUN bazel --version

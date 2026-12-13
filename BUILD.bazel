@@ -125,6 +125,7 @@ exports_files([
     name = name,
     data = _TEST_DATA,
     entry_point = entry,
+    env = {"GO_MAPPER_BAZEL_MODE": "$(COMPILATION_MODE)"},
     node_options = ["--expose-gc"] if name == "stress" else [],
     tags = ["manual"],
 ) for name, entry in [

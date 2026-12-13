@@ -48,6 +48,7 @@ export function makeReport(suite: string): Report {
     revision: command("git", "rev-parse", "HEAD") + (command("git", "status", "--porcelain") ? "-dirty" : ""),
     date: new Date().toISOString(),
     environment: {
+      bazelMode: process.env.GO_MAPPER_BAZEL_MODE ?? "unknown",
       node: process.version,
       go: command("go", "version"),
       platform: process.platform,

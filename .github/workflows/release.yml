@@ -57,7 +57,7 @@ jobs:
       - name: Build and install both archives in a temporary project
         run: |
           export GOROOT="$(go env GOROOT)"
-          bazel test //tools/release:verify
+          bazel test -c opt //tools/release:verify
       - uses: actions/upload-artifact@v4
         with:
           name: npm-linux-x64

@@ -131,15 +131,15 @@ export GOROOT="$(go env GOROOT)"
 export npm_execpath="$(npm root -g)/npm/bin/npm-cli.js"
 bazel build //packages/go-content-mapper:pkg
 bazel test //internal/... //native/tests:unit //:unit //:types //:check //:e2e
-bazel test //tools/release:verify
+bazel test -c opt //tools/release:verify
 ```
 
 Run stress scenarios and benchmarks manually from the checkout.
 
 ```sh
-bazel run //:stress
-bazel run //:bench
-bazel run //:bench -- integration
+bazel run -c opt //:stress
+bazel run -c opt //:bench
+bazel run -c opt //:bench -- integration
 ```
 
 The package is assembled in `bazel-bin/packages/go-content-mapper/pkg`.

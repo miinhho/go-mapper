@@ -56,11 +56,19 @@ bazel_dep(name = "googletest", version = "1.17.0.bcr.2")
 bazel_dep(name = "bazel_skylib", version = "1.9.2")
 bazel_dep(name = "rules_rust", version = "0.68.1")
 bazel_dep(name = "rules_rust_bindgen", version = "0.68.1")
-bazel_dep(name = "toolchains_llvm", version = "1.5.0")
+bazel_dep(name = "toolchains_llvm", version = "1.13.0")
 
 llvm = use_extension("@toolchains_llvm//toolchain/extensions:llvm.bzl", "llvm")
+# Keep the validated POSIX binding generator independent of the C++ compiler.
 llvm.toolchain(llvm_version = "17.0.6")
-use_repo(llvm, "llvm_toolchain_llvm")
+
+# The Xcode 27 C++ headers require newer Clang builtins and Apple's linker.
+llvm.toolchain(
+    name = "macos_cc",
+    llvm_version = "22.1.8",
+    linker = {"darwin-aarch64": "auto"},
+)
+use_repo(llvm, "macos_cc", "llvm_toolchain_llvm")
 
 rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
 rust.toolchain(
@@ -78,7 +86,7 @@ http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "ht
 
 http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
 
-# toolchains_llvm 1.5.0 emits an empty repository on Windows. Bindgen
+# Bindgen on Windows requires a separate LLVM distribution. It
 # needs the host clang executable and DLL even when MSVC builds the addon.
 http_archive(
     name = "windows_llvm",

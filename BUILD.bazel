@@ -73,6 +73,24 @@ js_library(
 )
 
 js_library(
+    name = "release_sources",
+    srcs = glob(["tests/release/**/*.ts"]),
+    visibility = ["//tools/release:__pkg__"],
+)
+
+filegroup(
+    name = "release_test_data",
+    srcs = [
+        ":node_modules",
+        ":project_files",
+        ":release_sources",
+        ":test_support",
+        "//packages/go-content-mapper:manifest",
+    ],
+    visibility = ["//tools/release:__pkg__"],
+)
+
+js_library(
     name = "bench_sources",
     srcs = glob(["bench/**/*.ts"]),
 )
@@ -175,7 +193,7 @@ typescript.tsc_test(
         ":container_sources",
         ":stress_sources",
         "tools/typecheck.ts",
-        "//tools/release:verify_ts",
+        ":release_sources",
     ],
     include_types = True,
 )

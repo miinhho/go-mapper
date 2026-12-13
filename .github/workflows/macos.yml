@@ -9,7 +9,7 @@ permissions:
 jobs:
   native:
     name: Native arm64 tests
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 60
     steps:
       - name: Check out sources
@@ -17,21 +17,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v6
+      - uses: ./.github/actions/bazel-test
         with:
-          node-version: "24"
-          package-manager-cache: false
-
-      - name: Set up Go
-        uses: actions/setup-go@v6
-        with:
-          go-version: "1.27.x"
-          cache: false
-
-      - name: Test the native addon, Go workers and both Node loaders
-        run: |
-          export GOROOT="$(go env GOROOT)"
-          export npm_execpath="$(npm root -g)/npm/bin/npm-cli.js"
-          bazelisk test --keep_going -c opt \
-            //native/tests:unit //internal/... //:unit //:check //:types //:e2e
+          targets: //native/tests:unit //internal/... //:unit //:check //:types //:e2e

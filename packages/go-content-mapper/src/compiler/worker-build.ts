@@ -1,5 +1,5 @@
 import { execFile, execFileSync } from "node:child_process";
-import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
@@ -99,7 +99,8 @@ export async function buildGroup(
   packages: readonly RuntimeRevision[],
   { trimpath = false } = {},
 ): Promise<WorkerArtifact> {
-  const directory = await mkdtemp(join(tmpdir(), "go-mapper-worker-"));
+  // Go compares the physical working directory to the module paths in go.work.
+  const directory = await mkdtemp(join(await realpath(tmpdir()), "go-mapper-worker-"));
   const source = join(directory, "main.go");
   const binary = join(directory, "worker" + executable);
   const remove = () => rm(directory, { recursive: true, force: true, maxRetries: 3 });

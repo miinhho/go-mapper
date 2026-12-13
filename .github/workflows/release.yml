@@ -17,57 +17,101 @@ permissions:
   contents: read
 
 concurrency:
-  group: npm-release
+  group: ${{ inputs.publish && 'npm-release' || format('release-check-{0}', github.run_id) }}
   cancel-in-progress: false
 
 jobs:
   pack:
-    name: Verify release archives
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    outputs:
-      version: ${{ steps.manifest.outputs.version }}
+    name: Pack and verify ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x64
+            runner: ubuntu-latest
+          - platform: darwin-arm64
+            runner: xcode-27
+          - platform: win32-x64
+            runner: windows-2025
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - uses: ./.github/actions/windows-toolchain
+        if: matrix.platform == 'win32-x64'
+      - name: Check runner and publication request
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          PUBLISH: ${{ inputs.publish }}
+          EXPECTED: ${{ inputs.version }}
+        shell: bash
+        run: |
+          test "$(node -p 'process.platform + "-" + process.arch')" = "$PLATFORM"
+          if [[ "$PUBLISH" == true ]]; then
+            test "$GITHUB_REF" = refs/heads/main
+            test "$(node -p 'require("./packages/go-content-mapper/package.json").version')" = "$EXPECTED"
+          fi
+      - name: Install archives and exercise the packaged analyzer and worker
+        uses: ./.github/actions/bazel-test
+        with:
+          targets: //tools/release:verify
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm-${{ matrix.platform }}
+          path: |
+            bazel-bin/tools/release/mapper.tgz
+            bazel-bin/tools/release/platform.tgz
+          if-no-files-found: error
+
+  compare:
+    name: Check the common mapper across all platforms
+    needs: pack
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.manifest.outputs.version }}
+    steps:
       - uses: actions/setup-node@v6
         with:
           node-version: "24"
           package-manager-cache: false
-      - uses: actions/setup-go@v6
+      - uses: actions/download-artifact@v4
         with:
-          go-version: "1.27.x"
+          pattern: npm-*
       - id: manifest
-        env:
-          PUBLISH: ${{ inputs.publish }}
-          EXPECTED: ${{ inputs.version }}
         run: |
-          version=$(node -p 'require("./packages/go-content-mapper/package.json").version')
-          if [[ "$PUBLISH" == true ]]; then
-            test "$GITHUB_REF" = refs/heads/main
-            test "$version" = "$EXPECTED"
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-      - uses: bazel-contrib/setup-bazel@0.19.2
-        with:
-          bazelisk-cache: true
-          repository-cache: true
-          disk-cache: release
-      - name: Build and install both archives in a temporary project
+          for platform in linux-x64 darwin-arm64 win32-x64; do
+            mkdir "$platform"
+            tar -xzf "npm-$platform/mapper.tgz" -C "$platform"
+            diff -r linux-x64 "$platform"
+            tar -xOf "npm-$platform/platform.tgz" package/package.json |
+              jq -e --arg platform "$platform" --slurpfile mapper linux-x64/package/package.json '
+                .name == ("@" + $mapper[0].name + "/" + $platform) and
+                .version == $mapper[0].version and
+                .version == $mapper[0].optionalDependencies[.name]'
+          done
+          echo "version=$(jq -r .version linux-x64/package/package.json)" >> "$GITHUB_OUTPUT"
+      - name: Verify a clean install with all unpublished archives available
         run: |
-          export GOROOT="$(go env GOROOT)"
-          bazel test -c opt //tools/release:verify
-      - uses: actions/upload-artifact@v4
-        with:
-          name: npm-linux-x64
-          path: bazel-bin/tools/release/*.tgz
-          if-no-files-found: error
+          jq -n --slurpfile mapper linux-x64/package/package.json '
+            {
+              private: true,
+              dependencies: {($mapper[0].name): "file:npm-linux-x64/mapper.tgz"},
+              optionalDependencies: ($mapper[0].optionalDependencies | with_entries(
+                .value = ("file:npm-" + (.key | split("/")[1]) + "/platform.tgz")
+              ))
+            }' > package.json
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm ci --include=optional --ignore-scripts --no-audit --no-fund
+          node -e 'require("@go-content-mapper/linux-x64/native/mapper.node")'
+          test ! -d node_modules/@go-content-mapper/darwin-arm64
+          test ! -d node_modules/@go-content-mapper/win32-x64
 
   publish:
     name: Publish verified packages
-    needs: pack
-    if: inputs.publish && github.ref == 'refs/heads/main' && inputs.version == needs.pack.outputs.version
+    needs: compare
+    if: inputs.publish && github.ref == 'refs/heads/main' && inputs.version == needs.compare.outputs.version
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -79,8 +123,11 @@ jobs:
           package-manager-cache: false
       - uses: actions/download-artifact@v4
         with:
-          name: npm-linux-x64
-      - name: Publish the verified platform archive first
-        run: npm publish ./platform.tgz --access public --ignore-scripts
-      - name: Publish the mapper
-        run: npm publish ./mapper.tgz --access public --ignore-scripts
+          pattern: npm-*
+      - name: Publish all native dependencies before the mapper
+        run: |
+          for platform in linux-x64 darwin-arm64 win32-x64; do
+            npm publish "./npm-$platform/platform.tgz" --access public --ignore-scripts
+          done
+      - name: Publish the common mapper
+        run: npm publish ./npm-linux-x64/mapper.tgz --access public --ignore-scripts

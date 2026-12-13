@@ -1,6 +1,10 @@
 build --enable_platform_specific_config
 build:linux --cxxopt=-std=c++17
 build:macos --cxxopt=-std=c++17
+# Bindgen needs Clang resource headers in the C++ toolchain inputs.
+build:macos --extra_toolchains=@macos_cc//:all
+# Keep build-time proc macros loadable by the macOS 27 dynamic linker.
+build:macos --@rules_rust//:extra_exec_rustc_flags=-Cstrip=none
 build:windows --cxxopt=/std:c++17 --cxxopt=/EHsc
 # Both bindgen tools use windows-targets. Link directly to Windows DLLs
 # without relying on Cargo's search path for windows.0.52.0.lib.
@@ -8,6 +12,7 @@ build:windows --@rules_rust//:extra_exec_rustc_flags=--cfg=windows_raw_dylib
 test --test_output=errors
 test --test_env=PATH --test_env=HOME --test_env=npm_execpath
 test --test_env=GOROOT
+test:windows --test_env=LOCALAPPDATA --test_env=USERPROFILE
 test:linux --test_env=GOCACHE=/tmp/gomapper-go-build
 test:linux --test_env=GOMODCACHE=/tmp/gomapper-go-mod --test_env=npm_config_cache=/tmp/gomapper-npm
 

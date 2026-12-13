@@ -1,4 +1,5 @@
 #pragma once
+#include "go_mapper/ipc.h"
 #include <node_api.h>
 #include <uv.h>
 
@@ -10,7 +11,8 @@ class Dispatcher {
   public:
     using Callback = void (*)(void*, int);
     void start(napi_env env, void* owner, Callback ready, Callback cleanup);
-    bool watch(int descriptor);
+    bool watch(gm_client* client);
+    bool drain(gm_client* client);
     void schedule(uint64_t delay);
     void idle();
     void close();
@@ -20,7 +22,6 @@ class Dispatcher {
     Handles* handles = nullptr;
     uv_loop_t* loop = nullptr;
     uv_timer_t* timer = nullptr;
-    uv_poll_t* poll = nullptr;
     void* owner = nullptr;
     Callback ready = nullptr;
     Callback cleanup = nullptr;

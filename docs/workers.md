@@ -1,20 +1,25 @@
 # Worker lifecycle
 
-Node and Go exchange Protobuf messages over iceoryx2 shared memory.
-Node keeps its own copy of the reply. User code can retain decoded values
-after a call completes. A failed call rejects its promise.
+Each worker is a local Go process. Its package variables live for the
+lifetime of that process. JavaScript keeps its own copy of each result,
+so you can keep using returned values after the worker exits.
 
 ## Worker configuration
 
-Production builds group Go packages into one worker per application.
-The first call starts the worker and runs all its package initializers.
-Packages share dependency state and restart together if the process exits.
-Development with `go-content-mapper/register` starts workers per package.
+Development with `go-content-mapper/register` starts one worker per Go
+package. Production builds group packages into a single worker by default.
+The first call starts it and runs all its package initializers.
 
-To run a package in its own process, list its directory relative to
-`package.json`. Use isolation for independent failure recovery or incompatible
-Go workspaces. The following example isolates one package and shows the
-default timeouts in milliseconds.
+For example, if two packages import the same Go counter, each gets its own
+counter during development. In a shared production worker they increment
+the same counter. If the worker exits, the next call starts a new process
+and both packages lose their in-memory state.
+
+Keep the default when packages should share state. Isolate a package if
+it needs to restart independently or uses an incompatible Go workspace.
+In your application's `package.json`, list the package directory relative
+to that file. This example isolates `src/jobs` and shows the default
+timeouts in milliseconds.
 
 ```json
 {
@@ -25,11 +30,19 @@ default timeouts in milliseconds.
 }
 ```
 
-The build reads the nearest package manifest above the tsconfig directory
-(esbuild uses its working directory when no tsconfig is specified).
-The build embeds the timeout defaults. At worker startup, override individual
-values with `GO_MAPPER_STARTUP_TIMEOUT_MS`, `GO_MAPPER_CALL_TIMEOUT_MS` or
-`GO_MAPPER_SHUTDOWN_TIMEOUT_MS`. Values must be integers from 1 to 2147483647.
+Rebuild after changing these settings. The build looks for the nearest
+`package.json` starting in the tsconfig directory (esbuild uses its working
+directory when no tsconfig is specified).
+
+To change a timeout without rebuilding, set the corresponding environment
+variable before starting Node. Use integers from 1 to 2147483647 milliseconds.
+
+| Limit                             | Environment variable            | Default |
+| --------------------------------- | ------------------------------- | ------- |
+| Wait for a worker to become ready | `GO_MAPPER_STARTUP_TIMEOUT_MS`  | 10 s    |
+| Wait for a call to return         | `GO_MAPPER_CALL_TIMEOUT_MS`     | 10 s    |
+| Allow a worker to shut down       | `GO_MAPPER_SHUTDOWN_TIMEOUT_MS` | 4 s     |
+
 Shutdown sends SIGTERM halfway through the grace period and SIGKILL at its end
 if the worker is still alive.
 
@@ -61,9 +74,8 @@ terminate a process.
 
 ## Call deadlines
 
-By default the worker has 10 seconds to report that it is ready. Each call
-then has its own 10-second response deadline. Building the worker and waiting for
-startup do not consume that deadline.
+Each call has its own deadline. Building the worker and waiting for startup
+do not consume it.
 
 If the deadline expires, the promise rejects with an error named
 `TimeoutError`. Other calls can keep using the same worker. The Go function
@@ -72,7 +84,9 @@ never retries the call automatically. Check whether a change took effect
 before retrying an operation that could apply it twice.
 
 A leading `context.Context` lets a Go function observe cancellation.
-Pass it to blocking operations and stop work when it is canceled. The worker
-can release the IPC request even if the function continues to run.
+Pass it to blocking operations and check `ctx.Done()` in long-running loops.
+Calls that ignore cancellation can keep running after their callers have
+timed out. If too many accumulate, the worker can reject new calls with
+`Go worker busy`.
 
 See [deployment](node.md#output-and-deployment) for the files to ship.

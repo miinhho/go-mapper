@@ -47,7 +47,8 @@ GM_API void gm_client_close(gm_client* client);
 
 // Events are coalesced hints. Recheck the queues after GM_OK (notified) or
 // GM_AGAIN (timeout or interruption). A zero timeout drains without blocking.
-// Only wake may run concurrently with other calls. Finish it before close.
+// A single client listener may wait while the owner sends and receives.
+// Wake may run concurrently. Finish all waits and wakes before close.
 GM_API int gm_server_wait(gm_server* server, uint32_t timeout_ms);
 GM_API int gm_client_wait(gm_client* client, uint32_t timeout_ms);
 GM_API void gm_server_wake(gm_server* server);

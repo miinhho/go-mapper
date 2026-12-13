@@ -2,12 +2,15 @@
 
 ## Set up a project
 
-Use Node.js 24.13.1 or later and a Go toolchain with cgo and a C compiler.
-The release archives currently cover Linux x64 with glibc.
-For a checkout, follow [the build instructions](../CONTRIBUTING.md)
-to assemble the package. In an application with a `package.json`, install it
-using its absolute path. Set `install-links` so npm installs the local package
-with its dependencies.
+Use Node.js 24.13.1 or later, Go with cgo enabled and a C compiler.
+The target platforms are Linux x64 (glibc), macOS arm64 and Windows x64.
+Build on the same OS and architecture as your deployment.
+
+[Build the mapper from a checkout](../CONTRIBUTING.md).
+Switch to your application directory. If you're starting with an empty
+directory, run `npm init -y`. Replace the path below with the absolute path
+to the built package. The `install-links` setting lets npm install its
+dependencies in your project.
 
 ```sh
 npm config set install-links=true --location=project
@@ -16,12 +19,15 @@ npm install --save-dev typescript@7.1.1-rc @types/node@24
 npm pkg set type=module
 ```
 
-Use the application's existing Go module. For a new one, run
-`go mod init example.com/app` at the project root. Add the two [example files](../README.md)
-under `src/`. The Go file selects its package. Put unrelated packages in
-separate directories.
+Use your existing Go module or run `go mod init example.com/app` at the
+project root. Copy [the example](../README.md) into `src/math/math.go` and
+`src/main.ts`. The path in `import { Add } from "./math/math.go"` selects
+the Go package, so `Add` can use helpers in other files in `src/math/`.
+Put unrelated packages in separate directories.
 
-Use this `tsconfig.json` and select the workspace TypeScript version in your editor.
+Save this as `tsconfig.json` and select the workspace TypeScript version in
+your editor. In an existing config, put `contentMappers` at the top level,
+alongside `compilerOptions`.
 
 ```json
 {
@@ -38,18 +44,29 @@ Use this `tsconfig.json` and select the workspace TypeScript version in your edi
 }
 ```
 
-The mapper supplies declarations during type checking. The Node preload
-loads the corresponding implementation when the program runs. Only enable
-external compiler code from packages you trust.
+## Check types and run locally
 
-## TypeScript
+TypeScript runs the mapper to read Go signatures. Only use
+`--runExternalCode` with packages you trust. Node loads the implementation
+through `go-content-mapper/register` and builds the worker on first use.
 
 ```sh
 npx tsc --noEmit --runExternalCode
 node --watch --import go-content-mapper/register src/main.ts
 ```
 
-Stop the development process before testing the production build.
+The example prints `30`. Press Ctrl+C to stop watching.
+
+## Build for production
+
+Choose one build path. All three compile the Go code ahead of time so the
+machine running the app can start it without a Go toolchain.
+
+- **[TypeScript](#typescript)** emits JavaScript with the config above.
+- **[SWC](#swc)** keeps TypeScript for type checking while SWC emits JavaScript.
+- **[esbuild](#esbuild)** bundles the app and writes the worker alongside it.
+
+### TypeScript
 
 ```sh
 npx tsc --runExternalCode
@@ -57,12 +74,11 @@ npx go-mapper build
 node --import go-content-mapper/prebuilt dist/main.js
 ```
 
-## SWC
+### SWC
 
 SWC can emit ESM with TypeScript configured for type checking only. Keep
 relative Go imports intact and use a layout that mirrors the source tree.
-Install `@swc/cli` and `@swc/core` as development dependencies and save
-the following as `.swcrc`.
+Run `npm install -D @swc/cli @swc/core` and save the following as `.swcrc`.
 
 ```json
 {
@@ -78,28 +94,33 @@ npx go-mapper build
 node --import go-content-mapper/prebuilt dist/main.js
 ```
 
-## Output and deployment
+### Output and deployment
 
-The build reads emitted JavaScript and writes its artifacts under `.go/`
-in the output directory. It handles relative static imports, re-exports
-and literal dynamic imports. Use `--project` to select a tsconfig,
+For TypeScript and SWC, run `go-mapper build` **after** emitting JavaScript.
+It finds relative static imports, re-exports and literal dynamic imports
+such as `import("./math/math.go")` and writes the workers and bindings
+under `dist/.go/`. A path computed at runtime cannot be discovered.
+
+Use `--project` to select a tsconfig,
 `--out-dir` to override its output directory (default `dist`), and
 `--root-dir` to specify which source directory corresponds to that output.
 For SWC retaining the `src` prefix, the entry is `dist/src/main.js`.
 
-Deploy the entire output directory including `.go/` with the production
-dependencies. Build workers for the target OS and architecture. The preload
-looks for the nearest registration above each importer within its package.
-Keep the registration and its importers within the same package boundary.
+Ship `package.json`, the production dependencies (including
+`go-content-mapper`) and the entire output directory. Check that your
+copy command includes the hidden `dist/.go/` directory and preserves
+executable permissions. Start the deployed app with
+`node --import go-content-mapper/prebuilt dist/main.js`.
 
-## esbuild
+If Node reports `No prebuilt Go binding`, check that `dist/.go/register.mjs`
+is present and that the JavaScript files are still in their original
+locations relative to it. A nested `package.json` between an importer and
+the registration also stops the lookup.
 
-Install `esbuild@0.28.2` as a development dependency. Use the esbuild
-plugin with a Node ESM entry point. The plugin scans
-file-backed imports before esbuild hashes worker assets. It uses the active
-resolvers for aliases and external modules. Keep Go imports in regular
-source files. The scan cannot see imports generated by other plugins in
-virtual modules or custom loaders.
+### esbuild
+
+Run `npm install -D esbuild@0.28.2` and save this as `build.mjs` in the
+project root. The plugin builds the workers as part of the bundle.
 
 ```js
 import { build } from "esbuild";
@@ -116,5 +137,16 @@ await build({
 });
 ```
 
-Deploy the entire output directory. Keep the worker executables, Node
-addon and shared library alongside the generated JavaScript.
+```sh
+npx tsc --noEmit --runExternalCode
+node build.mjs
+node dist/main.mjs
+```
+
+Ship all of `dist/`, keeping the worker executables, Node addon and shared
+library alongside the JavaScript. The bundled example runs directly with
+Node. If you mark dependencies as external, install them on the target too.
+
+Keep Go imports in source files on disk. The plugin uses esbuild's
+resolvers for aliases and external modules, but its scan cannot see
+imports generated in virtual modules or by custom loaders.

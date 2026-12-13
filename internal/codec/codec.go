@@ -7,7 +7,6 @@ import (
 	"slices"
 
 	"google.golang.org/protobuf/reflect/protoreflect"
-	"google.golang.org/protobuf/types/dynamicpb"
 
 	"github.com/miinhho/go-mapper/internal/contract"
 )
@@ -68,16 +67,23 @@ func (c Codec) read(message protoreflect.Message, out reflect.Value) error {
 	return c.decode(message.Get(c.field), out)
 }
 
-func (c Codec) Encode(message protoreflect.Message, value reflect.Value) error {
+func (c Codec) slot(value reflect.Value) (protoreflect.Value, error) {
 	if c.nullable && value.IsNil() {
-		message.Clear(c.field)
-		return nil
+		return protoreflect.Value{}, nil
 	}
-	wire, err := c.encode(value)
+	return c.encode(value)
+}
+
+func (c Codec) Encode(message protoreflect.Message, value reflect.Value) error {
+	wire, err := c.slot(value)
 	if err != nil {
 		return err
 	}
-	message.Set(c.field, wire)
+	if wire.IsValid() {
+		message.Set(c.field, wire)
+	} else {
+		message.Clear(c.field)
+	}
 	return nil
 }
 
@@ -167,6 +173,7 @@ func (p compiler) compileStruct(typ contract.Value, target reflect.Type, desc pr
 		}
 		members[i] = member{c, sf.Index, field.Name}
 	}
+	wrap := recordEncoder(desc)
 	return conversion{
 		decode: func(input protoreflect.Value, out reflect.Value) error {
 			msg := input.Message()
@@ -178,13 +185,15 @@ func (p compiler) compileStruct(typ contract.Value, target reflect.Type, desc pr
 			return nil
 		},
 		encode: func(value reflect.Value) (protoreflect.Value, error) {
-			msg := dynamicpb.NewMessage(desc)
-			for _, m := range members {
-				if err := m.codec.Encode(msg, value.FieldByIndex(m.index)); err != nil {
+			slots := make([]protoreflect.Value, len(members))
+			for i, m := range members {
+				slot, err := m.codec.slot(value.FieldByIndex(m.index))
+				if err != nil {
 					return protoreflect.Value{}, fmt.Errorf("field %q: %w", m.name, err)
 				}
+				slots[i] = slot
 			}
-			return protoreflect.ValueOfMessage(msg), nil
+			return wrap(slots), nil
 		},
 	}, nil
 }

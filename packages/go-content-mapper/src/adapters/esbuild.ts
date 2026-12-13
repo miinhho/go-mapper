@@ -108,6 +108,23 @@ async function plan(plugin: PluginBuild) {
         name: "go-imports",
         setup(scan) {
           if ((options.plugins?.length ?? 0) > 1) {
+            const suffixes = Object.keys(options.loader ?? {});
+            scan.onLoad({ filter: /.*/, namespace: "go-scan-asset" }, () => ({
+              contents: "",
+              loader: "empty",
+            }));
+            scan.onLoad({ filter: /.*/, namespace: "file" }, ({ path }) => {
+              // Let esbuild select the loader, including compound suffixes.
+              // Other plugins may own opaque assets, even as entry points.
+              if (
+                !extname(path) ||
+                /\.(?:[cm]?[jt]sx?|go)$/.test(path) ||
+                suffixes.some((suffix) => path.endsWith(suffix))
+              ) {
+                return;
+              }
+              return { contents: "", loader: "empty" };
+            });
             scan.onResolve(
               { filter: /.*/ },
               async ({ path, kind, importer, namespace, resolveDir, with: attributes }) => {
@@ -121,15 +138,10 @@ async function plan(plugin: PluginBuild) {
                 if (resolved.errors.length) {
                   return { errors: resolved.errors };
                 }
-                // Asset loaders belong to the real build. The scan only needs
-                // modules that can contain imports and Go package entry points.
-                const extension = extname(resolved.path);
-                const source =
-                  !extension ||
-                  /^\.(?:[cm]?[jt]sx?|go)$/.test(extension) ||
-                  ["js", "jsx", "ts", "tsx"].includes(options.loader?.[extension] ?? "");
-                if (resolved.external || resolved.namespace !== "file" || !source) {
-                  return { path: resolved.path, external: true };
+                if (resolved.external || resolved.namespace !== "file") {
+                  return kind === "entry-point"
+                    ? { path: resolved.path, namespace: "go-scan-asset" }
+                    : { path: resolved.path, external: true };
                 }
                 return { path: resolved.path, suffix: resolved.suffix };
               },

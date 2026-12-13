@@ -204,11 +204,13 @@ test("checks the selected entry and replaces only managed bundle output", async 
 
 test("the esbuild plugin writes runnable Go worker assets directly", async () => {
   const { directory, put } = await goProject();
+  await put("style.css", "body { color: red; }");
+  await put("bridge.source.txt", 'export { URL } from "alias:go";');
   await put("note.md", "from asset ");
   await put("url.go", 'package fixture\nfunc URL() string { return "ok" }\n');
   await put(
     "entry.ts",
-    'import { URL } from "alias:go";\nimport { value } from "virtual:hello";\nimport note from "./note.md";\nconsole.log(value + note + await URL());\n',
+    'import { URL } from "./bridge.source.txt";\nimport { value } from "virtual:hello";\nimport note from "./note.md";\nconsole.log(value + note + await URL());\n',
   );
   const scratch = await mkdtemp(join(await realpath(tmpdir()), "go-mapper-plugin-"));
   onTestFinished(async () => {
@@ -219,7 +221,8 @@ test("the esbuild plugin writes runnable Go worker assets directly", async () =>
     build({
       absWorkingDir: directory,
       bundle: true,
-      entryPoints: ["entry.ts"],
+      entryPoints: ["entry.ts", "style.css"],
+      loader: { ".source.txt": "ts" },
       format: "esm",
       outExtension: { ".js": ".mjs" },
       assetNames: "bin/worker-[hash]",
@@ -244,6 +247,7 @@ test("the esbuild plugin writes runnable Go worker assets directly", async () =>
       ],
     });
   await compile();
+  expect(await readFile(join(scratch, "style.css"), "utf8")).toContain("color: red");
   const bin = join(scratch, "bin");
   const files = await readdir(bin);
   expect(files).toEqual(expect.arrayContaining(["mapper.node", libraryName]));

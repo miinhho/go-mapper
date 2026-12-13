@@ -40,9 +40,37 @@ func Resize(data []byte, width, height int32) ([]byte, error) {
 }
 ```
 
+## Installation
+
+Use Node.js 24.13.1 or later, Go 1.26 or later with cgo enabled, and a C compiler.
+In a Node.js project with `"type": "module"` in `package.json`, install the
+mapper and its supported TypeScript version.
+
+```sh
+npm install go-content-mapper@beta
+npm install -D typescript@7.1.1-rc @types/node@24
+```
+
+Add `contentMappers` at the top level of `tsconfig.json`, alongside
+`compilerOptions`.
+
+```json
+{
+  "compilerOptions": {
+    "module": "NodeNext",
+    "target": "ES2024",
+    "types": ["node"]
+  },
+  "contentMappers": [{ "package": "go-content-mapper", "extensions": [".go"] }]
+}
+```
+
+Use an existing `go.mod` or run `go mod init example.com/app` in your project.
+See the [Node.js guide](docs/node.md#check-types-and-run-locally) for the
+type-checking and runtime commands.
+
 ## Try it
 
-Use Node.js 24.13.1 or later, Go 1.26 or later and a C compiler for cgo.
 Copy [the basic template](template/basic/) into a new directory and run
 
 ```sh
@@ -50,8 +78,6 @@ npm install
 npm run check
 npm start
 ```
-
-The template prints `Hello Go (feat: TypeScript)`.
 
 ## Guides
 

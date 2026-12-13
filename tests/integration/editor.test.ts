@@ -31,6 +31,7 @@ test.each([false, true])(
       await put(go + "helper.go", helper("int64"));
       await waitUntil(() => /TS2345/.test(output.slice(initial)), "updated Go alias");
       const edited = output.length;
+      expect(output.slice(initial, edited)).toMatch(/entry\.ts.*TS2345/);
       await put(go + "helper.go", helper());
       await waitUntil(() => output.slice(edited).includes("Found 0 errors"), "recovered watch result");
     } catch (error) {
@@ -63,7 +64,7 @@ test.each([false, true])(
       await waitUntil(async () => (await issues()).length === 0, "initial editor diagnostics");
       await put(go + "helper.go", helper("int64"));
       notifyChange();
-      await waitUntil(async () => (await issues()).includes(2345), "saved Go signature update");
+      await expect.poll(issues, { timeout: 40_000 }).toContain(2345);
       await put(go + "helper.go", helper());
       notifyChange();
       await waitUntil(async () => (await issues()).length === 0, "cleared diagnostics");
@@ -75,7 +76,7 @@ test.each([false, true])(
         textDocument: { uri: uri(go + "api.go"), version: 2 },
         contentChanges: [{ text: api.replaceAll(alias, "int64") }],
       });
-      await waitUntil(async () => (await issues()).includes(2345), "unsaved Go signature update");
+      await expect.poll(issues, { timeout: 40_000 }).toContain(2345);
       rpc.notify("textDocument/didClose", { textDocument: { uri: uri(go + "api.go") } });
       await waitUntil(async () => (await issues()).length === 0, "discarded Go overlay");
     } finally {

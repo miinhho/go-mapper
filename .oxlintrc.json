@@ -1,6 +1,22 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["unicorn", "typescript", "oxc", "promise", "vitest"],
+  "categories": { "correctness": "error" },
   "rules": {
-    "curly": ["error", "all"]
+    "curly": ["error", "all"],
+    "no-fallthrough": "error",
+    "no-promise-executor-return": "error",
+    "no-throw-literal": "error",
+    "promise/no-return-in-finally": "error",
+    "typescript/no-explicit-any": "error",
+    "typescript/no-non-null-assertion": "error",
+    "typescript/ban-ts-comment": "error",
+    "vitest/no-identical-title": "error",
+    "vitest/valid-expect": [
+      "error",
+      {
+        "maxArgs": 2
+      }
+    ]
   }
 }

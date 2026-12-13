@@ -16,7 +16,11 @@ if (!Number.isFinite(Date.parse(timestamp))) {
   throw new Error("Clock returned an invalid timestamp");
 }
 
-const [smallest, largest] = (await NativeBounds())!;
+const bounds = await NativeBounds();
+if (!bounds || bounds.length !== 2) {
+  throw new Error("NativeBounds must return both integer limits");
+}
+const [smallest, largest] = bounds;
 const items: Item[] = [{ count: (1n << 63n) - 1n, note: "한글" }];
 const input: Result = {
   items,

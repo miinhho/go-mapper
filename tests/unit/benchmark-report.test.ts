@@ -19,15 +19,15 @@ test("compares equal workloads and reports the median change", () => {
 });
 
 test("rejects empty, invalid or incomparable benchmark reports", () => {
-  const cases: Partial<Report>[] = [
-    { environment: { cpu: "other" } },
-    { options: { rounds: 4 } },
-    { samples: {} },
-    { samples: { "ts.add.ns": [1] } },
-    { samples: { "ts.add.ns": [NaN, 1, 2] } },
+  const cases: [Partial<Report>, string][] = [
+    [{ environment: { cpu: "other" } }, "Cannot compare"],
+    [{ options: { rounds: 4 } }, "Cannot compare"],
+    [{ samples: {} }, "No benchmark samples"],
+    [{ samples: { "ts.add.ns": [1] } }, "Sample count mismatch"],
+    [{ samples: { "ts.add.ns": [NaN, 1, 2] } }, "Expected finite, nonnegative"],
   ];
-  for (const change of cases) {
-    expect(() => summarize({ ...baseline, ...change }, baseline)).toThrow();
+  for (const [change, message] of cases) {
+    expect(() => summarize({ ...baseline, ...change }, baseline)).toThrow(message);
   }
 });
 

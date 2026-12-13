@@ -61,41 +61,43 @@ writeFileSync("done","");`,
     log += data;
   });
   let id = 0;
-  let pid: number | undefined;
-  const request = async (expected?: string) => {
+  const request = async () => {
     const name = "reply-" + ++id;
     await put("request", name);
     await waitUntil(() => existsSync(join(directory, name)), name);
-    const result = JSON.parse(await read(name));
-    if (expected === undefined) {
-      expect(result.error).toContain("helper.go");
-      return;
-    }
-    expect(result.value, result.error).toBe(expected);
-    const old = pid;
-    pid = result.pid;
-    expect(pid).toBeGreaterThan(0);
-    if (old) {
-      expect(pid).not.toBe(old);
-      await waitUntil(() => stopped(old), "retired worker", 5000);
-    }
+    return JSON.parse(await read(name)) as { error?: string; value?: string; pid?: number };
   };
+  const value = async (expected: string) => {
+    const result = await request();
+    expect(result.value, result.error).toBe(expected);
+    if (typeof result.pid !== "number" || result.pid <= 0) {
+      throw new Error("Missing worker PID");
+    }
+    return result.pid;
+  };
+  const restart = async (old: number, expected: string) => {
+    const next = await value(expected);
+    expect(next).not.toBe(old);
+    await waitUntil(() => stopped(old), "retired worker", 5000);
+    return next;
+  };
+  let pid: number;
   try {
-    await request("A1x");
+    pid = await value("A1x");
     await put("src/helper.go", "package labels\nfunc label(\n");
-    await request();
+    expect((await request()).error).toContain("helper.go");
     await put("src/helper.go", 'package labels\nfunc label() string {return "y"}\n');
-    await request("A1y");
+    pid = await restart(pid, "A1y");
     await put("src/extra.go", 'package labels\nfunc init(){suffix="!"}\n');
-    await request("A1y!");
+    pid = await restart(pid, "A1y!");
     await rm(join(directory, "src/extra.go"));
-    await request("A1y");
+    pid = await restart(pid, "A1y");
     await put("src/message.txt", "2");
-    await request("A2y");
+    pid = await restart(pid, "A2y");
     await put("go.mod", mod + "\n// edit\n");
-    await request("A2y");
+    pid = await restart(pid, "A2y");
     await put("src/api.go", api("B"));
-    await request("B2y");
+    pid = await restart(pid, "B2y");
   } catch (error) {
     throw new Error(String(error) + "\n" + log, { cause: error });
   } finally {
@@ -114,7 +116,5 @@ writeFileSync("done","");`,
       }
     }
   }
-  if (pid) {
-    await waitUntil(() => stopped(pid!), "last worker", 5000);
-  }
+  await waitUntil(() => stopped(pid), "last worker", 5000);
 }, 150000);

@@ -50,6 +50,17 @@ test("standalone constructors agree with the Go analyzer at each numeric boundar
   expect(rules.scalars.int).toEqual(rules.scalars.int64);
   expect(rules.scalars.uint).toEqual(rules.scalars.uint64);
 
+  function outcome(check: () => unknown) {
+    try {
+      return { value: check() };
+    } catch (error) {
+      if (!(error instanceof TypeError)) {
+        throw error;
+      }
+      return { rejected: true };
+    }
+  }
+
   const cases = [
     ...[8, 16, 32].flatMap((bits) => {
       const signed = 2 ** (bits - 1);
@@ -76,16 +87,13 @@ test("standalone constructors agree with the Go analyzer at each numeric boundar
     const type = { kind: kind as go.NumericKind };
     const codec = compileSignature({ name, params: [type], result: type }, rules);
     for (const input of cases) {
-      let expected;
-      try {
-        expected = Reflect.apply(check, undefined, [input]);
-      } catch (error) {
-        expect(error).toBeInstanceOf(TypeError);
-        expect(() => codec.encode([input])).toThrow(TypeError);
+      const expected = outcome(() => Reflect.apply(check, undefined, [input]));
+      const actual = outcome(() => codec.encode([input]).arg0);
+      expect(actual, name + " encoding " + String(input)).toStrictEqual(expected);
+      if ("rejected" in actual) {
         continue;
       }
-      expect(codec.encode([input]).arg0).toBe(expected);
-      expect(codec.decode(expected)).toBe(expected);
+      expect(codec.decode(actual.value), name + " decoding " + String(input)).toBe(expected.value);
     }
   }
 });

@@ -52,12 +52,13 @@ async function packagedApp(entry: string, workerCount: number) {
   }
   const files = published.filter((file) => file !== ".go-mapper-build");
   const required = ["app.mjs", "mapper.node", libraryName];
-  expect(files).toHaveLength(workerCount + required.length);
   expect(files).toEqual(expect.arrayContaining(required));
+  const workerFiles = files.filter((file) => !required.includes(file));
+  expect(workerFiles).toHaveLength(workerCount);
+  for (const worker of workerFiles) {
+    expect(worker).toMatch(/^worker-[A-Z0-9]{8}(?:\.exe)?$/);
+  }
   for (const file of files) {
-    if (!required.includes(file)) {
-      expect(file).toMatch(/^worker-[A-Z0-9]{8}(?:\.exe)?$/);
-    }
     const destination = join(installDirectory, file);
     disposable.add(destination);
     await copyFile(join(buildDirectory, file), destination);
@@ -253,9 +254,8 @@ test("the esbuild plugin writes runnable Go worker assets directly", async () =>
   expect(files).toEqual(expect.arrayContaining(["mapper.node", libraryName]));
   const workers = files.filter((file) => file.startsWith("worker-"));
   expect(workers).toHaveLength(1);
-  if (process.platform !== "win32") {
-    expect((await stat(join(bin, workers[0]))).mode & 0o111).toBe(0o111);
-  }
+  const mode = (await stat(join(bin, workers[0]))).mode;
+  expect(mode & 0o111).toBe(process.platform === "win32" ? 0 : 0o111);
   const result = runNode([join(scratch, "entry.mjs")]);
   expect(result).toMatchObject({ status: 0, stdout: expect.stringMatching(/^hello from asset ok\r?\n$/) });
 

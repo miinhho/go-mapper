@@ -10,7 +10,7 @@ afterEach(() => {
 
 function fixture() {
   const session = new AbortController();
-  const stop = vi.fn(async () => {});
+  const stop = vi.fn<WorkerSession["stop"]>(async () => {});
   const send: WorkerSession["send"] = async (name, _, signal) => {
     if (name.startsWith("GM_")) {
       throw Object.assign(new Error(name), { code: name });
@@ -44,19 +44,19 @@ test("settled worker calls release their deadline timers immediately", async () 
 test("a deadline aborts only its pending call and worker shutdown releases other timers", async () => {
   vi.useFakeTimers();
   const { call, stop, session } = fixture();
-  const first = expect(call("Wait")).rejects.toMatchObject({ name: "TimeoutError" });
+  const first = call("Wait");
   vi.advanceTimersByTime(3000);
   const reason = new Error("worker stopped");
-  const later = expect(call("Wait")).rejects.toBe(reason);
+  const later = call("Wait");
   expect(vi.getTimerCount()).toBe(2);
   vi.advanceTimersByTime(7000);
-  await first;
+  await expect(first).rejects.toMatchObject({ name: "TimeoutError" });
   expect(vi.getTimerCount()).toBe(1);
   await expect(call("Add")).resolves.toBe(30);
   expect(stop).not.toHaveBeenCalled();
 
   session.abort(reason);
-  await later;
+  await expect(later).rejects.toBe(reason);
   expect(vi.getTimerCount()).toBe(0);
 });
 

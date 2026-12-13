@@ -134,7 +134,7 @@ js_test(
         ":packages",
         _MANIFEST,
     ],
-    entry_point = "verify.ts",
+    entry_point = ":verify_ts",
     no_copy_to_bin = [_MANIFEST],
     tags = [
         "manual",

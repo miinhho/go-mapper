@@ -92,7 +92,10 @@ async function sampleStartup(open: () => ReturnType<typeof createWorker>, { warm
   return ready;
 }
 
-export async function integration(options: Options): Promise<Record<string, number[]>> {
+export async function integration(
+  options: Options,
+  stageOptions: Options,
+): Promise<Record<string, number[]>> {
   const revision = analyzeRevision(source);
   const dev = bind({ path: revision.file, stamp: revision.stamp, module: revision.module });
   const samples: Record<string, number[]> = {};
@@ -113,7 +116,7 @@ export async function integration(options: Options): Promise<Record<string, numb
     samples["prebuilt.executable.bytes"] = [artifact.binaryBytes];
     samples["worker.ready.ns"] = await sampleStartup(open, options);
 
-    Object.assign(samples, await stages(artifact.binary, revision.module, options));
+    Object.assign(samples, await stages(artifact.binary, revision.module, stageOptions));
     const worker = open();
     try {
       await worker.start();

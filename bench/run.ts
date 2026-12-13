@@ -1,5 +1,15 @@
 import { compare, summarize } from "./report.ts";
-import { command, parseGo, options, goCount, goDurationMs, makeReport, save } from "./runner.ts";
+import {
+  command,
+  parseGo,
+  options,
+  stageOptions,
+  goCount,
+  goDurationMs,
+  makeReport,
+  save,
+} from "./runner.ts";
+
 async function run(suite: string) {
   if (!["go", "ts", "integration", "all"].includes(suite)) {
     throw new Error("Unknown suite " + suite);
@@ -24,7 +34,9 @@ async function run(suite: string) {
   }
   if (suite === "integration" || suite === "all") {
     const { integration } = await import("./integration.ts");
-    Object.assign(report.samples, await integration(options));
+    report.options.stageRounds = stageOptions.rounds;
+    report.options.stageWarmup = stageOptions.warmup;
+    Object.assign(report.samples, await integration(options, stageOptions));
   }
 
   console.table(summarize(report));

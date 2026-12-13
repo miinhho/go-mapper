@@ -1,3 +1,5 @@
+import { createHook } from "node:async_hooks";
+import { setImmediate as tick } from "node:timers/promises";
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -16,11 +18,11 @@ const cycles = setting("STRESS_CYCLES", 5, 100);
 
 // Leave room for the protobuf envelope inside the worker's 1 MiB limit.
 const bytes = setting("STRESS_BYTES", 256 * 1024, 1024 * 1024 - 64);
-const scenarios = { concurrency, memory, lifecycle, recovery };
+const scenarios = { concurrency, memory, lifecycle, recovery, deadlines };
 const selected = process.argv.slice(2);
 
 if (selected.length > 1 || (selected.length && !Object.hasOwn(scenarios, selected[0]))) {
-  throw new Error("Usage: node stress/run.ts [concurrency|memory|lifecycle|recovery]");
+  throw new Error("Usage: node stress/run.ts [concurrency|memory|lifecycle|recovery|deadlines]");
 }
 
 const path = fileURLToPath(new URL("./fixture/probe.go", import.meta.url));
@@ -88,6 +90,33 @@ async function memory() {
 
   assert.equal(await pid(), first);
   return { rounds, bytes, nodeForcedGC: !!global.gc, samples };
+}
+
+// Count resources created after the worker is warm. Destroy hooks run on a later tick.
+async function deadlines() {
+  const first = await pid();
+  const pending = new Set<number>();
+  const hook = createHook({
+    init(id, type) {
+      if (type === "Timeout") {
+        pending.add(id);
+      }
+    },
+    destroy(id) {
+      pending.delete(id);
+    },
+  });
+  hook.enable();
+  try {
+    for (let i = 0; i < rounds; i++) {
+      assert.equal(await pid(), first);
+    }
+    await tick();
+    await tick();
+    return { calls: rounds, remainingTimeoutResources: pending.size };
+  } finally {
+    hook.disable();
+  }
 }
 
 async function lifecycle() {

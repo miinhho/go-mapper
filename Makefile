@@ -8,7 +8,7 @@ build-release:
 pack: build-release
 	npm run pack:verify
 
-.PHONY: test-unit test-e2e stress stress-concurrency stress-memory stress-lifecycle stress-recovery
+.PHONY: test-unit test-e2e stress stress-concurrency stress-memory stress-lifecycle stress-recovery stress-deadlines
 
 .PHONY: verify build check test test-go test-types race lint lint-arch fmt bench bench-go bench-ts bench-integration bench-compare
 
@@ -31,7 +31,7 @@ test-e2e: build
 stress: build
 	node --expose-gc stress/run.ts
 
-stress-concurrency stress-memory stress-lifecycle stress-recovery: build
+stress-concurrency stress-memory stress-lifecycle stress-recovery stress-deadlines: build
 	node --expose-gc stress/run.ts $(patsubst stress-%,%,$@)
 
 race:

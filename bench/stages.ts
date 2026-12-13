@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { request, type Agent } from "node:http";
 import { create, createFileRegistry, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { FileDescriptorProtoSchema } from "@bufbuild/protobuf/wkt";
+import { createNodeHttpClient } from "@connectrpc/connect-node";
 import type { WorkerModule } from "../packages/go-content-mapper/dist/contract.js";
 import { connectClient } from "../packages/go-content-mapper/dist/runtime/connect-client.js";
-import { startWorker } from "../packages/go-content-mapper/dist/runtime/worker-process.js";
+import { invokeWorker, startWorker } from "../packages/go-content-mapper/dist/runtime/worker-process.js";
 import type { Report } from "./report.ts";
 
 // Replay a pre-encoded Connect request against the same server and keep-alive agent.
@@ -63,29 +64,57 @@ export async function stages(
     async (base, agent, authorization) => {
       const client = await connectClient(module, base, agent, authorization);
       const url = new URL("/" + service.typeName + "/" + method.name, base);
-      return (name, input, signal) =>
-        name === "replay" ? replay(url, agent, authorization, body, signal) : client(name, input, signal);
+      const adapter = createNodeHttpClient({ httpVersion: "1.1", nodeOptions: { agent } });
+      const header = new Headers({
+        authorization,
+        "Content-Type": "application/proto",
+        "Connect-Protocol-Version": "1",
+        "Content-Length": String(body.length),
+      });
+      return async (name, input, signal) => {
+        if (name === "nodeHttpReplay") {
+          return replay(url, agent, authorization, body, signal);
+        }
+        if (name === "adapterReplay") {
+          // Keep the adapter's request and response iterators, bypassing unary RPC setup.
+          const response = await adapter({
+            url: url.href,
+            method: "POST",
+            header,
+            signal,
+            body: (async function* () {
+              yield body;
+            })(),
+          });
+          assert.equal(response.status, 200);
+          const chunks: Uint8Array[] = [];
+          for await (const chunk of response.body) {
+            chunks.push(chunk);
+          }
+          return Buffer.concat(chunks);
+        }
+        return client("Add", input, signal);
+      };
     },
     () => {},
   );
 
   try {
-    const paths = ["replay", "Add"];
+    const paths = ["nodeHttpReplay", "adapterReplay", "connectClient"];
     for (let i = -warmup; i < rounds; i++) {
-      paths.reverse();
-      for (const path of paths) {
-        const signal = AbortSignal.any([worker.signal, AbortSignal.timeout(10000)]);
+      for (let offset = 0; offset < paths.length; offset++) {
+        const path = paths[(i + warmup + offset) % paths.length];
         const start = process.hrtime.bigint();
-        const result = await worker.send(path, args, signal);
+        const result = await invokeWorker(worker, path, args);
         const ns = Number(process.hrtime.bigint() - start);
-        const raw = path === "replay";
+        const raw = path !== "connectClient";
         if (raw) {
           assert.deepEqual(result, Buffer.from(expected));
         } else {
           assert.equal(result, 30);
         }
         if (i >= 0) {
-          const key = raw ? "stage.nodeHttpReplay.ns" : "stage.connectClient.ns";
+          const key = "stage." + path + ".ns";
           (samples[key] ??= []).push(ns);
         }
       }

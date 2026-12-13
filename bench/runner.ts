@@ -27,11 +27,13 @@ export function parseGo(output: string, count: number): Report["samples"] {
 }
 
 export const options = { rounds: 120, warmup: 20 };
+// Rotate the three Node paths through equal positions after the client has warmed up.
+export const stageOptions = { rounds: 1200, warmup: 300 };
 export const goCount = 6;
 export const goDurationMs = 250;
 export function makeReport(suite: string): Report {
   return {
-    version: 2,
+    version: 3,
     revision: command("git", "rev-parse", "HEAD") + (command("git", "status", "--porcelain") ? "-dirty" : ""),
     date: new Date().toISOString(),
     environment: {

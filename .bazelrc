@@ -1,5 +1,6 @@
 build --enable_platform_specific_config
 build:linux --cxxopt=-std=c++17
+build:linux --extra_toolchains=@linux_cc//:cc-toolchain-x86_64-linux
 build:macos --cxxopt=-std=c++17
 # Bindgen needs Clang resource headers in the C++ toolchain inputs.
 build:macos --extra_toolchains=@macos_cc//:all

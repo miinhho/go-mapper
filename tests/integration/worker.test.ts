@@ -133,7 +133,7 @@ func Message() string { return dep.Value() }
   await put(
     "deps.ts",
     `import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { unlinkSync, writeFileSync } from "node:fs";
 import { PID } from "./api.go";
 import { Message } from "./value.go";
 
@@ -152,6 +152,15 @@ const edited = await PID();
 assert.notEqual(edited, next);
 put("./leaf/value.txt", "now unused");
 assert.equal(await PID(), edited);
+
+const boundary = new URL("./leaf/go.mod",import.meta.url);
+writeFileSync(boundary, "module example.org/separate\\ngo 1.26.0\\n");
+try {
+  await assert.rejects(Message(), /leaf/);
+} finally {
+  unlinkSync(boundary);
+}
+assert.equal(await Message(), "third");
 `,
   );
   const result = runNode(["--import", "go-content-mapper/register", join(directory, "deps.ts")]);

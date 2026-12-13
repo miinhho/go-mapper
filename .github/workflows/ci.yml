@@ -35,8 +35,20 @@ jobs:
           go-version: "1.27.x"
       - run: make race
 
-  verify:
-    name: Verify
+  checks:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Format & lint
+            target: lint
+          - name: Unit tests
+            target: test-unit
+          - name: Type tests
+            target: test-types
+          - name: E2E tests
+            target: test-e2e
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -51,8 +63,12 @@ jobs:
         with:
           go-version: "1.27.x"
       - uses: golangci/golangci-lint-action@v9
+        if: matrix.target == 'lint'
         with:
           version: v2.16.0
           install-only: true
       - run: npm ci
-      - run: npm run verify:code
+      - if: matrix.target == 'lint'
+        run: npm run format:check && npm run lint:code
+      - if: matrix.target != 'lint'
+        run: make ${{ matrix.target }}

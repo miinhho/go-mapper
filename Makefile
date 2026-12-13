@@ -1,5 +1,7 @@
 .DEFAULT_GOAL := verify
 
+.PHONY: test-unit test-e2e stress stress-concurrency stress-memory stress-lifecycle stress-recovery
+
 .PHONY: verify build check test test-go test-types race lint lint-arch fmt bench bench-go bench-ts bench-integration bench-compare
 
 verify build check test lint:
@@ -8,8 +10,21 @@ verify build check test lint:
 test-go:
 	npm run test:go
 
+test-unit: build
+	npm run test:unit
+
 test-types: build
+	npm run check
 	npm run test:types
+
+test-e2e: build
+	npm run test:e2e
+
+stress: build
+	node --expose-gc stress/run.ts
+
+stress-concurrency stress-memory stress-lifecycle stress-recovery: build
+	node --expose-gc stress/run.ts $(patsubst stress-%,%,$@)
 
 race:
 	go test -race ./internal/binding ./internal/codec

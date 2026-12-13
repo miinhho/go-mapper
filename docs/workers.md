@@ -49,8 +49,8 @@ If a request or reply cannot be backed, the call can reject with
 increase shared memory. A reply can fail after Go has performed side effects.
 Check the result before retrying. Small calls may still work on the same worker.
 
-The Linux capacity check is conservative. It accounts for free space, even if
-iceoryx2 could reuse existing pages. On Linux 5.14 and newer, builds with
+Under pressure the Linux capacity check accounts for pages already resident in
+the borrowed buffer. On Linux 5.14 and newer, builds with
 `MADV_POPULATE_WRITE` also fault in writable payload pages before encoding.
 The checks cannot reserve the mount against other processes. Exhaustion during
 service creation or header allocation and container memory limits can still

@@ -77,14 +77,15 @@ int gm_client_send(gm_client* client, uint32_t method, const uint8_t* data, size
     }
 
     GM_MARK(submit);
-    if (!can_borrow(size)) {
+    const auto budget = loan_budget(size);
+    if (size && !budget) {
         return GM_SHM_FULL;
     }
     auto loan = client->port.loan_slice_uninit(size);
     if (!loan.has_value()) {
         return loan.error() == iox2::LoanError::ExceedsMaxLoanedSamples ? GM_AGAIN : GM_ERROR;
     }
-    if (size && !prepare_payload(loan.value().payload_mut().data(), size)) {
+    if (size && !prepare_payload(loan.value().payload_mut().data(), size, budget)) {
         return GM_SHM_FULL;
     }
     loan.value().user_header_mut() = method;

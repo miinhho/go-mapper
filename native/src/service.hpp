@@ -48,7 +48,7 @@ int open_endpoint(const char* name, Endpoint** out, Open open) {
 
 #if defined(__linux__)
     // Even a zero-byte message needs writable service metadata.
-    if (!has_space(0)) {
+    if (!available_bytes()) {
         return GM_SHM_FULL;
     }
 #endif

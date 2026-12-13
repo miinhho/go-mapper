@@ -119,14 +119,15 @@ int gm_request_loan(gm_request* request, size_t size, uint8_t** data) try {
         return status;
     }
 
-    if (!can_borrow(size)) {
+    const auto budget = loan_budget(size);
+    if (size && !budget) {
         return GM_SHM_FULL;
     }
     auto loan = request->active.loan_slice_uninit(size);
     if (!loan.has_value()) {
         return GM_ERROR;
     }
-    if (size && !prepare_payload(loan.value().payload_mut().data(), size)) {
+    if (size && !prepare_payload(loan.value().payload_mut().data(), size, budget)) {
         return GM_SHM_FULL;
     }
     auto& response = request->loan.emplace(std::move(loan.value()));

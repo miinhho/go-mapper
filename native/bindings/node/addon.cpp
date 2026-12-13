@@ -284,7 +284,9 @@ struct Session : std::enable_shared_from_this<Session> {
 
     void pump(int status) {
         dispatcher.idle();
-        if (!client && opened == GM_OK) {
+        // A full mount rejects the current queue. A later call may open the
+        // same service after space is freed, without replaying failed calls.
+        if (!client && (opened == GM_OK || opened == GM_SHM_FULL)) {
             gm_client* raw = nullptr;
             opened = gm_client_open(name.c_str(), &raw);
             client.reset(raw);

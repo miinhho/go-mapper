@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { statfsSync } from "node:fs";
+import { statfsSync, unlinkSync, writeFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { once } from "node:events";
 import { fileURLToPath } from "node:url";
@@ -24,7 +24,19 @@ type Worker = ReturnType<typeof create>;
 async function single() {
   const worker = create();
   try {
-    const pid = await worker.call("PID", []);
+    const { pid } = await worker.start();
+    if (constrained) {
+      // The native client opens lazily. Simulate another process consuming
+      // space between worker readiness and the first request.
+      const file = "/dev/shm/gomapper-pressure-" + process.pid;
+      writeFileSync(file, new Uint8Array(limit - used() - bsize), { flag: "wx" });
+      try {
+        await assert.rejects(worker.call("PID", []), { code: "GM_SHM_FULL" });
+      } finally {
+        unlinkSync(file);
+      }
+    }
+    assert.equal(await worker.call("PID", []), pid);
     const large = new Uint8Array(65 * mib);
     for (const invoke of [() => worker.call("Echo", [large]), () => worker.call("LargeReply", [])]) {
       if (constrained) {
@@ -33,6 +45,13 @@ async function single() {
         assert.deepEqual(await invoke(), large);
       }
       assert.equal(await worker.call("PID", []), pid);
+    }
+    // After the first echo, a 64 MiB mount has less than 24 MiB free.
+    // The next call can reuse the same request and response slots.
+    const reusable = new Uint8Array(24 * mib);
+    for (const value of [1, 2]) {
+      reusable.fill(value);
+      assert.deepEqual(await worker.call("Echo", [reusable]), reusable);
     }
   } finally {
     await worker.stop();

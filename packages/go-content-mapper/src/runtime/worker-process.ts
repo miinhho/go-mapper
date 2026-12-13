@@ -1,3 +1,4 @@
+import { resolveTimeouts, type TimeoutDefaults } from "../settings.js";
 import type { Writable } from "node:stream";
 import { spawn, type ChildProcessByStdio } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -22,15 +23,14 @@ export interface WorkerSession {
   send: WorkerClient;
   stop(): Promise<void>;
   startupMs: number;
+  callTimeoutMs: number;
 }
-
-const startupTimeoutMs = 10_000;
-const callTimeoutMs = 10_000;
 
 function monitor(
   child: ChildProcessByStdio<Writable, null, null>,
   controller: AbortController,
   onExit: () => void,
+  shutdownMs: number,
 ) {
   child.stdin.on("error", () => {});
   let failure: Error | undefined;
@@ -49,8 +49,8 @@ function monitor(
     child.ref();
     child.stdin.end();
     // Go package init can block before the stdin watcher starts and ignore SIGTERM.
-    const terminate = setTimeout(() => child.kill("SIGTERM"), 2_000);
-    const force = setTimeout(() => child.kill("SIGKILL"), 4_000);
+    const terminate = setTimeout(() => child.kill("SIGTERM"), Math.max(1, Math.floor(shutdownMs / 2)));
+    const force = setTimeout(() => child.kill("SIGKILL"), shutdownMs);
 
     try {
       await closed;
@@ -71,11 +71,19 @@ function monitor(
   return { stop, checkFailure };
 }
 
-async function waitForReady(ready: string, started: number, checkFailure: () => void) {
+async function waitForReady(
+  ready: string,
+  started: number,
+  checkFailure: () => void,
+  startupTimeoutMs: number,
+) {
   while (true) {
     checkFailure();
     try {
       await access(ready);
+      if (performance.now() - started >= startupTimeoutMs) {
+        throw new Error("Go worker startup timed out");
+      }
       return;
     } catch (error) {
       if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) {
@@ -83,11 +91,12 @@ async function waitForReady(ready: string, started: number, checkFailure: () => 
       }
     }
 
-    if (performance.now() - started > startupTimeoutMs) {
+    const remaining = startupTimeoutMs - (performance.now() - started);
+    if (remaining <= 0) {
       throw new Error("Go worker startup timed out");
     }
 
-    await delay(5);
+    await delay(Math.min(5, remaining));
   }
 }
 
@@ -96,7 +105,9 @@ export async function startWorker(
   createClient: ClientFactory,
   onExit: () => void,
   native = nativeDirectory(),
+  defaults?: TimeoutDefaults,
 ): Promise<WorkerSession> {
+  const timeouts = resolveTimeouts(defaults);
   const directory = await mkdtemp(join(tmpdir(), "go-mapper-session-"));
   const ready = join(directory, "ready");
   const service = "gomapper-" + randomBytes(24).toString("hex");
@@ -108,7 +119,7 @@ export async function startWorker(
     env: { ...workerEnvironment(native), GO_MAPPER_READY: ready, GO_MAPPER_SHM_NAME: service },
     stdio: ["pipe", "inherit", "inherit"],
   });
-  const { stop, checkFailure } = monitor(child, controller, onExit);
+  const { stop, checkFailure } = monitor(child, controller, onExit, timeouts.shutdown);
 
   const removeReadiness = async () => {
     await rm(ready, { force: true });
@@ -118,7 +129,7 @@ export async function startWorker(
   let cleanupStarted = false;
 
   try {
-    await waitForReady(ready, started, checkFailure);
+    await waitForReady(ready, started, checkFailure, timeouts.startup);
     checkFailure();
     const startupMs = performance.now() - started;
     const client = openClient(native, service);
@@ -133,7 +144,7 @@ export async function startWorker(
       child.stdin.unref();
     }
 
-    return { pid: child.pid, signal: controller.signal, send, stop, startupMs };
+    return { pid: child.pid, signal: controller.signal, send, stop, startupMs, callTimeoutMs: timeouts.call };
   } catch (error) {
     await stop();
     if (!cleanupStarted) {
@@ -154,7 +165,7 @@ export async function invokeWorker(
   const signal = AbortSignal.any([session.signal, deadline.signal]);
   const timer = setTimeout(() => {
     deadline.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError"));
-  }, callTimeoutMs).unref();
+  }, session.callTimeoutMs).unref();
 
   try {
     return await session.send(name, args, signal);

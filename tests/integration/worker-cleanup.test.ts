@@ -38,6 +38,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { PID } from "./api.go";
 
 process.env.TEST_BLOCK_INIT = "1";
+process.env.GO_MAPPER_STARTUP_TIMEOUT_MS = "2000";
+process.env.GO_MAPPER_SHUTDOWN_TIMEOUT_MS = "500";
 await assert.rejects(PID(), /Go worker startup timed out/);
 const [pid, session] = readFileSync("blocked", "utf8").split("\\n");
 assert.ok(Number(pid) > 0, pid);

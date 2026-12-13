@@ -4,7 +4,7 @@ import type { WorkerModule } from "../contract.js";
 import type { NativeClient } from "../platform/binding.js";
 import type { WorkerClient } from "./worker-process.js";
 
-export function protobufClient(module: WorkerModule, native: NativeClient): WorkerClient {
+export function protobufClient(module: WorkerModule, native: NativeClient, offset = 0): WorkerClient {
   const descriptor = fromBinary(FileDescriptorProtoSchema, Buffer.from(module.schema, "base64"));
   const service = createFileRegistry(descriptor, () => undefined).getService("gomapper.Worker");
   if (!service || service.methods.length !== module.signatures.length) {
@@ -21,7 +21,8 @@ export function protobufClient(module: WorkerModule, native: NativeClient): Work
 
     const method = service.methods[index];
     const request = toBinary(method.input, create(method.input, input));
-    const pending = native.send(index, request);
+    // Descriptors are local to the package. Only the native dispatch table is shared.
+    const pending = native.send(offset + index, request);
     const cancel = () => native.cancel(pending);
     signal.addEventListener("abort", cancel, { once: true });
     try {

@@ -15,7 +15,7 @@
     "test:built": "vitest run && npm run test:go",
     "test:types": "vitest run --typecheck.only",
     "test:go": "go test ./...",
-    "bench": "npm run build && node bench/calls.ts",
+    "bench": "npm run build && node bench/run.ts",
     "format": "oxfmt && golangci-lint fmt",
     "format:check": "oxfmt --check",
     "lint": "npm run lint:code && npm run lint:arch",

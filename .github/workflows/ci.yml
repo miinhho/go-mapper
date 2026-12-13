@@ -15,26 +15,60 @@ jobs:
       CGO_CPPFLAGS: -I${{ github.workspace }}/native/include
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - name: Check out sources
+        uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
         with:
           node-version: "24"
           package-manager-cache: false
-      - uses: actions/setup-go@v6
+      - name: Set up Go
+        id: go
+        uses: actions/setup-go@v6
         with:
           go-version: "1.27.x"
-      - uses: golangci/golangci-lint-action@v9
+          cache: false
+      - name: Install golangci-lint
+        uses: golangci/golangci-lint-action@v9
         with:
           version: v2.16.0
           install-only: true
-      - uses: pnpm/action-setup@v4
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec oxfmt --check
-      - run: pnpm exec oxlint --deny-warnings
-      - run: golangci-lint run
-      - run: go run github.com/fe3dback/go-arch-lint@v1.19.3 check
+          skip-save-cache: ${{ github.event_name != 'push' }}
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+      - name: Locate lint caches
+        id: paths
+        run: |
+          echo "pnpm=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+          echo "build=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+          echo "modules=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+      - name: Restore Go and pnpm dependencies for linting
+        id: lint-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: &lint-paths |
+            ${{ steps.paths.outputs.pnpm }}
+            ${{ steps.paths.outputs.build }}
+            ${{ steps.paths.outputs.modules }}
+          key: lint-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum', 'go.mod', 'package.json', 'pnpm-lock.yaml') }}
+      - name: Install locked workspace dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Check TypeScript formatting
+        run: pnpm exec oxfmt --check
+      - name: Lint TypeScript
+        run: pnpm exec oxlint --deny-warnings
+      - name: Lint Go
+        run: golangci-lint run
+      - name: Check Go architecture
+        run: go run github.com/fe3dback/go-arch-lint@v1.19.3 check
+      - name: Save lint dependencies on main
+        if: github.event_name == 'push' && steps.lint-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: *lint-paths
+          key: ${{ steps.lint-cache.outputs.cache-primary-key }}
 
   test:
     name: ${{ matrix.name }}
@@ -44,31 +78,67 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: Unit tests
-            targets: //:unit //native/tests:unit //internal/...
-          - name: Type tests
-            targets: //:check //:types
-          - name: E2E tests
-            targets: -c opt //:e2e //tools/release:verify
+          - name: Unit and type tests
+            cache: Unit tests
+            targets: //:unit //native/tests:unit //internal/... //:check //:types
+          - name: E2E and package verification
+            cache: E2E tests
+            workers: true
+            targets: >-
+              -c opt
+              --sandbox_writable_path="$RUNNER_TEMP/worker-cache"
+              --test_env=GOCACHE="$RUNNER_TEMP/worker-cache/build"
+              --test_env=GOMODCACHE="$RUNNER_TEMP/worker-cache/modules"
+              --test_env=npm_config_cache="$RUNNER_TEMP/worker-cache/npm"
+              //:e2e //tools/release:verify
           - name: Go race detector
+            cache: Go race detector
             targets: --@rules_go//go/config:race //internal/binding:binding_test //internal/codec:codec_test //internal/worker:worker_test
     steps:
-      - uses: actions/checkout@v6
+      - name: Check out sources
+        uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
         with:
           node-version: "24"
           package-manager-cache: false
-      - uses: actions/setup-go@v6
+      - name: Set up Go
+        id: go
+        uses: actions/setup-go@v6
         with:
           go-version: "1.27.x"
-      - uses: bazel-contrib/setup-bazel@0.19.2
+          cache: false
+      - name: Set up Bazel and restore build caches
+        uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-cache: true
           repository-cache: true
-          disk-cache: ${{ matrix.name }}
-      - run: |
+          disk-cache: ${{ matrix.cache }}
+          cache-save: ${{ github.event_name == 'push' }}
+      # Linux sandbox actions have a private /tmp. Share only this job's dependency cache.
+      - name: Prepare worker cache outside the sandbox
+        if: matrix.workers
+        run: mkdir -p "$RUNNER_TEMP/worker-cache"
+      - name: Restore Go worker builds, modules and npm downloads
+        if: matrix.workers
+        id: worker-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: &worker-paths |
+            ${{ runner.temp }}/worker-cache/build
+            ${{ runner.temp }}/worker-cache/modules
+            ${{ runner.temp }}/worker-cache/npm/_cacache
+          key: worker-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum', 'pnpm-lock.yaml', 'packages/go-content-mapper/package.json') }}
+      - name: Run ${{ matrix.name }} with Bazel
+        run: |
           export GOROOT="$(go env GOROOT)"
           export npm_execpath="$(npm root -g)/npm/bin/npm-cli.js"
-          bazel test ${{ matrix.targets }}
+          bazel test --keep_going ${{ matrix.targets }}
+      - name: Save worker build dependencies on main
+        if: matrix.workers && github.event_name == 'push' && steps.worker-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: *worker-paths
+          key: ${{ steps.worker-cache.outputs.cache-primary-key }}

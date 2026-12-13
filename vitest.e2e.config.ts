@@ -5,6 +5,8 @@ export default mergeConfig(
   config,
   defineConfig({
     test: {
+      fileParallelism: true,
+      maxWorkers: 2,
       globalSetup: ["./tests/support/installed-consumer.ts"],
     },
   }),

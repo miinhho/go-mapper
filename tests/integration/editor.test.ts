@@ -45,8 +45,8 @@ test.each([false, true])(
 test.each([false, true])(
   "editor tracks saved helpers and unsaved Go overlays (sibling package: %s)",
   async (sibling) => {
-    const { directory, api, app, go, entry, alias, put, helper } = await goProject({ sibling });
-    const rpc = await editor();
+    const { workspace, directory, api, app, go, entry, alias, put, helper } = await goProject({ sibling });
+    const rpc = await editor(workspace);
     const uri = (file: string) => pathToFileURL(join(directory, file)).href;
     const notifyChange = () =>
       rpc.notify("workspace/didChangeWatchedFiles", { changes: [{ uri: uri(go + "helper.go"), type: 2 }] });
@@ -89,7 +89,7 @@ test.each([false, true])(
 );
 
 test("named Go types and renamed fields resolve to declarations across sibling files", async () => {
-  const { directory, put } = await goProject();
+  const { workspace, directory, put } = await goProject();
   const types = 'package fixture\n// 진단 결과\ntype Diagnostic struct {\n\tLine int32 `json:"line"`\n}\n';
   const entry = `import { Inspect, MapCount, NativeCount, Pass } from "./inspection.go";
 import type { Diagnostic } from "./diagnostic.go";
@@ -111,7 +111,7 @@ func MapCount(value map[int]int) int { return len(value) }
 `,
   );
   await put("entry.ts", entry);
-  const rpc = await editor();
+  const rpc = await editor(workspace);
   const document = { uri: pathToFileURL(join(directory, "entry.ts")).href };
   const errors = async () => (await rpc.diagnostics(document.uri)).filter(({ severity }) => severity === 1);
   try {
@@ -150,7 +150,7 @@ func MapCount(value map[int]int) int { return len(value) }
 });
 
 test("hover shows the Go result and scalar names without exposing brand internals", async () => {
-  const { directory, put } = await goProject();
+  const { workspace, directory, put } = await goProject();
   await put(
     "report.go",
     `package fixture
@@ -170,7 +170,7 @@ await Again(report);
 console.log(rows, other.Count);
 `;
   await put("entry.ts", text);
-  const rpc = await editor();
+  const rpc = await editor(workspace);
   const textDocument = { uri: pathToFileURL(join(directory, "entry.ts")).href };
   const hover = async (line: number, name: string) => {
     const position = { line, character: text.split("\n")[line].indexOf(name) + 1 };

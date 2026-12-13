@@ -26,6 +26,13 @@ import (
 
 func PID() int32 { return int32(os.Getpid()) }
 
+func Block(ctx context.Context) {
+  select {
+  case <-ctx.Done():
+  case <-time.After(8 * time.Second):
+  }
+}
+
 func Slow(ctx context.Context) (int32, error) {
   select {
   case <-time.After(time.Second):
@@ -38,35 +45,38 @@ func Slow(ctx context.Context) (int32, error) {
   );
   await put(
     "src/main.ts",
-    `import { PID, Slow } from "./timer/timer.go";
+    `import assert from "node:assert/strict";
+import { Block, PID, Slow } from "./timer/timer.go";
 
-const pid = await PID();
-let result: number | string;
-try {
-  result = await Slow();
-} catch (error) {
-  if (!(error instanceof Error)) {
-    throw error;
-  }
-  result = error.name;
+if (process.argv[2] === "project") {
+  await assert.rejects(Slow(), { name: "TimeoutError" }, "Slow should hit the project deadline");
+} else {
+  // Check worker reuse with the override so PID replies have time to arrive under load.
+  const pid = await PID();
+  const [result] = await Promise.all([
+    Slow(),
+    assert.rejects(Block(), { name: "TimeoutError" }, "blocked call should hit the override deadline"),
+  ]);
+  assert.equal(result, 42, "Slow should complete with the environment override");
+  assert.equal(await PID(), pid, "worker PID after the timeout");
 }
-console.log(result, pid === await PID());
+console.log("verified");
 `,
   );
 
   function check(entry: string, hook: string, env: NodeJS.ProcessEnv) {
     delete env.GO_MAPPER_CALL_TIMEOUT_MS;
     const args = ["--import", hook, entry];
-    const timedOut = runNode(args, { cwd: directory, env });
-    expect(timedOut.status, timedOut.stderr).toBe(0);
-    expect(timedOut.stdout.trim()).toBe("TimeoutError true");
+    const timedOut = runNode([...args, "project"], { cwd: directory, env });
+    expect(timedOut.status, entry + " project deadline:\n" + timedOut.stderr).toBe(0);
+    expect(timedOut.stdout.trim(), entry + " project deadline").toBe("verified");
 
-    const completed = runNode(args, {
+    const overridden = runNode([...args, "override"], {
       cwd: directory,
       env: { ...env, GO_MAPPER_CALL_TIMEOUT_MS: "5000" },
     });
-    expect(completed.status, completed.stderr).toBe(0);
-    expect(completed.stdout.trim()).toBe("42 true");
+    expect(overridden.status, entry + " environment override:\n" + overridden.stderr).toBe(0);
+    expect(overridden.stdout.trim(), entry + " environment override").toBe("verified");
   }
 
   check("src/main.ts", "go-content-mapper/register", { ...process.env });

@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "build": "tsc --runExternalCode && go-mapper build",
     "check": "tsc --noEmit --runExternalCode",
     "start": "node --import go-content-mapper/register main.ts"
   },

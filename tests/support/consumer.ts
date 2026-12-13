@@ -1,8 +1,9 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { expect, onTestFinished } from "vitest";
-import { root, runNode } from "./process.js";
+import { inject, expect, onTestFinished } from "vitest";
+import { installConsumer } from "./installed-consumer.js";
+import { runNode } from "./process.js";
 
 export async function consumer() {
   const directory = await mkdtemp(join(tmpdir(), "go mapper consumer-"));
@@ -21,23 +22,24 @@ export async function consumer() {
   if (!npm) {
     throw new Error("Run the consumer suite through npm");
   }
-  const packageDir = join(root, "packages/go-content-mapper");
-  const archive = run([npm, "pack", "--silent", "--pack-destination", directory], packageDir);
-  await put(
-    "package.json",
-    JSON.stringify({
-      name: "fixture",
-      private: true,
-      scripts: { build: "go-mapper build" },
-      type: "module",
-      devDependencies: { typescript: "7.1.1-rc" },
-    }),
-  );
-  run([npm, "install", "--ignore-scripts", "--no-audit", "--no-fund", "--prefer-offline", "./" + archive]);
+  const installed = inject("installedConsumer");
+  if (installed) {
+    await cp(installed, directory, { recursive: true, verbatimSymlinks: true });
+  } else {
+    // Direct Vitest runs can select one file without the E2E global setup.
+    await installConsumer(directory, npm);
+  }
   await put(
     "tsconfig.json",
     JSON.stringify({
-      compilerOptions: { module: "NodeNext", target: "ESNext", strict: true, rootDir: "src", outDir: "dist" },
+      compilerOptions: {
+        types: ["node"],
+        module: "NodeNext",
+        target: "ESNext",
+        strict: true,
+        rootDir: "src",
+        outDir: "dist",
+      },
       include: ["src/**/*.ts", "src/**/*.mts"],
       contentMappers: [{ package: "go-content-mapper", extensions: [".go"] }],
     }),

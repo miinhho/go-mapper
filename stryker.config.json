@@ -1,0 +1,18 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "tsconfigFile": "",
+  "testRunner": "vitest",
+  "vitest": {
+    "configFile": "vitest.mutation.config.ts"
+  },
+  "mutate": [
+    "packages/go-content-mapper/src/types/numbers.ts",
+    "packages/go-content-mapper/src/types/validation.ts",
+    "packages/go-content-mapper/src/settings.ts",
+    "bench/core/measure.ts"
+  ],
+  "concurrency": 2,
+  "reporters": ["clear-text", "html"],
+  "plugins": ["@stryker-mutator/vitest-runner"],
+  "ignorePatterns": [".go-mapper", "bazel-*", "packages/*/dist"]
+}

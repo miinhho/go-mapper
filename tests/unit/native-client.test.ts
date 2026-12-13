@@ -83,7 +83,14 @@ test("canceling the backlog tail preserves every other completion and releases i
         expect(call).rejects.toMatchObject({ code: call === tail ? "GM_CANCELED" : "GM_DISCONNECTED" }),
       ),
     );
-    await expect(client.send(1, input)).rejects.toMatchObject({ code: "GM_DISCONNECTED" });
+    const rest = client.send(1, Buffer.alloc((16 << 20) - input.length));
+    const exact = client.send(2, input);
+    const over = client.send(3, Buffer.of(1));
+    await Promise.all([
+      expect(rest).rejects.toMatchObject({ code: "GM_DISCONNECTED" }),
+      expect(exact).rejects.toMatchObject({ code: "GM_DISCONNECTED" }),
+      expect(over).rejects.toMatchObject({ code: "GM_BUSY" }),
+    ]);
   } finally {
     client.close();
   }

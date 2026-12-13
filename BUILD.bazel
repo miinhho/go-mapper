@@ -3,6 +3,7 @@ load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
 
 # gazelle:prefix github.com/miinhho/go-mapper
 load("@npm//:defs.bzl", "npm_link_all_packages")
+load("@npm//:@stryker-mutator/core/package_json.bzl", stryker = "bin")
 load("@npm//:typescript/package_json.bzl", typescript = "bin")
 load("@npm//:vitest/package_json.bzl", vitest = "bin")
 
@@ -58,6 +59,8 @@ js_library(
         "tools/typecheck.ts",
         "tsconfig.json",
         "vitest.config.ts",
+        "vitest.e2e.config.ts",
+        "vitest.mutation.config.ts",
         "//tools/release:verify_ts",
     ],
 )
@@ -67,6 +70,7 @@ _TEST_DATA = [
     "//native/bindings/node:mapper",
     ":node_modules",
     "//packages/go-content-mapper:compile",
+    "//packages/go-content-mapper:test_sources",
     "//packages/go-content-mapper:go_sources",
     "//packages/go-content-mapper:runtime_files",
     "//packages/go-content-mapper:manifest",
@@ -92,9 +96,30 @@ _TEST_DATA = [
     ),
     (
         "e2e",
-        ["tests/integration/"],
+        ["--config", "vitest.e2e.config.ts", "tests/integration/"],
     ),
 ]]
+
+stryker.stryker_binary(
+    name = "mutation",
+    args = ["run"],
+    data = [
+        ":node_modules",
+        ":test_sources",
+        "stryker.config.json",
+        "//packages/go-content-mapper:node_modules",
+        "//packages/go-content-mapper:test_sources",
+        "//packages/go-content-mapper:manifest",
+    ],
+    tags = ["manual"],
+)
+
+vitest.vitest_binary(
+    name = "property",
+    args = ["run", "property.test.ts"],
+    data = _TEST_DATA,
+    tags = ["manual"],
+)
 
 typescript.tsc_test(
     name = "check",

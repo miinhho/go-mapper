@@ -4,8 +4,8 @@ import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, rmdir, writeFi
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, onTestFinished, test, vi } from "vitest";
-import { publishBundle } from "../../packages/go-content-mapper/dist/build/publish-bundle.js";
-import { publishProject } from "../../packages/go-content-mapper/dist/build/output.js";
+import { publishBundle } from "../../packages/go-content-mapper/src/build/publish-bundle.js";
+import { publishProject } from "../../packages/go-content-mapper/src/build/output.js";
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const fs = await importOriginal<typeof import("node:fs/promises")>();

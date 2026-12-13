@@ -19,7 +19,8 @@ func Delay(d time.Duration) time.Duration { return d }
   );
   await put(
     "src/main.ts",
-    `import { Echo, Instant, Delay } from "./clock.go";
+    `import assert from "node:assert/strict";
+import { Echo, Instant, Delay } from "./clock.go";
 import type { Time, Duration } from "go-content-mapper/types";
 const stamp = "2024-02-29T17:00:00.123456789+05:30";
 const min = -(1n << 63n);
@@ -39,14 +40,9 @@ if (false) {
   // @ts-expect-error durations require bigint
   await Delay(1);
 }
-for (const call of [
-  () => Instant("2023-02-29T00:00:00Z"),
-  () => Instant("2024-01-01T00:00:00.1234567890Z"),
-  () => Delay(max + 1n),
-]) {
-  try { await call(); } catch { continue; }
-  throw Error("accepted invalid value");
-}
+await assert.rejects(Instant("2023-02-29T00:00:00Z"),/day out of range/);
+await assert.rejects(Instant("2024-01-01T00:00:00.1234567890Z"),/RFC3339/);
+await assert.rejects(Delay(max+1n),{name:"TypeError",message:/argument 1/});
 console.log("ok");
 `,
   );

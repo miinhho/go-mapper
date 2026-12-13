@@ -75,6 +75,9 @@ const [
   Shape(["", "한글"], [0n, -(1n << 63n)], [false, true]),
   Promise.all([NativeCount(smallest), NativeCount(largest), roundTrip, rejected, Empty({})]),
 ]);
+if (nil !== null) {
+  throw new Error("nil slice did not decode to null");
+}
 console.log(
   JSON.stringify(
     {

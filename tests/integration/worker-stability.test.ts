@@ -204,10 +204,24 @@ test("terminating a Node worker releases a live iceoryx2 listener with pending c
   const path = join(directory, "service.txt");
   await put("service.txt", "");
   await put(
-    "service.go",
+    "api.go",
     `package fixture
 
-import "os"
+import (
+  "os"
+  "time"
+)
+
+var waiting = make(chan struct{})
+
+func PID() int32 { return int32(os.Getpid()) }
+func Wait() { close(waiting); time.Sleep(time.Minute) }
+func AwaitWait() error {
+  select {
+  case <-waiting: return nil
+  case <-time.After(5*time.Second): return os.ErrDeadlineExceeded
+  }
+}
 
 func init() {
   if err:=os.WriteFile(${JSON.stringify(path)}, []byte(os.Getenv("GO_MAPPER_SHM_NAME")),0600); err!=nil { panic(err) }
@@ -229,11 +243,15 @@ func init() {
       const worker = new Worker(
         `
       const {workerData,parentPort}=require("node:worker_threads");
-      const {addon,name,pid,wait}=workerData;
+      const {addon,name,pid,wait,barrier}=workerData;
       const client=require(addon).open(name);
       client.send(pid,Buffer.alloc(0)).then(result=>{
-        if(result.code!==0)throw new Error("PID failed");
-        client.send(wait,Buffer.alloc(0)).catch(()=>{});
+        if (result.code !== 0) { throw new Error("PID failed"); }
+        const early = () => parentPort.postMessage("Wait settled early");
+        client.send(wait,Buffer.alloc(0)).then(early,early);
+        return client.send(barrier,Buffer.alloc(0));
+      }).then(result=>{
+        if(result.code!==0){throw new Error("Waiting check failed");}
         parentPort.postMessage("listening");
       });
     `,
@@ -244,6 +262,7 @@ func init() {
             name: await readFile(path, "utf8"),
             pid: index("PID"),
             wait: index("Wait"),
+            barrier: index("AwaitWait"),
           },
         },
       );
@@ -252,6 +271,7 @@ func init() {
       } finally {
         await worker.terminate();
       }
+      expect(await invokeWorker(session, "PID", {})).toBe(session.pid);
     } finally {
       await session.stop();
     }

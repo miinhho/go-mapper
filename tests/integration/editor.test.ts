@@ -62,6 +62,9 @@ test.each([false, true])(
         },
       });
       await waitUntil(async () => (await issues()).length === 0, "initial editor diagnostics");
+      await expect
+        .poll(() => rpc.watchesChanges(join(directory, go + "helper.go")), { timeout: 10000 })
+        .toBe(true);
       await put(go + "helper.go", helper("int64"));
       notifyChange();
       await expect.poll(issues, { timeout: 40_000 }).toContain(2345);

@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
+import { matchesGlob } from "node:path";
 import { once } from "node:events";
 import { pathToFileURL } from "node:url";
 import { readMessages, writeMessage } from "../../packages/go-content-mapper/dist/content-mapper/framing.js";
@@ -18,12 +19,22 @@ export async function stop(child: ChildProcessWithoutNullStreams) {
   await closed;
 }
 
+interface Watcher {
+  globPattern: string;
+  kind?: number;
+}
+
 interface Packet {
   id?: number;
   method?: string;
   result?: unknown;
   error?: { message: string };
-  params?: { items?: unknown[] };
+  params?: {
+    items?: unknown[];
+    registrations?: { id: string; method: string; registerOptions?: { watchers?: Watcher[] } }[];
+    // The LSP wire name is misspelled in the protocol.
+    unregisterations?: { id: string }[];
+  };
 }
 
 interface Position {
@@ -49,12 +60,24 @@ export async function editor() {
     stderr += chunk.toString();
   });
   let nextId = 0;
+  const watchers = new Map<string, Watcher[]>();
   const pending = new Map<number, (message: Packet) => void>();
   const send = (message: object) => writeMessage(child.stdin, { jsonrpc: "2.0", ...message });
   readMessages(child.stdout, (packet) => {
     const message = packet as Packet;
     if (message.id === undefined) {
       return;
+    }
+    if (message.method === "client/registerCapability") {
+      for (const registration of message.params?.registrations ?? []) {
+        if (registration.method === "workspace/didChangeWatchedFiles") {
+          watchers.set(registration.id, registration.registerOptions?.watchers ?? []);
+        }
+      }
+    } else if (message.method === "client/unregisterCapability") {
+      for (const { id } of message.params?.unregisterations ?? []) {
+        watchers.delete(id);
+      }
     }
     if (message.method) {
       const result =
@@ -101,6 +124,11 @@ export async function editor() {
   return {
     notify,
     request,
+    watchesChanges(file: string) {
+      return [...watchers.values()].some((group) =>
+        group.some(({ globPattern, kind = 7 }) => (kind & 2) !== 0 && matchesGlob(file, globPattern)),
+      );
+    },
     async diagnostics(uri: string) {
       return (await request<{ items: Diagnostic[] }>("textDocument/diagnostic", { textDocument: { uri } }))
         .items;

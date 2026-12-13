@@ -39,6 +39,26 @@ Use `pnpm exec oxfmt --write` and `gofmt` for formatting. Check
 [the workflow](.github/workflows) for tool versions. The package verification
 test installs archives into temporary consumer projects.
 
+## Explore test gaps
+
+PR checks run the fast-check and rapid properties with a fixed seed, plus Go fuzz
+seeds. Run longer searches manually from a checkout.
+
+```sh
+FC_RUNS=1000 FC_SEED=312 bazel run -c opt //:property
+go test ./internal/codec -run TestNullableCollectionsRoundTrip -rapid.checks=1000 -rapid.seed=312
+go test ./internal/codec -run '^$' -fuzz '^FuzzStringEncoding$' -fuzztime=30s
+bazel run -c opt //:mutation
+```
+
+Replay failures with the reported seed and keep the smallest failing input as
+a regression case. The mutation target pairs selected source files in
+`stryker.config.json` with fast unit tests in `vitest.mutation.config.ts`.
+An empty `tsconfigFile` skips Stryker's project-reference rewriting, which uses
+the legacy TypeScript JS API. The sandbox contains the whole project config.
+Keep running `//:check` and `//:types` separately. Inspect survivors, uncovered
+mutations and module initialization errors in the linked HTML report.
+
 ## Before opening a pull request
 
 - Link the issue and describe how a caller can observe the change.

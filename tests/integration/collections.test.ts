@@ -26,7 +26,8 @@ func Transform(rows []map[string][]byte) []map[string][]byte {return rows}
   );
   await put(
     "src/main.ts",
-    `import { Echo, Bytes, IsNil, Pointer, Zero, Bad, Transform, type Data } from "./collections.go";
+    `import assert from "node:assert/strict";
+import { Echo, Bytes, IsNil, Pointer, Zero, Bad, Transform, type Data } from "./collections.go";
 import type {int16,int32} from "go-content-mapper/types";
 function check(ok:boolean) {if(!ok)throw Error("check failed");}
 const bytes = new Uint8Array([0,128,255]);
@@ -52,16 +53,15 @@ check(Bad.unsupportedGoExport.includes("unsupported"));
 const maps=await Transform([null,{}, {a:null,b:new Uint8Array()}]);
 check(maps![0]===null && maps![2]!.a===null && maps![2]!.b!.length===0);
 // @ts-expect-error invalid fixed size
-await Echo({...input,Scores:[1]}).then(()=>check(false),()=>{});
+await assert.rejects(Echo({...input,Scores:[1]}),{name:"TypeError",message:/argument 1/});
 // @ts-expect-error byte arrays require Uint8Array
-await Bytes([1]).then(()=>check(false),()=>{});
+await assert.rejects(Bytes([1]),{name:"TypeError",message:/argument 1/});
 // @ts-expect-error undefined is not a Go nil pointer
-await Pointer(undefined).then(()=>check(false),()=>{});
+await assert.rejects(Pointer(undefined),{name:"TypeError",message:/argument 1/});
 console.log("ok");`,
   );
-  tsc("--noEmit");
-  expect(dev()).toBe("ok");
   tsc();
+  expect(dev()).toBe("ok");
   build();
   expect(run(["--import", "go-content-mapper/prebuilt", "dist/main.js"])).toBe("ok");
 });

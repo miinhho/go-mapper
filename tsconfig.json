@@ -7,7 +7,7 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "include": ["bench/**/*.ts", "stress/**/*.ts", "tests/**/*.ts", "tools/**/*.ts", "vitest.config.ts"],
+  "include": ["bench/**/*.ts", "stress/**/*.ts", "tests/**/*.ts", "tools/**/*.ts", "vitest*.ts"],
   "exclude": ["tests/fixtures/invalid.ts", "tests/fixture-*", "tests/types"],
   "contentMappers": [{ "package": "go-content-mapper", "extensions": [".go"] }]
 }

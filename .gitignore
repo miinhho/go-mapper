@@ -1,4 +1,6 @@
 /.go-mapper/
+/.stryker-tmp/
+/reports/mutation/
 node_modules/
 /packages/*/dist/
 /dist/

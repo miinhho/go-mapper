@@ -5,10 +5,13 @@
   "type": "module",
   "devDependencies": {
     "@bufbuild/protobuf": "2.17.0",
+    "@stryker-mutator/core": "^10.1.1",
+    "@stryker-mutator/vitest-runner": "^10.1.1",
     "@swc/cli": "0.8.2",
     "@swc/core": "1.16.30",
     "@types/node": "24.19.5",
     "esbuild": "0.28.2",
+    "fast-check": "^4.11.0",
     "go-content-mapper": "workspace:*",
     "oxfmt": "0.82.0",
     "oxlint": "1.97.0",

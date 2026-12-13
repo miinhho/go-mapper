@@ -24,8 +24,11 @@ const pending = Promise.allSettled([Wait()]);
 while (!(await Waiting())) {
   await delay(10);
 }
-await assert.rejects(Crash());
-assert.equal((await pending)[0].status, "rejected");
+const stopped = /Go worker stopped \(17\)/;
+await assert.rejects(Crash(), stopped);
+const [outcome] = await pending;
+assert.equal(outcome.status, "rejected");
+assert.match(String(outcome.reason), stopped);
 const restarted = await PID();
 assert.notEqual(restarted, first[0]);
 assert.equal(await SiblingPID(), restarted);

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { relativeImports } from "../../packages/go-content-mapper/dist/build/imports.js";
+import { relativeImports } from "../../packages/go-content-mapper/src/build/imports.js";
 
 test("read static, re-exported and dynamic literals with decoded escapes", async () => {
   expect(

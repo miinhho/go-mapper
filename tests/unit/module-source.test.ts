@@ -1,19 +1,26 @@
 import { expect, test } from "vitest";
-import { moduleSource } from "../../packages/go-content-mapper/dist/compiler/module-source.js";
+import { moduleSource } from "../../packages/go-content-mapper/src/compiler/module-source.js";
 
-test("the module source wraps callable Go exports", () => {
+function loadModule(source: string) {
+  return import("data:text/javascript," + encodeURIComponent(source));
+}
+
+test("generated functions forward the selected name and arguments", async () => {
   const contents = moduleSource(
-    { names: ["Read"] },
+    { names: ["Read", "Write"] },
     {
-      imports: 'import { bind } from "./binding.js";',
+      imports: "const bind = () => async (name, args) => [name, ...args];",
       expression: "bind()",
     },
   );
-  expect(contents).toContain('export const Read = (...args) => call("Read", args);');
+  const api = await loadModule(contents);
+  await expect(api.Read()).resolves.toEqual(["Read"]);
+  await expect(api.Write(0, null, "x")).resolves.toEqual(["Write", 0, null, "x"]);
 });
 
-test("non-callable exports retain their diagnosis without loading a worker", () => {
+test("non-callable exports retain their diagnosis without loading a worker", async () => {
   const contents = moduleSource({ names: [], unsupported: [{ name: "Clock", reason: "no mapped fields" }] });
-  expect(contents).toContain('unsupportedGoExport: "no mapped fields"');
-  expect(contents).not.toContain("const call");
+  const api = await loadModule(contents);
+  expect(api.Clock).toStrictEqual({ unsupportedGoExport: "no mapped fields" });
+  expect(Object.isFrozen(api.Clock)).toBe(true);
 });

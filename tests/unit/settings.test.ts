@@ -2,8 +2,8 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, onTestFinished, test } from "vitest";
-import { projectSettings } from "../../packages/go-content-mapper/dist/build/settings.js";
-import { resolveTimeouts, timeoutDefaults } from "../../packages/go-content-mapper/dist/settings.js";
+import { projectSettings } from "../../packages/go-content-mapper/src/build/settings.js";
+import { resolveTimeouts, timeoutDefaults } from "../../packages/go-content-mapper/src/settings.js";
 
 test("each timeout resolves independently from environment, project and built-in defaults", () => {
   const project = timeoutDefaults({ startup: 1, call: 200 });
@@ -39,6 +39,10 @@ test.each([0, -1, 1.2, NaN, Infinity, 2147483648, "100", null])(
     expect(() => timeoutDefaults({ shutdown: value })).toThrow("go-content-mapper.timeout.shutdown");
   },
 );
+
+test.each([null, true, 3, "10", []])("rejects a non-object timeout section %j", (value) => {
+  expect(() => timeoutDefaults(value)).toThrow("go-content-mapper.timeout must be an object");
+});
 
 async function workspace() {
   const root = await mkdtemp(join(await realpath(tmpdir()), "mapper-settings-"));

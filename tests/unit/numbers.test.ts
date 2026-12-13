@@ -1,9 +1,6 @@
-import { expect, expectTypeOf, test } from "vitest";
-import * as go from "../../packages/go-content-mapper/dist/types/index.js";
-
-test("mixed integer inputs preserve both primitives", () => {
-  expectTypeOf<go.Numeric<"int8" | "int64", "input">>().toEqualTypeOf<number | bigint>();
-});
+import { numericCheck } from "../../packages/go-content-mapper/src/types/numbers.js";
+import { expect, test } from "vitest";
+import * as go from "../../packages/go-content-mapper/src/types/index.js";
 
 test.each([
   [go.int8, -128, 127],
@@ -21,6 +18,7 @@ test.each([
 });
 test.each([go.int64, go.int])("signed bigint bounds %#", (check) => {
   expect(check(-(1n << 63n))).toBe(-(1n << 63n));
+  expect(() => check(-(1n << 63n) - 1n)).toThrow(TypeError);
   expect(() => check(1n << 63n)).toThrow(TypeError);
 });
 test.each([go.uint64, go.uint])("unsigned bigint bounds %#", (check) => {
@@ -36,4 +34,20 @@ test("float32 rounds to single precision without silent overflow or collapse to 
   expect(go.float64(NaN)).toBeNaN();
   expect(() => go.float32(1e100)).toThrow(TypeError);
   expect(() => go.float32(1e-100)).toThrow(TypeError);
+});
+
+test.each(["integer", "float"] as const)("invalid %s descriptors fail at binding", (family) => {
+  expect(() => numericCheck("invalid", { family, bits: 24 })).toThrow(
+    "Unsupported Go " + family + " width 24",
+  );
+});
+
+test("an omitted signedness flag keeps signed integer semantics", () => {
+  const check = numericCheck("int8", { family: "integer", bits: 8 });
+  expect(check(-1, "input")).toBe(-1);
+  expect(() => check(128, "input")).toThrow("input must be int8");
+});
+
+test.each(["int64", "float32", "float64"] as const)("%s rejects values from untyped callers", (kind) => {
+  expect(() => Reflect.apply(go[kind], undefined, [null])).toThrow("value must be " + kind);
 });

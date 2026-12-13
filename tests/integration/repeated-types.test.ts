@@ -31,8 +31,11 @@ test("reuses repeated structures in the generated worker and descriptor", async 
     "entry.ts",
     `import assert from "node:assert/strict";
 import { Echo } from "./tree/tree.go";
-let tree = 42;
-for (let i = 0; i < 11; i++) tree = { Left: tree, Right: tree };
+let leaf = 0;
+function branch(depth) {
+  return depth === 0 ? leaf++ : { Left: branch(depth-1), Right: branch(depth-1) };
+}
+const tree = branch(11);
 assert.deepEqual(await Echo(tree), tree);
 `,
   );

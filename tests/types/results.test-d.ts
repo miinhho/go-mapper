@@ -10,6 +10,7 @@ test("a leading Go context is supplied by the worker", () => {
   Check(null);
   // @ts-expect-error the variadic tail still requires int32 inputs
   Gather("name", 1n);
+  expectTypeOf(Misplaced.unsupportedGoExport).toMatchTypeOf<string>();
   // @ts-expect-error a non-leading context is unsupported
   Misplaced("name");
 });

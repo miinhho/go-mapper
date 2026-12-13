@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readdirSync, statSync } from "node:fs";
-import { dirname, extname, join } from "node:path";
+import { dirname, extname, join, resolve } from "node:path";
 import type { SourceDependencies } from "../contract.js";
 
 export const configFiles = ["go.mod", "go.sum", "go.work", "go.work.sum"];
@@ -61,22 +61,31 @@ export function workspaceFiles(work = process.env.GOWORK) {
   return work && work !== "off" && work !== "auto" ? [work, work + ".sum"] : [];
 }
 
+export function explicitGoEnv(env = process.env.GOENV) {
+  return env && env !== "off" ? resolve(env) : undefined;
+}
+
 // Go interprets GOFLAGS, including quoted and repeated -tags. Avoid parsing
 // those flags here or embedding potential linker values in generated JS.
 export function buildSelection(work = process.env.GOWORK ?? "") {
   const flags = process.env.GOFLAGS;
-  const env = process.env.GOENV;
-  const config = env && env !== "off" ? statSync(env, { bigint: true, throwIfNoEntry: false }) : undefined;
+  const env = explicitGoEnv();
+  const config = env ? statSync(env, { bigint: true, throwIfNoEntry: false }) : undefined;
   return JSON.stringify([
     work,
     flags ? createHash("sha256").update(flags).digest("hex") : "",
-    env,
+    env ?? process.env.GOENV,
     config && [String(config.mtimeNs), String(config.ctimeNs), String(config.size)],
   ]);
 }
 
 export function buildWatchInputs(file: string, dependencies: SourceDependencies) {
   const files = watchFiles(file, dependencies);
+  const env = explicitGoEnv();
+  if (env) {
+    files.add(env);
+  }
+
   for (const path of workspaceFiles()) {
     files.add(path);
   }

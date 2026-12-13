@@ -3,6 +3,28 @@ import { expect, test, vi, onTestFinished } from "vitest";
 import { watchGoSources } from "../../packages/go-content-mapper/dist/content-mapper/project.js";
 import { goProject } from "../support/go-project.js";
 
+test("projects watch explicit GOENV before creation and after edits", async () => {
+  const { directory, put } = await goProject({ sibling: true });
+  const config = join(directory, "app", "tsconfig.json");
+  const env = join(directory, "user.env");
+  vi.stubEnv("GOENV", env);
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const initial = watchGoSources(config);
+  expect(initial.watchedFiles).toContain(env);
+  expect(watchGoSources().watchedFiles).toContain(env);
+  await put("user.env", "GOFLAGS=-tags=fast\n");
+  const created = watchGoSources(config);
+  expect(created.configIdentity).not.toBe(initial.configIdentity);
+  await put("user.env", "GOFLAGS=-tags=normal\n");
+  expect(watchGoSources(config).configIdentity).not.toBe(created.configIdentity);
+
+  vi.stubEnv("GOENV", "off");
+  expect(watchGoSources().watchedFiles).toEqual([]);
+});
+
 test("project watches are isolated to the referenced sibling package", async () => {
   const { directory, put, helper } = await goProject({ sibling: true });
   await put("shared/nested/nested.go", "package nested");

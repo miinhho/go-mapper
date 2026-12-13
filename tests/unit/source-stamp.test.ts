@@ -14,9 +14,12 @@ afterEach(() => {
 test("build selection invalidates a warm stamp without exposing GOFLAGS in generated code", async () => {
   const { directory, put } = await goProject();
   const file = join(directory, "api.go");
-  const read = sourceStampReader(file, { directories: [directory], files: [], embedDirectories: [] });
-  vi.stubEnv("GOENV", join(directory, "user.env"));
+  const dependencies = { directories: [directory], files: [], embedDirectories: [] };
+  const read = sourceStampReader(file, dependencies);
+  const env = join(directory, "user.env");
+  vi.stubEnv("GOENV", env);
   vi.stubEnv("GOFLAGS", "");
+  expect(buildWatchInputs(file, dependencies).watchFiles).toContain(env);
   const initial = read();
   await put("user.env", "GOFLAGS=-tags=fast\n");
   const fast = read();
@@ -30,6 +33,8 @@ test("build selection invalidates a warm stamp without exposing GOFLAGS in gener
   expect(read()).toBe(slow);
   vi.stubEnv("GOFLAGS", "");
   expect(read()).toBe(fast);
+  vi.stubEnv("GOENV", "off");
+  expect(buildWatchInputs(file, dependencies).watchFiles).not.toContain(env);
 });
 
 test("explicit workspaces outside the package tree affect both stamps and watch inputs", async () => {

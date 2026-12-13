@@ -53,7 +53,9 @@ test("a persistent editor session and its project identity follow tag selection"
   const config = join(directory, "tsconfig.json");
   vi.stubEnv("GOENV", "off");
   vi.stubEnv("GOFLAGS", "");
-  onTestFinished(() => vi.unstubAllEnvs());
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
   const session = startAnalyzer();
   try {
     const original = watchGoSources(config);

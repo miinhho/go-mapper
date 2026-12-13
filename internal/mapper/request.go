@@ -50,3 +50,15 @@ func analyze(session *analyzer.Loader, req request, revision string) (any, error
 	}
 	return workergen.Build(pkg, file, dependencies)
 }
+
+func WorkerGroup(input io.Reader, output io.Writer) error {
+	var entries []workergen.Entry
+	if err := json.NewDecoder(input).Decode(&entries); err != nil {
+		return err
+	}
+	group, err := workergen.BuildGroup(entries)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(output).Encode(group)
+}

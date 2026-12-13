@@ -3,39 +3,53 @@ package main
 import (
 	"fmt"
 	"os"
-	"{{.Package}}/gomapperworker/internal/binding"
-
-	{{- if .Functions}}
-	"{{.Package}}/gomapperworker/internal/contract"
+	"{{.Prefix}}/gomapperworker/internal/binding"
+	{{- if .HasFunctions}}
+	"{{.Prefix}}/gomapperworker/internal/contract"
 	{{- end}}
-	"{{.Package}}/gomapperworker/internal/worker"
+	"{{.Prefix}}/gomapperworker/internal/worker"
+	{{- range $i, $pkg := .Targets}}
 	{{- if .Functions}}
-	target {{printf "%q" .Package}}
+	target{{$i}} {{printf "%q" .Package}}
+	{{- end}}
 	{{- end}}
 )
 
 func main() {
-	{{- range .Structs}}
-	value{{.StructID}} := {{template "definition" .}}
-	{{- end}}
-	if err := worker.Serve([]binding.Function{
-		{{- range .Functions}}
-		{
-			Signature: contract.Signature{
-				Context: {{.Context}},
-				Variadic: {{.Variadic}},
-				Name: {{printf "%q" .Name}},
-				Params: []contract.Value{ {{range .Params}}{{template "value" .}}, {{end}}},
-				Result: {{template "value" .Result}},
-			},
-			Target: target.{{.Name}},
-		},
+	if err := worker.Serve(
+		{{- range $i, $pkg := .Targets}}
+		bind{{$i}}(),
 		{{- end}}
-	}, {{printf "%q" .Schema}}); err != nil {
+	); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
+{{range $i, $pkg := .Targets}}
+func bind{{$i}}() worker.Package {
+	{{- range .Structs}}
+	value{{.StructID}} := {{template "definition" .}}
+	{{- end}}
+	return worker.Package{
+		Path: {{printf "%q" .Package}},
+		Schema: {{printf "%q" .Schema}},
+		Functions: []binding.Function{
+			{{- range .Functions}}
+			{
+				Signature: contract.Signature{
+					Context: {{.Context}},
+					Variadic: {{.Variadic}},
+					Name: {{printf "%q" .Name}},
+					Params: []contract.Value{ {{range .Params}}{{template "value" .}}, {{end}}},
+					Result: {{template "value" .Result}},
+				},
+				Target: target{{$i}}.{{.Name}},
+			},
+			{{- end}}
+		},
+	}
+}
+{{end}}
 {{define "value" -}}
 {{if .StructID}}value{{.StructID}}{{else}}{{template "definition" .}}{{end}}
 {{- end}}

@@ -18,29 +18,37 @@ type dispatcher struct {
 	encode  proto.MarshalOptions
 }
 
-func compile(functions []binding.Function, schema string) (*dispatcher, error) {
-	service, err := protobuf.Service(schema)
-	if err != nil {
-		return nil, err
-	}
-	if service.Methods().Len() != len(functions) {
-		return nil, errors.New("inconsistent worker service")
-	}
+// Package keeps each descriptor in its own namespace. The position in the
+// concatenated function table is the only identifier sent over IPC.
+type Package struct {
+	Path      string
+	Functions []binding.Function
+	Schema    string
+}
 
-	// Generated schemas use optional fields. Binding still validates presence
-	// and Go argument types after decoding each request.
-	optional := protobuf.OptionalOnly(service.ParentFile())
-	d := &dispatcher{
-		decode: proto.UnmarshalOptions{AllowPartial: optional},
-		encode: proto.MarshalOptions{AllowPartial: optional},
-	}
-	for i, fn := range functions {
-		method, err := fn.Compile(service.Methods().Get(i))
+func compile(packages ...Package) (*dispatcher, error) {
+	d := &dispatcher{}
+	optional := true
+	for _, pkg := range packages {
+		service, err := protobuf.Service(pkg.Schema)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", fn.Name, err)
+			return nil, fmt.Errorf("%s: %w", pkg.Path, err)
 		}
-		d.methods = append(d.methods, method)
+		if service.Methods().Len() != len(pkg.Functions) {
+			return nil, fmt.Errorf("%s: inconsistent worker service", pkg.Path)
+		}
+		optional = optional && protobuf.OptionalOnly(service.ParentFile())
+		for i, fn := range pkg.Functions {
+			method, err := fn.Compile(service.Methods().Get(i))
+			if err != nil {
+				return nil, fmt.Errorf("%s.%s: %w", pkg.Path, fn.Name, err)
+			}
+			d.methods = append(d.methods, method)
+		}
 	}
+	// Only skip required-field scans if every registered schema permits it.
+	d.decode.AllowPartial = optional
+	d.encode.AllowPartial = optional
 	return d, nil
 }
 

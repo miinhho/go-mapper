@@ -32,14 +32,13 @@ type Module struct {
 	Dependencies analyzer.Dependencies  `json:"dependencies"`
 }
 
-func Build(pkg *analyzer.Package, file *ast.File, dependencies analyzer.Dependencies) (Module, error) {
+func analyze(pkg *analyzer.Package, file *ast.File) (Module, []contract.Value, error) {
 	functions, unsupported := pkg.Functions(file)
 	result := Module{
-		Rules:        contract.RuntimeRules(),
-		Package:      pkg.PkgPath,
-		Dependencies: dependencies,
-		Unsupported:  unsupported,
-		Names:        analyzer.ExportNames(functions),
+		Rules:       contract.RuntimeRules(),
+		Package:     pkg.PkgPath,
+		Unsupported: unsupported,
+		Names:       analyzer.ExportNames(functions),
 	}
 	for _, source := range pkg.Syntax {
 		if source != file {
@@ -59,22 +58,43 @@ func Build(pkg *analyzer.Package, file *ast.File, dependencies analyzer.Dependen
 	var err error
 	result.Schema, err = protobuf.Schema(result.Signatures)
 	if err != nil {
-		return Module{}, err
+		return Module{}, nil, err
 	}
 	result.SchemaNs = time.Since(start).Nanoseconds()
 
+	return result, structs, nil
+}
+
+type target struct {
+	Package   string
+	Functions []contract.Signature
+	Structs   []contract.Value
+	Schema    string
+}
+
+func render(prefix string, targets []target) (string, error) {
 	var worker bytes.Buffer
 	data := struct {
-		Package   string
-		Functions []contract.Signature
-		Structs   []contract.Value
-		Schema    string
-	}{pkg.PkgPath, result.Signatures, structs, result.Schema}
+		Prefix       string
+		Targets      []target
+		HasFunctions bool
+	}{prefix, targets, slices.ContainsFunc(targets, func(t target) bool { return len(t.Functions) > 0 })}
 	if err := workerTemplate.Execute(&worker, data); err != nil {
+		return "", err
+	}
+	return worker.String(), nil
+}
+
+func Build(pkg *analyzer.Package, file *ast.File, dependencies analyzer.Dependencies) (Module, error) {
+	result, structs, err := analyze(pkg, file)
+	if err != nil {
 		return Module{}, err
 	}
-	result.Worker = worker.String()
-
+	result.Dependencies = dependencies
+	result.Worker, err = render(pkg.PkgPath, []target{{pkg.PkgPath, result.Signatures, structs, result.Schema}})
+	if err != nil {
+		return Module{}, err
+	}
 	result.Workspace, err = workerWorkspace(pkg.Dir)
 	if err != nil {
 		return Module{}, err

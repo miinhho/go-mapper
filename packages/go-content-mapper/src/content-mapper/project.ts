@@ -3,7 +3,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { isStringLiteralLikeNode } from "typescript/ast/is";
 import { API } from "typescript/sync";
-import { configFiles, workspaceFiles } from "../compiler/sources.js";
+import { buildSelection, configFiles, workspaceFiles } from "../compiler/sources.js";
 
 const ignored = new Set(["node_modules", "vendor", "testdata"]);
 
@@ -80,7 +80,7 @@ export function watchGoSources(configFileName?: string) {
   }
 
   const watchedFiles = projectFiles(resolve(dirname(configFileName)));
-  const hash = createHash("sha256");
+  const hash = createHash("sha256").update(buildSelection());
 
   for (const path of watchedFiles) {
     hash.update(JSON.stringify(path));

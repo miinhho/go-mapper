@@ -66,6 +66,11 @@ export async function buildWorker(
     const flags = trimpath ? ["-trimpath"] : [];
 
     const native = nativeDirectory();
+    // Preparation yielded to the caller. Verify its current build selection
+    // before capturing the child's environment, even if flags change back later.
+    if (packageStamp(file, module.dependencies) !== stamp) {
+      throw new Error("Go sources changed while building " + file);
+    }
     const started = performance.now();
     await run("go", ["build", ...flags, "-o", binary, "."], {
       cwd: directory,

@@ -16,10 +16,15 @@ import {
 } from "./runner.ts";
 
 async function run(suite: string) {
-  if (!["go", "ts", "integration", "scheduling", "groups", "all"].includes(suite)) {
+  if (!["ipc", "ipc-trace", "go", "ts", "integration", "scheduling", "groups", "all"].includes(suite)) {
     throw new Error("Unknown suite " + suite);
   }
   const report = makeReport(suite);
+  if (suite === "ipc" || suite === "ipc-trace") {
+    const { ipc } = await import("./ipc.ts");
+    Object.assign(report.options, stageOptions);
+    Object.assign(report.samples, await ipc(suite === "ipc-trace", stageOptions));
+  }
   if (suite === "go" || suite === "all") {
     const output = command(
       "go",

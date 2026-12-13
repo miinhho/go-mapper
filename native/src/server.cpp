@@ -1,3 +1,4 @@
+#include "go_mapper/trace.hpp"
 #include "events.hpp"
 
 #include <cstring>
@@ -80,6 +81,7 @@ int gm_server_receive(gm_server* server, gm_request** request, uint32_t* method,
         return GM_AGAIN;
     }
 
+    GM_MARK(accept);
     auto& active = received.value().value();
     auto payload = active.payload();
     if (payload.number_of_bytes() > GM_MAX_PAYLOAD) {
@@ -140,6 +142,7 @@ int gm_request_commit(gm_request* request, uint32_t code) try {
         return status;
     }
     response.user_header_mut() = code;
+    GM_MARK(reply);
     auto sent = send(assume_init(std::move(response)));
     request->responded = sent.has_value();
     if (!request->responded) {

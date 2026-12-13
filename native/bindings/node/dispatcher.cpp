@@ -1,3 +1,4 @@
+#include "go_mapper/trace.hpp"
 #include "dispatcher.hpp"
 
 #include <algorithm>
@@ -194,6 +195,7 @@ void Dispatcher::run(const std::string& name, napi_threadsafe_function notify) {
                 return false;
             }
             request.pending.reset();
+            GM_MARK(notify);
             auto status =
                 napi_call_threadsafe_function(notify, request.call, napi_tsfn_nonblocking);
             closing = status == napi_closing;

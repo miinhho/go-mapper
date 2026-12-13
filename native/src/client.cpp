@@ -1,3 +1,4 @@
+#include "go_mapper/trace.hpp"
 #include "events.hpp"
 
 #include <optional>
@@ -70,12 +71,14 @@ int gm_client_send(gm_client* client, uint32_t method, const uint8_t* data, size
         return GM_INVALID;
     }
 
+    GM_MARK(submit);
     auto loan = client->port.loan_slice_uninit(size);
     if (!loan.has_value()) {
         return loan.error() == iox2::LoanError::ExceedsMaxLoanedSamples ? GM_AGAIN : GM_ERROR;
     }
     loan.value().user_header_mut() = method;
     auto input = bytes(data, size);
+    GM_MARK(publish);
     auto sent = send(loan.value().write_from_slice(input));
     if (!sent.has_value()) {
         return sent.error() == iox2::RequestSendError::ExceedsMaxActiveRequests ? GM_AGAIN
@@ -108,6 +111,7 @@ int gm_pending_receive(gm_pending* pending, uint32_t* code, const uint8_t** data
         return connected ? GM_AGAIN : GM_DISCONNECTED;
     }
 
+    GM_MARK(receive);
     auto& response = pending->response.emplace(std::move(received.value().value()));
     auto payload = response.payload();
     if (payload.number_of_bytes() > GM_MAX_PAYLOAD) {

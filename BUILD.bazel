@@ -124,7 +124,7 @@ exports_files([
 
 [js_binary(
     name = name,
-    data = _TEST_DATA,
+    data = _TEST_DATA + (["//bench/native:echo"] if name == "bench" else []),
     entry_point = entry,
     env = {"GO_MAPPER_BAZEL_MODE": "$(COMPILATION_MODE)"},
     node_options = ["--expose-gc"] if name == "stress" else [],

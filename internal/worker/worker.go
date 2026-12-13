@@ -46,7 +46,8 @@ func Serve(packages ...Package) error {
 }
 
 type completion struct {
-	request *ipc.Request
+	started, prepared, invoked, returned tracePoint
+	request                              *ipc.Request
 	response
 }
 
@@ -57,6 +58,7 @@ const maxRunning = 2 * ipc.MaxActive
 // Only the dispatcher goroutine touches loans. Running counts user goroutines,
 // including those whose loans have already been returned to iceoryx2.
 type calls struct {
+	trace      traceLog
 	dispatcher *dispatcher
 	server     *ipc.Server
 	active     map[*ipc.Request]context.CancelFunc
@@ -85,12 +87,17 @@ func (c *calls) releaseAbandoned() error {
 }
 
 func (c *calls) finish(result completion) error {
+	pickedUp := traceNow()
 	c.running--
 	if _, waiting := c.active[result.request]; !waiting {
 		return nil
 	}
 	defer c.release(result.request)
-	return result.send(result.request, c.dispatcher.encode)
+	err := result.send(result.request, c.dispatcher.encode)
+	if err == nil && result.output != nil {
+		c.trace.record(result, pickedUp, traceNow())
+	}
+	return err
 }
 
 func (c *calls) start(ctx context.Context, req *ipc.Request) error {
@@ -99,6 +106,7 @@ func (c *calls) start(ctx context.Context, req *ipc.Request) error {
 		return req.Respond(1, []byte("Go worker busy: too many unfinished calls"))
 	}
 
+	started := traceNow()
 	call, err := c.dispatcher.prepare(req.Method, req.Data)
 	if err != nil {
 		defer req.Close()
@@ -106,12 +114,13 @@ func (c *calls) start(ctx context.Context, req *ipc.Request) error {
 		return reply.send(req, c.dispatcher.encode)
 	}
 
+	prepared := traceNow()
 	callCtx, cancel := context.WithCancel(ctx)
 	c.active[req] = cancel
 	c.running++
 	go func() {
 		// runtime.Goexit runs deferred functions but never returns to the caller.
-		result := completion{request: req}
+		result := completion{request: req, started: started, prepared: prepared}
 		returned := false
 		defer func() {
 			if !returned {
@@ -122,14 +131,17 @@ func (c *calls) start(ctx context.Context, req *ipc.Request) error {
 				c.server.Wake()
 			}
 		}()
+		result.invoked = traceNow()
 		result.response = c.dispatcher.invoke(callCtx, call, ipc.MaxPayload)
+		result.returned = traceNow()
 		returned = true
 	}()
 	return nil
 }
 
-func (d *dispatcher) run(ctx context.Context, server *ipc.Server) error {
+func (d *dispatcher) run(ctx context.Context, server *ipc.Server) (runErr error) {
 	c := calls{
+		trace:      newTraceLog(),
 		dispatcher: d,
 		server:     server,
 		active:     make(map[*ipc.Request]context.CancelFunc, ipc.MaxActive),
@@ -139,6 +151,9 @@ func (d *dispatcher) run(ctx context.Context, server *ipc.Server) error {
 	defer func() {
 		for req := range c.active {
 			c.release(req)
+		}
+		if err := c.trace.flush(); err != nil {
+			runErr = errors.Join(runErr, err)
 		}
 	}()
 

@@ -1,3 +1,4 @@
+#include "go_mapper/trace.hpp"
 #include "dispatcher.hpp"
 
 #include <napi.h>
@@ -161,6 +162,7 @@ struct Session {
         if (calls.size() == 1) {
             napi_ref_threadsafe_function(env, notify);
         }
+        GM_MARK(enqueue);
         dispatcher.submit(&request.call);
         return request.deferred.Promise();
     }
@@ -169,6 +171,7 @@ struct Session {
         if (!env) {
             return;
         }
+        GM_MARK(deliver);
         auto& session = *static_cast<Session*>(context);
         if (session.closed) {
             return;

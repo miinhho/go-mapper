@@ -10,7 +10,10 @@ cc_library(
         "src/server.cpp",
         "src/service.hpp",
     ],
-    hdrs = ["include/go_mapper/ipc.h"],
+    hdrs = [
+        "include/go_mapper/ipc.h",
+        "include/go_mapper/trace.hpp",
+    ],
     implementation_deps = ["@iceoryx2//:iceoryx2-cxx-static"],
     # System libraries for iceoryx2's static Rust FFI (iceoryx2-c/CMakeLists.txt).
     linkopts = select({

@@ -84,7 +84,13 @@ jobs:
           - name: E2E and package verification
             cache: E2E tests
             workers: true
-            targets: -c opt //:e2e //tools/release:verify
+            targets: >-
+              -c opt
+              --sandbox_writable_path="$RUNNER_TEMP/worker-cache"
+              --test_env=GOCACHE="$RUNNER_TEMP/worker-cache/build"
+              --test_env=GOMODCACHE="$RUNNER_TEMP/worker-cache/modules"
+              --test_env=npm_config_cache="$RUNNER_TEMP/worker-cache/npm"
+              //:e2e //tools/release:verify
           - name: Go race detector
             cache: Go race detector
             targets: --@rules_go//go/config:race //internal/binding:binding_test //internal/codec:codec_test //internal/worker:worker_test
@@ -111,16 +117,19 @@ jobs:
           repository-cache: true
           disk-cache: ${{ matrix.cache }}
           cache-save: ${{ github.event_name == 'push' }}
-      # Match the Linux test environment in .bazelrc, including the npm consumer install.
+      # Linux sandbox actions have a private /tmp. Share only this job's dependency cache.
+      - name: Prepare worker cache outside the sandbox
+        if: matrix.workers
+        run: mkdir -p "$RUNNER_TEMP/worker-cache"
       - name: Restore Go worker builds, modules and npm downloads
         if: matrix.workers
         id: worker-cache
         uses: actions/cache/restore@v5
         with:
           path: &worker-paths |
-            /tmp/gomapper-go-build
-            /tmp/gomapper-go-mod
-            /tmp/gomapper-npm/_cacache
+            ${{ runner.temp }}/worker-cache/build
+            ${{ runner.temp }}/worker-cache/modules
+            ${{ runner.temp }}/worker-cache/npm/_cacache
           key: worker-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum', 'pnpm-lock.yaml', 'packages/go-content-mapper/package.json') }}
       - name: Run ${{ matrix.name }} with Bazel
         run: |

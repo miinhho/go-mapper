@@ -1,4 +1,4 @@
-import { numericCheck, type NumericKind, type Primitive } from "./numbers.js";
+import { numericCheck } from "./numbers.js";
 
 declare const goType: unique symbol;
 type Brand<K extends NumericKind | "time" | "duration"> = { readonly [goType]: K };
@@ -54,12 +54,23 @@ interface NumericResults {
   float32: float32;
   float64: float64;
 }
+export type NumericKind = keyof NumericResults;
+type Widen<T> = T extends bigint ? bigint : number;
+type Primitive<K extends NumericKind> = Widen<NumericResults[K]>;
 export type Branded<K extends NumericKind> = NumericResults[K];
 export type Numeric<K extends NumericKind, Mode extends "input" | "output"> = Mode extends "input"
   ? Primitive<K>
   : Branded<K>;
 
 function numeric<K extends NumericKind>(kind: K) {
-  const check = numericCheck(kind);
+  // Standalone constructors have no analyzer. Use the width encoded in the
+  // Go name and the 64-bit input envelope for native int and uint.
+  const bits = Number(kind.match(/\d+$/)?.[0] ?? 64);
+  const check = numericCheck(
+    kind,
+    kind.startsWith("float")
+      ? { family: "float", bits }
+      : { family: "integer", bits, unsigned: kind.startsWith("u") },
+  );
   return (value: Primitive<K>): Branded<K> => check(value, "value") as Branded<K>;
 }

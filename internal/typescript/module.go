@@ -125,6 +125,26 @@ func (w *moduleWriter) function(fn analyzer.Function) {
 	w.WriteString(">;\n")
 }
 
+func primitiveName(kind string) string {
+	s, ok := contract.Lookup(kind)
+	if !ok {
+		panic("unsupported scalar " + kind)
+	}
+	switch s.Family {
+	case "integer":
+		if s.Bits == 64 {
+			return "bigint"
+		}
+		return "number"
+	case "float":
+		return "number"
+	case "bytes":
+		return "globalThis.Uint8Array"
+	default:
+		return s.Family
+	}
+}
+
 func (w *moduleWriter) writeType(typ types.Type, wire contract.Value) {
 	if object := analyzer.TypeObject(typ); object != nil && object.Exported() && object.Pkg() == w.source.Types {
 		path := w.source.Fset.PositionFor(object.Pos(), false).Filename
@@ -150,7 +170,7 @@ func (w *moduleWriter) writeType(typ types.Type, wire contract.Value) {
 	case "time", "duration":
 		switch w.mode {
 		case "":
-			w.WriteString(contract.Primitive(wire.Kind))
+			w.WriteString(primitiveName(wire.Kind))
 		case `"output"`:
 			if wire.Kind == "time" {
 				w.WriteString("$go.Time")
@@ -160,15 +180,12 @@ func (w *moduleWriter) writeType(typ types.Type, wire contract.Value) {
 		default:
 			w.WriteString("$go.Temporal<" + quoteTS(wire.Kind) + ", " + w.mode + ">")
 		}
-	case "bytes":
-		w.WriteString("globalThis.Uint8Array | null")
 	case "pointer":
 		w.writeType(typ.Underlying().(*types.Pointer).Elem(), *wire.Element)
-		w.WriteString(" | null")
 	case "map":
 		w.WriteString("globalThis.Record<string, ")
 		w.writeType(typ.Underlying().(*types.Map).Elem(), *wire.Element)
-		w.WriteString("> | null")
+		w.WriteString(">")
 	case "array":
 		w.WriteString("globalThis.Array<")
 		w.writeType(typ.Underlying().(*types.Array).Elem(), *wire.Element)
@@ -176,7 +193,7 @@ func (w *moduleWriter) writeType(typ types.Type, wire contract.Value) {
 	case "slice":
 		w.WriteString("globalThis.Array<")
 		w.writeType(typ.Underlying().(*types.Slice).Elem(), *wire.Element)
-		w.WriteString("> | null")
+		w.WriteString(">")
 	case "struct":
 		if len(wire.Fields) == 0 {
 			w.WriteString("globalThis.Record<string, never>")
@@ -199,7 +216,7 @@ func (w *moduleWriter) writeType(typ types.Type, wire contract.Value) {
 		}
 		w.WriteString("}")
 	default:
-		primitive := contract.Primitive(wire.Kind)
+		primitive := primitiveName(wire.Kind)
 		if w.mode == "" || (primitive != "number" && primitive != "bigint") {
 			w.WriteString(primitive)
 		} else if w.mode == `"output"` {
@@ -207,6 +224,9 @@ func (w *moduleWriter) writeType(typ types.Type, wire contract.Value) {
 		} else {
 			w.WriteString("$go.Numeric<" + quoteTS(wire.Kind) + ", " + w.mode + ">")
 		}
+	}
+	if wire.Nullable() {
+		w.WriteString(" | null")
 	}
 }
 

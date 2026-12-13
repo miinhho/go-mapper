@@ -1,4 +1,4 @@
-import type { Signature } from "./types/signature.js";
+import type { RuntimeRules, Signature } from "./types/signature.js";
 export interface ModuleExports {
   names: string[];
   unsupported?: { name: string; reason: string }[];
@@ -10,6 +10,7 @@ export interface MappedModule extends ModuleExports {
 }
 
 export interface WorkerModule {
+  rules: RuntimeRules;
   schema: string;
   signatures: Signature[];
 }

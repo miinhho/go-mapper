@@ -33,6 +33,7 @@ export class WorkerBuild {
 
 export function prebuiltSource({ module }: AnalyzedRevision, imports: string, binaryExpression: string) {
   const metadata: WorkerModule = {
+    rules: module.rules,
     schema: module.schema,
     signatures: module.signatures.map(({ name, params, variadic, result }) => ({
       name,

@@ -1,5 +1,5 @@
 import { numericCheck } from "./numbers.js";
-import type { Leaf } from "./signature.js";
+import type { Leaf, ScalarRule } from "./signature.js";
 
 // A new path belongs to a single conversion, including reentrant calls from getters.
 // Keep struct fields distinct from raw map keys and array indices. Format
@@ -20,14 +20,14 @@ export class Path {
   }
 }
 
-export function scalarCheck(kind: Leaf["kind"]) {
-  switch (kind) {
-    case "bool":
+export function scalarCheck(kind: Leaf["kind"], rule: ScalarRule | undefined) {
+  if (!rule) throw new TypeError(`Missing Go scalar rule for ${kind}`);
+  switch (rule.family) {
+    case "boolean":
       return (value: unknown, path: Path) => {
         if (typeof value !== "boolean") throw new TypeError(`${path} must be bool`);
         return value;
       };
-    case "time":
     case "string":
       return (value: unknown, path: Path) => {
         if (typeof value !== "string" || !value.isWellFormed())
@@ -39,8 +39,11 @@ export function scalarCheck(kind: Leaf["kind"]) {
         if (!(value instanceof Uint8Array)) throw new TypeError(`${path} must be a Uint8Array or null`);
         return new Uint8Array(value);
       };
+    case "integer":
+    case "float":
+      return numericCheck(kind, rule);
     default:
-      return numericCheck(kind === "duration" ? "int64" : kind);
+      throw new TypeError(`Unknown Go scalar rule for ${kind}`);
   }
 }
 

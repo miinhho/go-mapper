@@ -1,17 +1,11 @@
-import { numericRules } from "./rules.generated.js";
+export type NumericRule =
+  | { family: "integer"; bits: number; unsigned?: boolean }
+  | { family: "float"; bits: number };
 
-export type NumericKind = keyof typeof numericRules;
-type PrimitiveOf<Rule> = Rule extends {
-  family: "integer";
-  bits: 64;
-}
-  ? bigint
-  : number;
-export type Primitive<K extends NumericKind> = PrimitiveOf<(typeof numericRules)[K]>;
-
-function checker(rule: (typeof numericRules)[NumericKind]) {
+function checker(rule: NumericRule) {
+  const { bits } = rule;
   if (rule.family === "float") {
-    if (rule.bits === 64) return (value: unknown) => (typeof value === "number" ? value : undefined);
+    if (bits === 64) return (value: unknown) => (typeof value === "number" ? value : undefined);
     return (value: unknown) => {
       if (typeof value !== "number") return;
       const rounded = Math.fround(value);
@@ -19,27 +13,22 @@ function checker(rule: (typeof numericRules)[NumericKind]) {
       return rounded;
     };
   }
-  if (rule.bits === 64) {
+  if (bits === 64) {
     const narrow = rule.unsigned ? BigInt.asUintN : BigInt.asIntN;
     return (value: unknown) =>
-      typeof value === "bigint" && narrow(rule.bits, value) === value ? value : undefined;
+      typeof value === "bigint" && narrow(bits, value) === value ? value : undefined;
   }
-  const limit = 2 ** (rule.unsigned ? rule.bits : rule.bits - 1);
+  const limit = 2 ** (rule.unsigned ? bits : bits - 1);
   const min = rule.unsigned ? 0 : -limit;
   return (value: unknown) =>
     typeof value === "number" && Number.isInteger(value) && value >= min && value < limit ? value : undefined;
 }
 
-const checks = Object.fromEntries(
-  Object.entries(numericRules).map(([kind, rule]) => [kind, checker(rule)]),
-) as Record<NumericKind, ReturnType<typeof checker>>;
-
-export function numericCheck<K extends NumericKind>(kind: K) {
-  if (!Object.hasOwn(checks, kind)) throw new TypeError("Unknown numeric type " + kind);
-  const check = checks[kind];
-  return (value: unknown, path: { toString(): string }): Primitive<K> => {
+export function numericCheck(kind: string, rule: NumericRule) {
+  const check = checker(rule);
+  return (value: unknown, path: { toString(): string }) => {
     const result = check(value);
     if (result === undefined) throw new TypeError(`${path} must be ${kind}`);
-    return result as Primitive<K>;
+    return result;
   };
 }

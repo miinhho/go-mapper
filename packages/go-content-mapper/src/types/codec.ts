@@ -1,4 +1,4 @@
-import type { Field, Value, ValueType } from "./signature.js";
+import type { Field, RuntimeRules, Value, ValueType } from "./signature.js";
 import { checkedList, checkedObject, scalarCheck, type Path } from "./validation.js";
 
 // Each codec bridges one Go type and its protobuf initializer. A nullable
@@ -22,12 +22,12 @@ function present(message: Record<string, unknown>, key: string) {
   return Object.hasOwn(message, key) ? message[key] : undefined;
 }
 
-function structure(fields: Field[]): Codec {
+function structure(fields: Field[], rules: RuntimeRules): Codec {
   const members = fields.map(({ name, value }, i) => ({
     name,
     wire: "field" + i,
     segment: { field: name },
-    codec: compileValue(value),
+    codec: compileValue(value, rules),
   }));
   return {
     encode(value, path) {
@@ -121,22 +121,26 @@ function dictionary(element: Codec): Codec {
   };
 }
 
-export function compileValue(type: ValueType): Codec {
+export function compileValue(type: ValueType, rules: RuntimeRules): Codec {
+  const codec = compileRequired(type, rules);
+  return rules.nullable.includes(type.kind) ? nullable(codec) : codec;
+}
+
+function compileRequired(type: ValueType, rules: RuntimeRules): Codec {
   switch (type.kind) {
     case "pointer":
-      return nullable(compileValue(type.element));
+      return compileValue(type.element, rules);
     case "map":
-      return nullable(dictionary(compileValue(type.element)));
+      return dictionary(compileValue(type.element, rules));
     case "slice":
-      return nullable(list(compileValue(type.element)));
+      return list(compileValue(type.element, rules));
     case "array":
-      return list(compileValue(type.element), type.length);
+      return list(compileValue(type.element, rules), type.length);
     case "struct":
-      return structure(type.fields ?? []);
+      return structure(type.fields ?? [], rules);
     default: {
-      const check = scalarCheck(type.kind);
-      const codec = { encode: check, decode: check };
-      return type.kind === "bytes" ? nullable(codec) : codec;
+      const check = scalarCheck(type.kind, rules.scalars[type.kind]);
+      return { encode: check, decode: check };
     }
   }
 }

@@ -1,7 +1,22 @@
 import { expect, test, vi } from "vitest";
 import { createWorker } from "../../packages/go-content-mapper/dist/runtime/worker-session.js";
-import type { Signature } from "../../packages/go-content-mapper/dist/types/signature.js";
-import { compileSignature } from "../../packages/go-content-mapper/dist/types/compile.js";
+import type { RuntimeRules, Signature } from "../../packages/go-content-mapper/dist/types/signature.js";
+import { compileSignature as bind } from "../../packages/go-content-mapper/dist/types/compile.js";
+
+const rules: RuntimeRules = {
+  scalars: {
+    bool: { family: "boolean" },
+    bytes: { family: "bytes" },
+    string: { family: "string" },
+    int: { family: "integer", bits: 64 },
+    int64: { family: "integer", bits: 64 },
+    int32: { family: "integer", bits: 32 },
+    uint8: { family: "integer", bits: 8, unsigned: true },
+    float32: { family: "float", bits: 32 },
+  },
+  nullable: ["pointer", "slice", "bytes", "map"],
+};
+const compileSignature = (signature: Signature) => bind(signature, rules);
 
 const signature: Signature = {
   name: "Update",
@@ -131,7 +146,7 @@ test("worker revisions compile signatures once and reject invalid values before 
       starts++;
       throw new Error("unexpected worker startup");
     },
-    { schema: "", signatures: [{ name: "Send", params: [descriptor], result: { kind: "void" } }] },
+    { schema: "", rules, signatures: [{ name: "Send", params: [descriptor], result: { kind: "void" } }] },
   );
   const boundReads = reads;
   expect(boundReads).toBeGreaterThan(0);
@@ -170,4 +185,19 @@ test("paths distinguish JSON tags, property names and quoted map keys", () => {
   expect(() => codec.decode({ field0: { values: [{ field1: "ok", field0: {} }] } })).toThrow(
     'Go worker result["a.b"]["ok"].count must be uint8',
   );
+});
+
+test("a revision binds the supplied numeric rule and presence policy", () => {
+  const type = { kind: "uint8" } as const;
+  const signature: Signature = { name: "Probe", params: [type], result: type };
+  const original = bind(signature, rules);
+  const revised = bind(signature, {
+    scalars: { uint8: { family: "integer", bits: 16, unsigned: true } },
+    nullable: ["uint8"],
+  });
+  expect(() => original.encode([256])).toThrow("uint8");
+  expect(revised.encode([256])).toEqual({ arg0: 256 });
+  expect(revised.decode(undefined)).toBeNull();
+  expect(() => original.decode(undefined)).toThrow("uint8");
+  expect(() => bind(signature, { scalars: {}, nullable: [] })).toThrow("Missing Go scalar rule");
 });

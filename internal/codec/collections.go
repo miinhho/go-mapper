@@ -88,7 +88,8 @@ func compileItem(typ contract.Value, target reflect.Type, items protoreflect.Fie
 
 func compileMap(elem contract.Value, target reflect.Type, desc protoreflect.MessageDescriptor, items protoreflect.FieldDescriptor) (conversion, error) {
 	entry := items.Message()
-	if target.Key() != reflect.TypeFor[string]() || entry == nil || entry.Fields().Len() != 2 {
+	keyType := target.Key()
+	if keyType.Kind() != reflect.String || entry == nil || entry.Fields().Len() != 2 {
 		return conversion{}, fmt.Errorf("invalid map entry for %v", target)
 	}
 	keyField := entry.Fields().Get(1)
@@ -103,17 +104,28 @@ func compileMap(elem contract.Value, target reflect.Type, desc protoreflect.Mess
 		decode: func(input protoreflect.Value, out reflect.Value) error {
 			list := input.Message().Get(items).List()
 			out.Set(reflect.MakeMapWithSize(target, list.Len()))
+			// SetMapIndex copies the key. Reuse its typed slot for named strings too.
+			key := reflect.New(keyType).Elem()
 			for i := range list.Len() {
 				msg := list.Get(i).Message()
 				if !msg.Has(keyField) {
 					return fmt.Errorf("missing map key at %d", i)
 				}
-				key := msg.Get(keyField).String()
+
+				text := msg.Get(keyField).String()
+				if !utf8.ValidString(text) {
+					return fmt.Errorf("invalid UTF-8 map key at %d", i)
+				}
+				key.SetString(text)
+				if out.MapIndex(key).IsValid() {
+					return fmt.Errorf("duplicate map key %q", text)
+				}
+
 				value, err := child.Decode(msg)
 				if err != nil {
-					return fmt.Errorf("map key %q: %w", key, err)
+					return fmt.Errorf("map key %q: %w", text, err)
 				}
-				out.SetMapIndex(reflect.ValueOf(key), value)
+				out.SetMapIndex(key, value)
 			}
 			return nil
 		},

@@ -195,26 +195,7 @@ func (w *moduleWriter) writeType(typ types.Type, wire contract.Value) {
 		w.writeType(typ.Underlying().(*types.Slice).Elem(), *wire.Element)
 		w.WriteString(">")
 	case "struct":
-		if len(wire.Fields) == 0 {
-			w.WriteString("globalThis.Record<string, never>")
-			return
-		}
-		w.WriteString("{ ")
-		// Mapped fields preserve declaration order, omitting only skipped fields.
-		record := typ.Underlying().(*types.Struct)
-		index := 0
-		for _, field := range wire.Fields {
-			for record.Field(index).Name() != field.GoName {
-				index++
-			}
-			goField := record.Field(index)
-			index++
-			w.name(quoteTS(field.Name), goField)
-			w.WriteString(": ")
-			w.writeType(goField.Type(), field.Value)
-			w.WriteString("; ")
-		}
-		w.WriteString("}")
+		w.writeStruct(typ.Underlying().(*types.Struct), wire.Fields)
 	default:
 		primitive := primitiveName(wire.Kind)
 		if w.mode == "" || (primitive != "number" && primitive != "bigint") {
@@ -228,6 +209,29 @@ func (w *moduleWriter) writeType(typ types.Type, wire contract.Value) {
 	if wire.Nullable() {
 		w.WriteString(" | null")
 	}
+}
+
+func (w *moduleWriter) writeStruct(record *types.Struct, fields []contract.Field) {
+	if len(fields) == 0 {
+		w.WriteString("globalThis.Record<string, never>")
+		return
+	}
+
+	w.WriteString("{ ")
+	for _, field := range fields {
+		// Follow the worker's index path to preserve the leaf's source
+		// position and instantiated type through embedded value fields.
+		member := record.Field(field.Index[0])
+		for _, index := range field.Index[1:] {
+			member = member.Type().Underlying().(*types.Struct).Field(index)
+		}
+
+		w.name(quoteTS(field.Name), member)
+		w.WriteString(": ")
+		w.writeType(member.Type(), field.Value)
+		w.WriteString("; ")
+	}
+	w.WriteString("}")
 }
 
 func (w *moduleWriter) name(text string, object types.Object) {

@@ -4,6 +4,7 @@ package codec
 import (
 	"fmt"
 	"reflect"
+	"slices"
 
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/dynamicpb"
@@ -103,8 +104,32 @@ func compileValue(typ contract.Value, target reflect.Type, field protoreflect.Fi
 
 type member struct {
 	codec Codec
-	index int
+	index []int
 	name  string
+}
+
+// Use the analyzer's exact path: two embedded structs can promote fields
+// with identical Go names but distinct property tags. Only value embeds
+// are traversable without allocating or losing a nil parent.
+func resolveField(target reflect.Type, field contract.Field) (reflect.StructField, bool) {
+	if len(field.Index) == 0 {
+		sf, ok := target.FieldByName(field.GoName)
+		return sf, ok && sf.IsExported() && len(sf.Index) == 1
+	}
+
+	var sf reflect.StructField
+	for depth, index := range field.Index {
+		if target.Kind() != reflect.Struct || index < 0 || index >= target.NumField() {
+			return reflect.StructField{}, false
+		}
+		sf = target.Field(index)
+		if depth < len(field.Index)-1 && !sf.Anonymous {
+			return reflect.StructField{}, false
+		}
+		target = sf.Type
+	}
+	sf.Index = slices.Clone(field.Index)
+	return sf, sf.IsExported() && sf.Name == field.GoName
 }
 
 func compileStruct(typ contract.Value, target reflect.Type, desc protoreflect.MessageDescriptor) (conversion, error) {
@@ -114,21 +139,21 @@ func compileStruct(typ contract.Value, target reflect.Type, desc protoreflect.Me
 	}
 	members := make([]member, len(typ.Fields))
 	for i, field := range typ.Fields {
-		sf, ok := target.FieldByName(field.GoName)
-		if !ok || !sf.IsExported() || len(sf.Index) != 1 {
+		sf, ok := resolveField(target, field)
+		if !ok {
 			return conversion{}, fmt.Errorf("%v: invalid field %q", target, field.GoName)
 		}
 		c, err := Compile(field.Value, sf.Type, fields.Get(i))
 		if err != nil {
 			return conversion{}, fmt.Errorf("field %q: %w", field.Name, err)
 		}
-		members[i] = member{c, sf.Index[0], field.Name}
+		members[i] = member{c, sf.Index, field.Name}
 	}
 	return conversion{
 		decode: func(input protoreflect.Value, out reflect.Value) error {
 			msg := input.Message()
 			for _, m := range members {
-				if err := m.codec.read(msg, out.Field(m.index)); err != nil {
+				if err := m.codec.read(msg, out.FieldByIndex(m.index)); err != nil {
 					return fmt.Errorf("field %q: %w", m.name, err)
 				}
 			}
@@ -137,7 +162,7 @@ func compileStruct(typ contract.Value, target reflect.Type, desc protoreflect.Me
 		encode: func(value reflect.Value) (protoreflect.Value, error) {
 			msg := dynamicpb.NewMessage(desc)
 			for _, m := range members {
-				if err := m.codec.Encode(msg, value.Field(m.index)); err != nil {
+				if err := m.codec.Encode(msg, value.FieldByIndex(m.index)); err != nil {
 					return protoreflect.Value{}, fmt.Errorf("field %q: %w", m.name, err)
 				}
 			}

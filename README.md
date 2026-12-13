@@ -45,6 +45,18 @@ are lost. Go rejects invalid dates and unrepresentable offsets.
 | `map[string]T`          | `Record<string, T> \| null` |
 | `*T` for non-nullable T | `T \| null`                 |
 
+Maps also accept keys defined with an underlying string type. Concrete
+generic records such as `sql.Null[int32]` expose their instantiated fields.
+
+Untagged embedded value records promote their exported fields. An explicit
+name or a pointer embedding keeps a nested property so nil stays visible.
+Duplicate mapped property names are rejected.
+
+Opaque named structs with no exported or embedded fields can round-trip as
+strings when they declare both Go text methods and use a pointer receiver for
+`UnmarshalText`. Examples include `netip.Addr` and `big.Int`. Go validates
+their text format. A `*big.Int` accepts a string or null.
+
 Struct fields with JSON tags keep their mapped names. `omitempty` and
 `omitzero` leave the fields required, including when passing zero values.
 

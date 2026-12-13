@@ -19,6 +19,7 @@ type Value struct {
 }
 
 type Field struct {
+	Index  []int  `json:"-"` // Go field path through embedded value structs.
 	GoName string `json:"-"`
 	Name   string `json:"name"`
 	Value  Value  `json:"value"`

@@ -85,10 +85,10 @@ Run `bazel build -c opt //tools/release:packages` to inspect the archives
 under `bazel-bin/tools/release/`. Install both `mapper.tgz` and the matching
 `platform.tgz` together when trying an unpublished version.
 
-To check all three platforms, select [Release](.github/workflows/release.yml)
-in GitHub Actions, choose your branch and leave **Publish** unchecked.
-Each runner installs the mapper and its native package in a temporary
-project, then calls `Add(40, 2)` from TypeScript and checks for `42`.
+To build archives for all three platforms, run [Release](.github/workflows/release.yml)
+with **Publish** unchecked. The Linux PR checks and the manual
+[macOS](.github/workflows/macos.yml) and [Windows](.github/workflows/windows.yml)
+workflows test installation and Go calls.
 
 ## Explore test gaps
 

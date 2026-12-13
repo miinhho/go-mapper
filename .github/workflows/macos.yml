@@ -19,4 +19,4 @@ jobs:
 
       - uses: ./.github/actions/bazel-test
         with:
-          targets: //native/tests:unit //internal/... //:unit //:check //:types //:e2e
+          targets: //native/tests:unit //internal/... //:unit //:check //:types //:e2e //tools/release:verify

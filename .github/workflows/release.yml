@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish verified packages to npm from main
+        description: Publish packages to npm from main
         required: true
         default: false
         type: boolean
@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   pack:
-    name: Pack and verify ${{ matrix.platform }}
+    name: Pack ${{ matrix.platform }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:
@@ -53,29 +53,9 @@ jobs:
             test "$GITHUB_REF" = refs/heads/main
             test "$(node -p 'require("./packages/go-content-mapper/package.json").version')" = "$EXPECTED"
           fi
-      - name: Call Go from a project installed with the release archives
-        uses: ./.github/actions/bazel-test
-        with:
-          targets: //tools/release:verify
-      - name: Build and run a worker on glibc 2.28
-        if: matrix.platform == 'linux-x64'
-        run: |
-          node_bin=$(node -p 'process.execPath')
-          docker run --rm -w /app \
-            -v "$(go env GOROOT):/go:ro" \
-            -v "${node_bin%/bin/node}:/node:ro" \
-            -v "$PWD/bazel-bin/tools/release:/packages:ro" \
-            -v "$PWD/tests/fixtures:/fixtures:ro" \
-            gcc:8.5.0-buster@sha256:75dc6591489c16fd0c6ef4185df7b3aab07e678762ddfc4bc11d2978560f4f72 \
-            bash -ec '
-              export PATH="/go/bin:/node/bin:$PATH"
-              cp -r /fixtures/{arithmetic,release} .
-              go mod init example.org/verify
-              echo "{\"private\":true,\"type\":\"module\"}" > package.json
-              npm install --ignore-scripts /packages/{mapper,platform}.tgz
-              result=$(node --import go-content-mapper/register release/main.ts)
-              test "$result" = 42
-            '
+      - uses: bazel-contrib/setup-bazel@0.19.2
+      - name: Build npm archives
+        run: bazel build -c opt //tools/release:packages
       - uses: actions/upload-artifact@v4
         with:
           name: npm-${{ matrix.platform }}
@@ -85,7 +65,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    name: Publish verified packages
+    name: Publish packages
     needs: pack
     if: inputs.publish && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest

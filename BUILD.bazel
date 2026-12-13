@@ -85,7 +85,6 @@ filegroup(
         ":project_files",
         ":release_sources",
         ":test_support",
-        "//packages/go-content-mapper:manifest",
     ],
     visibility = ["//tools/release:__pkg__"],
 )

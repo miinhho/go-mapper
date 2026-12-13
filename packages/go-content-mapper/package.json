@@ -1,6 +1,6 @@
 {
   "name": "go-content-mapper",
-  "version": "0.0.1",
+  "version": "0.1.0-beta.1",
   "license": "MIT",
   "bin": {
     "go-mapper": "./dist/cli/index.js"
@@ -15,6 +15,10 @@
     "./prebuilt": "./dist/adapters/node/prebuilt.js",
     "./register": "./dist/adapters/node/register.js",
     "./esbuild": "./dist/adapters/esbuild.js"
+  },
+  "publishConfig": {
+    "access": "public",
+    "tag": "beta"
   },
   "dependencies": {
     "@bufbuild/protobuf": "2.17.0",

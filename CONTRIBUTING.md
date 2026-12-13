@@ -38,8 +38,9 @@ export npm_execpath="$(npm root -g)/npm/bin/npm-cli.js"
 bazel build //packages/go-content-mapper:pkg
 ```
 
-Run `realpath bazel-bin/packages/go-content-mapper/pkg` and use that path in
-the [Node setup guide](docs/node.md) to try your build in a separate project.
+Run `realpath bazel-bin/packages/go-content-mapper/pkg`. In a separate
+project, use `npm install --install-links /absolute/path/to/pkg` in place of
+`npm install go-content-mapper@beta` in the [Node setup guide](docs/node.md).
 
 ## Check your changes
 
@@ -82,9 +83,8 @@ under `bazel-bin/tools/release/`. Install both `mapper.tgz` and the matching
 
 To check all three platforms, select [Release](.github/workflows/release.yml)
 in GitHub Actions, choose your branch and leave **Publish** unchecked.
-Each runner installs its own archives and calls Go. If the comparison fails,
-download the three artifacts and compare the extracted contents of
-`mapper.tgz`. Only `platform.tgz` should differ across hosts.
+Each runner installs the mapper and its native package in a temporary
+project, then calls `Add(40, 2)` from TypeScript and checks for `42`.
 
 ## Explore test gaps
 

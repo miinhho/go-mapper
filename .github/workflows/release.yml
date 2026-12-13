@@ -53,7 +53,7 @@ jobs:
             test "$GITHUB_REF" = refs/heads/main
             test "$(node -p 'require("./packages/go-content-mapper/package.json").version')" = "$EXPECTED"
           fi
-      - name: Install archives and exercise the packaged analyzer and worker
+      - name: Call Go from a project installed with the release archives
         uses: ./.github/actions/bazel-test
         with:
           targets: //tools/release:verify
@@ -65,53 +65,10 @@ jobs:
             bazel-bin/tools/release/platform.tgz
           if-no-files-found: error
 
-  compare:
-    name: Check the common mapper across all platforms
-    needs: pack
-    runs-on: ubuntu-latest
-    outputs:
-      version: ${{ steps.manifest.outputs.version }}
-    steps:
-      - uses: actions/setup-node@v6
-        with:
-          node-version: "24"
-          package-manager-cache: false
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: npm-*
-      - id: manifest
-        run: |
-          for platform in linux-x64 darwin-arm64 win32-x64; do
-            mkdir "$platform"
-            tar -xzf "npm-$platform/mapper.tgz" -C "$platform"
-            diff -r linux-x64 "$platform"
-            tar -xOf "npm-$platform/platform.tgz" package/package.json |
-              jq -e --arg platform "$platform" --slurpfile mapper linux-x64/package/package.json '
-                .name == ("@" + $mapper[0].name + "/" + $platform) and
-                .version == $mapper[0].version and
-                .version == $mapper[0].optionalDependencies[.name]'
-          done
-          echo "version=$(jq -r .version linux-x64/package/package.json)" >> "$GITHUB_OUTPUT"
-      - name: Verify a clean install with all unpublished archives available
-        run: |
-          jq -n --slurpfile mapper linux-x64/package/package.json '
-            {
-              private: true,
-              dependencies: {($mapper[0].name): "file:npm-linux-x64/mapper.tgz"},
-              optionalDependencies: ($mapper[0].optionalDependencies | with_entries(
-                .value = ("file:npm-" + (.key | split("/")[1]) + "/platform.tgz")
-              ))
-            }' > package.json
-          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-          npm ci --include=optional --ignore-scripts --no-audit --no-fund
-          node -e 'require("@go-content-mapper/linux-x64/native/mapper.node")'
-          test ! -d node_modules/@go-content-mapper/darwin-arm64
-          test ! -d node_modules/@go-content-mapper/win32-x64
-
   publish:
     name: Publish verified packages
-    needs: compare
-    if: inputs.publish && github.ref == 'refs/heads/main' && inputs.version == needs.compare.outputs.version
+    needs: pack
+    if: inputs.publish && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read

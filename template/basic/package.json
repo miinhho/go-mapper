@@ -1,0 +1,16 @@
+{
+  "name": "hello-go",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsc --noEmit --runExternalCode",
+    "start": "node --import go-content-mapper/register main.ts"
+  },
+  "dependencies": {
+    "go-content-mapper": "beta"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "typescript": "7.1.1-rc"
+  }
+}

@@ -1,40 +1,58 @@
 #include "dispatcher.hpp"
+#include <memory>
 #include <stdexcept>
 
 namespace mapper::node {
 
+// uv_close completes on a later loop turn. Keep the addon loaded until
+// both callbacks finish, even if the JS session has already been destroyed.
+struct Dispatcher::Handles {
+    Dispatcher* dispatcher;
+    napi_async_cleanup_hook_handle hook = nullptr;
+    uv_timer_t timer{};
+    uv_poll_t poll{};
+    unsigned remaining = 0;
+
+    static void teardown(napi_async_cleanup_hook_handle, void* data) {
+        if (auto* d = static_cast<Handles*>(data)->dispatcher) {
+            d->cleanup(d->owner, 0);
+        }
+    }
+
+    static void closed(uv_handle_t* handle) {
+        auto* self = static_cast<Handles*>(handle->data);
+        if (--self->remaining == 0) {
+            napi_remove_async_cleanup_hook(self->hook);
+            delete self;
+        }
+    }
+};
+
 void Dispatcher::start(napi_env environment, void* state, Callback on_ready, Callback on_cleanup) {
-    env = environment;
     owner = state;
     ready = on_ready;
     cleanup = on_cleanup;
-    if (napi_get_uv_event_loop(env, &loop) != napi_ok) {
+    if (napi_get_uv_event_loop(environment, &loop) != napi_ok) {
         throw std::runtime_error("Cannot open Node event loop");
     }
-    timer = new uv_timer_t;
-    if (uv_timer_init(loop, timer) != 0) {
-        delete timer;
-        timer = nullptr;
-        throw std::runtime_error("Cannot initialize worker timer");
-    }
-    timer->data = this;
-    hooked = napi_add_env_cleanup_hook(env, teardown, this) == napi_ok;
-    if (!hooked) {
-        close();
+    auto storage = std::make_unique<Handles>();
+    storage->dispatcher = this;
+    if (napi_add_async_cleanup_hook(environment, Handles::teardown, storage.get(),
+                                    &storage->hook) != napi_ok) {
         throw std::runtime_error("Cannot register worker cleanup");
     }
-}
-
-void Dispatcher::teardown(void* self) {
-    auto* d = static_cast<Dispatcher*>(self);
-    d->hooked = false;
-    d->cleanup(d->owner, 0);
+    if (uv_timer_init(loop, &storage->timer) != 0) {
+        napi_remove_async_cleanup_hook(storage->hook);
+        throw std::runtime_error("Cannot initialize worker timer");
+    }
+    handles = storage.release();
+    timer = &handles->timer;
+    timer->data = this;
 }
 
 bool Dispatcher::watch(int descriptor) {
-    poll = new uv_poll_t;
+    poll = &handles->poll;
     if (uv_poll_init(loop, poll, descriptor) != 0) {
-        delete poll;
         poll = nullptr;
         return false;
     }
@@ -65,22 +83,22 @@ void Dispatcher::idle() {
 }
 
 void Dispatcher::close() {
-    if (hooked) {
-        napi_remove_env_cleanup_hook(env, teardown, this);
-        hooked = false;
+    if (!handles) {
+        return;
     }
+    handles->dispatcher = nullptr;
+    handles->remaining = poll ? 2 : 1;
     if (poll) {
         uv_poll_stop(poll);
-        uv_close(reinterpret_cast<uv_handle_t*>(poll),
-                 [](uv_handle_t* h) { delete reinterpret_cast<uv_poll_t*>(h); });
+        poll->data = handles;
+        uv_close(reinterpret_cast<uv_handle_t*>(poll), Handles::closed);
         poll = nullptr;
     }
-    if (timer) {
-        uv_timer_stop(timer);
-        uv_close(reinterpret_cast<uv_handle_t*>(timer),
-                 [](uv_handle_t* h) { delete reinterpret_cast<uv_timer_t*>(h); });
-        timer = nullptr;
-    }
+    uv_timer_stop(timer);
+    timer->data = handles;
+    uv_close(reinterpret_cast<uv_handle_t*>(timer), Handles::closed);
+    timer = nullptr;
+    handles = nullptr;
 }
 
 } // namespace mapper::node

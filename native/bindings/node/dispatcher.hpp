@@ -16,15 +16,14 @@ class Dispatcher {
     void close();
 
   private:
-    static void teardown(void* self);
-    napi_env env = nullptr;
+    struct Handles;
+    Handles* handles = nullptr;
     uv_loop_t* loop = nullptr;
     uv_timer_t* timer = nullptr;
     uv_poll_t* poll = nullptr;
     void* owner = nullptr;
     Callback ready = nullptr;
     Callback cleanup = nullptr;
-    bool hooked = false;
 };
 
 } // namespace mapper::node

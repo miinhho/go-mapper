@@ -1,0 +1,10 @@
+{
+  "compilerOptions": {
+    "module": "NodeNext",
+    "target": "ES2024",
+    "strict": true,
+    "types": ["node"]
+  },
+  "include": ["*.ts"],
+  "contentMappers": [{ "package": "go-content-mapper", "extensions": [".go"] }]
+}

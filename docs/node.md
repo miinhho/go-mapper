@@ -14,10 +14,10 @@ npm install --save-dev typescript@7.1.1-rc @types/node@24
 ```
 
 Use your existing Go module or run `go mod init example.com/app` at the
-project root. Copy [the example](../README.md) into `src/math/math.go` and
-`src/main.ts`. The path in `import { Add } from "./math/math.go"` selects
-the Go package, so `Add` can use helpers in other files in `src/math/`.
-Put unrelated packages in separate directories.
+project root. For a working example, copy [main.go](../template/basic/main.go)
+and [main.ts](../template/basic/main.ts) into `src/`. The import path
+`./main.go` selects the Go package, so `Greet` can use helpers in other
+Go files in the same directory. Put unrelated packages in separate directories.
 
 Save this as `tsconfig.json` and select the workspace TypeScript version in
 your editor. In an existing config, put `contentMappers` at the top level,
@@ -49,7 +49,7 @@ npx tsc --noEmit --runExternalCode
 node --watch --import go-content-mapper/register src/main.ts
 ```
 
-The example prints `30`. Press Ctrl+C to stop watching.
+The example prints `Hello Go (feat: TypeScript)`. Press Ctrl+C to stop watching.
 
 ## Build for production
 
@@ -93,7 +93,7 @@ node --import go-content-mapper/prebuilt dist/main.js
 
 For TypeScript and SWC, run `go-mapper build` **after** emitting JavaScript.
 It finds relative static imports, re-exports and literal dynamic imports
-such as `import("./math/math.go")` and writes the workers and bindings
+such as `import("./main.go")` and writes the workers and bindings
 under `dist/.go/`. A path computed at runtime cannot be discovered.
 
 Use `--project` to select a tsconfig,

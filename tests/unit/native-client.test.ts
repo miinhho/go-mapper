@@ -1,0 +1,81 @@
+import { randomUUID } from "node:crypto";
+import { createRequire } from "node:module";
+import { Worker } from "node:worker_threads";
+import { once } from "node:events";
+import { expect, test } from "vitest";
+
+interface Client {
+  send(method: number, input: Uint8Array): Promise<{ code: number; data: Buffer }>;
+  cancel(call: Promise<unknown>): void;
+  close(): void;
+}
+
+const require = createRequire(import.meta.url);
+const addon = require.resolve("../../native/bindings/node/mapper.node");
+const { open } = require(addon) as { open(name: string): Client };
+
+test("the native binding validates the complete service name and message envelope", () => {
+  expect(() => open("")).toThrow(TypeError);
+  expect(() => open("service\0suffix")).toThrow(TypeError);
+  const client = open(randomUUID());
+  try {
+    for (const method of [-1, 0.5, Infinity, NaN, 2 ** 32]) {
+      expect(() => client.send(method, Buffer.alloc(0))).toThrow(RangeError);
+    }
+    expect(() => client.send(1, Buffer.alloc((1 << 20) + 1))).toThrow(RangeError);
+    expect(() => Reflect.apply(client.send, client, [1, new Uint16Array(1)])).toThrow(TypeError);
+  } finally {
+    client.close();
+  }
+});
+
+test("an unreachable service rejects a pending call without blocking Node", async () => {
+  const client = open(randomUUID());
+  try {
+    await expect(client.send(0, Buffer.alloc(0))).rejects.toMatchObject({ code: "GM_DISCONNECTED" });
+  } finally {
+    client.close();
+  }
+});
+
+test("cancel identifies a single promise and remains safe after settlement", async () => {
+  const client = open(randomUUID());
+  try {
+    const first = client.send(1, Buffer.alloc(0));
+    const second = client.send(2, Buffer.alloc(0));
+    client.cancel(first);
+    await Promise.all([
+      expect(first).rejects.toMatchObject({ code: "GM_CANCELED" }),
+      expect(second).rejects.toMatchObject({ code: "GM_DISCONNECTED" }),
+    ]);
+    client.cancel(first);
+  } finally {
+    client.close();
+  }
+});
+
+test("the native backlog is bounded and closing rejects every accepted call", async () => {
+  const client = open(randomUUID());
+  const input = Buffer.alloc(0);
+  const calls = Array.from({ length: 256 }, () => client.send(1, input));
+  const overflow = client.send(1, input);
+  client.close();
+  client.close();
+  await Promise.all([
+    ...calls.map((call) => expect(call).rejects.toMatchObject({ code: "GM_CLOSED" })),
+    expect(overflow).rejects.toMatchObject({ code: "GM_BUSY" }),
+    expect(client.send(1, input)).rejects.toMatchObject({ code: "GM_CLOSED" }),
+  ]);
+});
+
+test("an idle client allows a worker thread to exit", async () => {
+  const worker = new Worker(
+    'const { workerData } = require("node:worker_threads"); globalThis.client = require(workerData.addon).open(workerData.service);',
+    { eval: true, workerData: { addon, service: randomUUID() } },
+  );
+  try {
+    await expect(once(worker, "exit")).resolves.toEqual([0]);
+  } finally {
+    await worker.terminate();
+  }
+});

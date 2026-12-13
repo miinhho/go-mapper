@@ -54,6 +54,7 @@ js_library(
 
 _TEST_DATA = [
     ":test_sources",
+    "//native/bindings/node:mapper",
     ":node_modules",
     "//packages/go-content-mapper:compile",
     "//packages/go-content-mapper:go_sources",

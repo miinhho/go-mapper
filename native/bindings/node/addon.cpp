@@ -240,7 +240,7 @@ struct Session : std::enable_shared_from_this<Session> {
         } catch (const Napi::Error&) {
             napi_handle_scope scope = nullptr;
             if (napi_open_handle_scope(env, &scope) == napi_ok) {
-                self->close(env, "GM_ERROR", "Cannot dispatch Go response");
+                self->close(env, "GM_DISCONNECTED", "Cannot dispatch Go response");
                 napi_close_handle_scope(env, scope);
             } else {
                 self->shutdown();
@@ -297,8 +297,8 @@ struct Session : std::enable_shared_from_this<Session> {
             }
         }
 
-        if (opened != GM_OK && client) {
-            close(env, "GM_ERROR", "Go client listener failed");
+        if (opened == GM_ERROR) {
+            close(env, "GM_DISCONNECTED", "Go client listener failed");
             return;
         }
 

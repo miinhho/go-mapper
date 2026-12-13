@@ -171,7 +171,12 @@ export async function invokeWorker(
     return await session.send(name, args, signal);
   } catch (error) {
     signal.throwIfAborted();
-    if (error instanceof Error && "code" in error && error.code === "GM_DISCONNECTED") {
+    // A failed event listener can close an idle client before its next call.
+    if (
+      error instanceof Error &&
+      "code" in error &&
+      (error.code === "GM_DISCONNECTED" || error.code === "GM_CLOSED")
+    ) {
       await session.stop();
     }
 

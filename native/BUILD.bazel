@@ -18,6 +18,7 @@ cc_library(
             "-lrt",
         ],
         "@platforms//os:windows": [
+            "-DEFAULTLIB:advapi32",
             "-DEFAULTLIB:bcrypt",
             "-DEFAULTLIB:ntdll",
             "-DEFAULTLIB:psapi",

@@ -27,8 +27,8 @@ export async function prepareShared({ addon, module }: SharedOptions, directory:
     process.platform === "win32"
       ? "gm_queue.dll"
       : process.platform === "darwin"
-        ? "libgm_queue.dylib"
-        : "libgm_queue.so";
+        ? "gm_queue.dylib"
+        : "gm_queue.so";
   const pipe =
     process.platform === "win32"
       ? "\\\\.\\pipe\\gomapper-" + randomBytes(18).toString("hex")

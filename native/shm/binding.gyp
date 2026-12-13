@@ -3,6 +3,7 @@
     {
       "target_name": "gm_queue",
       "type": "shared_library",
+      "product_prefix": "",
       "sources": ["queue.cc"],
       "defines": ["GM_BUILD_QUEUE"],
       "include_dirs": ["<!(node -p \"process.env.BOOST_ROOT\")"],
@@ -17,7 +18,7 @@
       "dependencies": ["gm_queue"],
       "sources": ["shm.cc"],
       "defines": ["NAPI_VERSION=8"],
-      "conditions": [["OS=='linux'", {"ldflags": ["-Wl,-rpath,'$$ORIGIN'"]}]]
+      "conditions": [["OS=='linux'", {"ldflags": ["-Wl,-rpath=\\$ORIGIN/"]}]]
     }
   ]
 }

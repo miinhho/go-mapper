@@ -10,6 +10,7 @@ allow:
   deepScan: false
 
 vendors:
+  cgo: { in: "C" }
   tools: { in: ["golang.org/x/tools/**", "golang.org/x/mod/**"] }
   protobuf: { in: "google.golang.org/protobuf/**" }
   connect: { in: ["connectrpc.com/connect/v2", "connectrpc.com/connect/v2/**"] }
@@ -50,4 +51,4 @@ deps:
     canUse: [protobuf]
   worker:
     mayDependOn: [binding, schema]
-    canUse: [connect]
+    canUse: [connect, cgo]

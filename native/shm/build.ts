@@ -36,7 +36,7 @@ const lib =
   process.platform === "win32"
     ? "gm_queue.dll"
     : process.platform === "darwin"
-      ? "libgm_queue.dylib"
-      : "libgm_queue.so";
+      ? "gm_queue.dylib"
+      : "gm_queue.so";
 const source = join(cwd, "build/Release", lib);
 copyFileSync(existsSync(source) ? source : join(cwd, "build/Release/lib.target", lib), join(cwd, lib));

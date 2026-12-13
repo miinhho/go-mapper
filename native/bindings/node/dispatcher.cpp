@@ -13,9 +13,14 @@ using Pending = std::unique_ptr<gm_pending, decltype(&gm_pending_close)>;
 struct Request {
     Call* call;
     Pending pending{nullptr, gm_pending_close};
+    const uint8_t* reply = nullptr;
+    size_t size = 0;
 
     bool poll(gm_client* client, int opened, size_t& available) {
-        if (call->canceled || opened != GM_OK) {
+        if (call->canceled) {
+            return true;
+        }
+        if (opened != GM_OK) {
             call->status = opened;
             return true;
         }
@@ -36,16 +41,7 @@ struct Request {
             pending.reset(handle);
         }
 
-        const uint8_t* bytes = nullptr;
-        size_t size = 0;
-        call->status = gm_pending_receive(pending.get(), &call->code, &bytes, &size);
-        if (call->status == GM_OK) {
-            // The response loan ends before we notify JS. Reuse the request allocation.
-            call->bytes.clear();
-            if (size) {
-                call->bytes.assign(bytes, bytes + size);
-            }
-        }
+        call->status = gm_pending_receive(pending.get(), &call->code, &reply, &size);
         if (call->status == GM_AGAIN) {
             --available;
             return false;
@@ -65,6 +61,40 @@ void Dispatcher::submit(Call* call) {
     {
         std::lock_guard lock(mutex);
         incoming.push_back(call);
+    }
+    wake.notify_one();
+}
+
+bool Dispatcher::copy_reply(Call& call, const uint8_t* data, size_t size) {
+    call.bytes.clear();
+    if (!size) {
+        return true;
+    }
+
+    // Hold the loan on the dispatch thread until Node consumes earlier copies.
+    // Shutdown must be able to interrupt this wait even during env teardown.
+    {
+        std::unique_lock lock(mutex);
+        wake.wait(lock, [&] { return stopping || !reply_bytes || fits_budget(reply_bytes, size); });
+        if (stopping) {
+            return false;
+        }
+        reply_bytes += size;
+    }
+
+    try {
+        call.bytes.assign(data, data + size);
+    } catch (const std::bad_alloc&) {
+        delivered(size);
+        call.status = GM_ERROR;
+    }
+    return true;
+}
+
+void Dispatcher::delivered(size_t size) {
+    {
+        std::lock_guard lock(mutex);
+        reply_bytes -= size;
     }
     wake.notify_one();
 }
@@ -121,12 +151,12 @@ void Dispatcher::run(const std::string& name, napi_threadsafe_function notify) {
             if (closing) {
                 return false;
             }
-            try {
-                if (!request.poll(client.get(), opened, available)) {
-                    return false;
-                }
-            } catch (const std::bad_alloc&) {
-                request.call->status = GM_ERROR;
+            if (!request.poll(client.get(), opened, available)) {
+                return false;
+            }
+            if (request.call->status == GM_OK &&
+                !copy_reply(*request.call, request.reply, request.size)) {
+                return false;
             }
             request.pending.reset();
             auto status =

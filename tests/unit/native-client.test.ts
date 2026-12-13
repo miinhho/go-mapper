@@ -96,6 +96,26 @@ test("an idle client allows a worker thread to exit", async () => {
   }
 });
 
+test("terminating a worker with queued completions does not abort Node", async () => {
+  const worker = new Worker(
+    `
+      const { workerData, parentPort } = require("node:worker_threads");
+      const client = require(workerData.addon).open(workerData.service);
+      for (let method = 0; method < 256; method++) {
+        client.send(method, Buffer.of(1)).catch(() => {});
+      }
+      parentPort.postMessage("queued");
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
+    `,
+    { eval: true, workerData: { addon, service: randomUUID() } },
+  );
+  try {
+    await expect(once(worker, "message")).resolves.toEqual(["queued"]);
+  } finally {
+    await worker.terminate();
+  }
+});
+
 test("closing from a promise init hook cannot strand a submission", async () => {
   const client = open(randomUUID());
   const stop = promiseHooks.onInit(() => client.close());

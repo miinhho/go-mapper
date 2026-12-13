@@ -58,9 +58,6 @@ struct Pending {
 // The JS thread owns promises. The dispatcher returns the exact call submitted
 // to iceoryx2, so responses may finish in any order without a wire-level ID.
 struct Session {
-    // Bound copies waiting for the JS thread. A single larger request can run
-    // alone, so this is a concurrency budget rather than a wire format limit.
-    static constexpr size_t input_budget = 16 * 1024 * 1024;
     size_t outstanding_bytes = 0;
     Dispatcher dispatcher;
     napi_threadsafe_function notify = nullptr;
@@ -121,8 +118,7 @@ struct Session {
         }
 
         const bool over_budget =
-            !calls.empty() && (outstanding_bytes >= input_budget ||
-                               input.ByteLength() > input_budget - outstanding_bytes);
+            !calls.empty() && !Dispatcher::fits_budget(outstanding_bytes, input.ByteLength());
         if (closed || calls.size() == Dispatcher::capacity || over_budget) {
             auto reason = closed ? failure(env, "GM_CLOSED", "Go client closed")
                                  : failure(env, "GM_BUSY", "Go client backlog is full");
@@ -166,7 +162,18 @@ struct Session {
             try {
                 it->finish(env);
             } catch (const Napi::Error& error) {
-                it->deferred.Reject(error.Value());
+                // Terminating a worker can disable JS while callbacks drain.
+                // The fallback rejection must never unwind through the TSFN.
+                try {
+                    it->deferred.Reject(error.Value());
+                } catch (const Napi::Error&) {
+                    session.shutdown();
+                }
+            }
+            if (it->call.status == GM_OK && !it->call.bytes.empty()) {
+                const auto size = it->call.bytes.size();
+                completed.clear();
+                session.dispatcher.delivered(size);
             }
             return;
         }

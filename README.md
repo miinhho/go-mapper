@@ -24,7 +24,8 @@ console.log(sum); // 30
 Use Node.js 24.13.1 or later and TypeScript 7.1.1-rc. Development and
 worker builds need Go and a C compiler for cgo.
 
-The release build produces native npm artifacts for Linux x64 with glibc.
+The release workflow builds native npm packages for Linux x64 (glibc),
+macOS arm64 and Windows x64. npm selects the matching optional dependency.
 Run the [macOS arm64](https://github.com/miinhho/go-mapper/actions/workflows/macos.yml)
 or [Windows x64](https://github.com/miinhho/go-mapper/actions/workflows/windows.yml)
 workflow to test a source build, including development and prebuilt calls.

@@ -3,12 +3,21 @@ load("@aspect_rules_js//npm:defs.bzl", "npm_package")
 load("@bazel_skylib//rules:expand_template.bzl", "expand_template")
 load("@jq.bzl//jq:jq.bzl", "jq")
 
-# Keep the package metadata and binaries on the same verified toolchain.
-# Add new targets with their own OS, CPU and libc checks before expanding.
-_LINUX_X64 = [
-    "@platforms//os:linux",
-    "@platforms//cpu:x86_64",
-]
+_PLATFORMS = {
+    "linux-x64": ["@platforms//os:linux", "@platforms//cpu:x86_64"],
+    "darwin-arm64": ["@platforms//os:macos", "@platforms//cpu:arm64"],
+    "win32-x64": ["@platforms//os:windows", "@platforms//cpu:x86_64"],
+}
+
+[config_setting(
+    name = name,
+    constraint_values = constraints,
+) for name, constraints in _PLATFORMS.items()]
+
+_SUPPORTED = select(
+    {":" + name: [] for name in _PLATFORMS} |
+    {"//conditions:default": ["@platforms//:incompatible"]},
+)
 
 _PACKAGE = "//packages/go-content-mapper:pkg"
 
@@ -23,34 +32,35 @@ jq(
     name = "platform_manifest",
     srcs = [_MANIFEST],
     out = "platform.json",
+    args = ["--arg", "platform"] + select({":" + name: [name] for name in _PLATFORMS}),
     filter = """
+        ($platform | split("-")) as [$os, $cpu] |
         {
-            name: ("@" + .name + "/linux-x64"),
+            name: ("@" + .name + "/" + $platform),
             version,
             license,
             repository: "github:miinhho/go-mapper",
-            os: ["linux"],
-            cpu: ["x64"],
-            libc: ["glibc"],
-            publishConfig: { executableFiles: ["bin/analyzer"] }
+            os: [$os],
+            cpu: [$cpu],
+            publishConfig: { executableFiles: [if $os == "win32" then "bin/analyzer.exe" else "bin/analyzer" end] }
         }
+        | if $os == "linux" then .libc = ["glibc"] else . end
     """,
+    target_compatible_with = _SUPPORTED,
 )
 
 jq(
     name = "mapper_manifest",
-    srcs = [
-        _MANIFEST,
-        ":platform_manifest",
-    ],
+    srcs = [_MANIFEST],
     out = "mapper.json",
-    args = ["--slurp"],
+    args = ["--arg", "platforms", ",".join(_PLATFORMS.keys())],
     filter = """
-        .[1] as $platform
-        | .[0]
+        . as $mapper
         | del(.scripts)
-        | .repository = $platform.repository
-        | .optionalDependencies = { ($platform.name): $platform.version }
+        | .repository = "github:miinhho/go-mapper"
+        | .optionalDependencies = ($platforms | split(",") | map({
+            key: ("@" + $mapper.name + "/" + .), value: $mapper.version
+        }) | from_entries)
     """,
 )
 
@@ -73,8 +83,11 @@ npm_package(
         "NOTICE.md",
         "node-addon-api/LICENSE.md",
         "dist/go/bin/analyzer",
+        "dist/go/bin/analyzer.exe",
         "dist/native/mapper.node",
         "dist/native/libgomapper_ipc.so",
+        "dist/native/libgomapper_ipc.dylib",
+        "dist/native/gomapper_ipc.dll",
         "dist/native/include/go_mapper/ipc.h",
     ],
     packable = True,
@@ -87,7 +100,7 @@ npm_package(
     },
     root_paths = _ROOTS,
     tags = ["manual"],
-    target_compatible_with = _LINUX_X64,
+    target_compatible_with = _SUPPORTED,
 )
 
 # Release workers always use the no-op implementation, even when the
@@ -123,9 +136,7 @@ npm_package(
     exclude_srcs_patterns = [
         "dist/go/bin/**",
         "dist/go/internal/worker/trace*.go",
-        "dist/native/mapper.node",
-        "dist/native/libgomapper_ipc.so",
-        "dist/native/include/**",
+        "dist/native/**",
     ],
     include_srcs_packages = ["**"],
     include_srcs_patterns = [
@@ -142,7 +153,7 @@ npm_package(
     },
     root_paths = _ROOTS,
     tags = ["manual"],
-    target_compatible_with = _LINUX_X64,
+    target_compatible_with = _SUPPORTED,
 )
 
 filegroup(
@@ -152,7 +163,7 @@ filegroup(
         ":platform.pack",
     ],
     tags = ["manual"],
-    target_compatible_with = _LINUX_X64,
+    target_compatible_with = _SUPPORTED,
 )
 
 js_test(
@@ -168,7 +179,7 @@ js_test(
         "manual",
         "requires-network",
     ],
-    target_compatible_with = _LINUX_X64,
+    target_compatible_with = _SUPPORTED,
 )
 
 js_library(

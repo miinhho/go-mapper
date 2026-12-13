@@ -3,7 +3,10 @@
 ## Set up a project
 
 Use Node.js 24.13.1 or later and a Go toolchain with cgo and a C compiler.
-The release archives currently cover Linux x64 with glibc.
+The release workflow targets Linux x64 (glibc), macOS arm64 and Windows x64.
+The native package includes the analyzer used by the mapper, the Node addon
+and the worker's shared library. The command exposed to applications is
+`go-mapper`. Build the worker on the platform where the application will run.
 For a checkout, follow [the build instructions](../CONTRIBUTING.md)
 to assemble the package. In an application with a `package.json`, install it
 using its absolute path. Set `install-links` so npm installs the local package

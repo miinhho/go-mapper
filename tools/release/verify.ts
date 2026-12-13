@@ -10,6 +10,12 @@ const source = JSON.parse(
   readFileSync(new URL("../../packages/go-content-mapper/package.json", import.meta.url), "utf8"),
 );
 const host = `@${source.name}/${process.platform}-${process.arch}`;
+const analyzerFile = process.platform === "win32" ? "analyzer.exe" : "analyzer";
+const library = {
+  linux: "libgomapper_ipc.so",
+  darwin: "libgomapper_ipc.dylib",
+  win32: "gomapper_ipc.dll",
+};
 const workspace = "./node_modules/go-content-mapper/dist/compiler/workspace.js";
 
 function archive(file: string, name: string) {
@@ -29,24 +35,32 @@ function platformArchive() {
   const { url, metadata, files } = archive("platform", host);
   assert.deepEqual(metadata.os, [process.platform]);
   assert.deepEqual(metadata.cpu, [process.arch]);
-  assert.deepEqual(metadata.libc, ["glibc"]);
-  assert.deepEqual(files.sort(), [
-    "package/LICENSE",
-    "package/bin/analyzer",
-    "package/iceoryx2/LICENSE-MIT",
-    "package/iceoryx2/NOTICE.md",
-    "package/native/include/go_mapper/ipc.h",
-    "package/native/libgomapper_ipc.so",
-    "package/native/mapper.node",
-    "package/node-addon-api/LICENSE.md",
-    "package/package.json",
-  ]);
+  assert.deepEqual(metadata.libc, process.platform === "linux" ? ["glibc"] : undefined);
+  assert.ok(process.platform in library);
+  assert.deepEqual(
+    files.sort(),
+    [
+      "package/LICENSE",
+      "package/bin/" + analyzerFile,
+      "package/iceoryx2/LICENSE-MIT",
+      "package/iceoryx2/NOTICE.md",
+      "package/native/include/go_mapper/ipc.h",
+      "package/native/" + library[process.platform as keyof typeof library],
+      "package/native/mapper.node",
+      "package/node-addon-api/LICENSE.md",
+      "package/package.json",
+    ].sort(),
+  );
   return url;
 }
 
 function mapperArchive() {
   const { url, metadata, files } = archive("mapper", source.name);
-  assert.deepEqual(metadata.optionalDependencies, { [host]: source.version });
+  assert.deepEqual(metadata.optionalDependencies, {
+    [`@${source.name}/linux-x64`]: source.version,
+    [`@${source.name}/darwin-arm64`]: source.version,
+    [`@${source.name}/win32-x64`]: source.version,
+  });
   assert.deepEqual(metadata.exports, source.exports);
   assert.deepEqual(metadata.typescript, source.typescript);
   assert.deepEqual(
@@ -80,7 +94,17 @@ async function verify(directory: string) {
   writeFileSync(join(directory, "package.json"), JSON.stringify(app));
   const flags = ["--ignore-scripts", "--no-audit", "--no-fund", "--prefer-offline"];
   const env = { ...process.env, GOWORK: "off" };
-  execFileSync("npm", ["install", "--include=optional", ...flags], { cwd: directory, env });
+  function npm(...args: string[]) {
+    if (process.platform === "win32") {
+      // npm.cmd cannot be executed directly by execFileSync.
+      const cli = process.env.npm_execpath;
+      assert.ok(cli, "Set npm_execpath to npm-cli.js on Windows");
+      execFileSync(process.execPath, [cli, ...args, ...flags], { cwd: directory, env });
+      return;
+    }
+    execFileSync("npm", [...args, ...flags], { cwd: directory, env });
+  }
+  npm("install", "--include=optional");
   const readme = readFileSync(join(directory, "node_modules", source.name, "README.md"), "utf8");
   for (const [, link] of readme.matchAll(/\]\(([^)]+)\)/g)) {
     assert.ok(link === "LICENSE" || link.startsWith("https://"), "Unresolved package link " + link);
@@ -95,7 +119,7 @@ async function verify(directory: string) {
     env,
     encoding: "utf8",
   });
-  const expected = join(directory, "node_modules", host, "bin/analyzer");
+  const expected = join(directory, "node_modules", host, "bin", analyzerFile);
   assert.equal(realpathSync(resolved), realpathSync(expected));
   execFileSync(resolved, ["--editor"], {
     cwd: directory,
@@ -128,8 +152,10 @@ async function verify(directory: string) {
     assert.equal(existsSync(join(directory, "go.txt")), false);
   }
 
-  // Hosts without an optional package can still run the analyzer from Go sources.
-  execFileSync("npm", ["ci", "--omit=optional", ...flags], { cwd: directory, env });
+  // This runner only has one local archive. The release job exercises npm ci
+  // with all three archives, including the unpublished foreign platforms.
+  npm("install", "--omit=optional", "--package-lock=false");
+  assert.equal(existsSync(expected), false);
   const { analyzer } = await import(pathToFileURL(join(directory, workspace)).href);
   const fallback = execFileSync(analyzer(), [], {
     cwd: directory,

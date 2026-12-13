@@ -17,21 +17,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: "24"
-          package-manager-cache: false
-
-      - name: Set up Go
-        uses: actions/setup-go@v6
-        with:
-          go-version: "1.27.x"
-          cache: false
+      - uses: ./.github/actions/native-setup
 
       - name: Test the native addon, Go workers and both Node loaders
+        shell: pwsh
         run: |
-          export GOROOT="$(go env GOROOT)"
-          export npm_execpath="$(npm root -g)/npm/bin/npm-cli.js"
-          bazelisk test --keep_going -c opt \
+          npm exec --yes --package=@bazel/bazelisk@1.28.1 -- bazel test --keep_going -c opt `
             //native/tests:unit //internal/... //:unit //:check //:types //:e2e

@@ -1,6 +1,8 @@
 build --enable_platform_specific_config
 build:linux --cxxopt=-std=c++17
 build:macos --cxxopt=-std=c++17
+# Bindgen finds Clang resource headers in the selected C++ toolchain.
+build:macos --extra_toolchains=@llvm_toolchain//:all
 build:windows --cxxopt=/std:c++17 --cxxopt=/EHsc
 # Both bindgen tools use windows-targets. Link directly to Windows DLLs
 # without relying on Cargo's search path for windows.0.52.0.lib.

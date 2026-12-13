@@ -39,7 +39,8 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: ./.github/actions/native-setup
+      - uses: ./.github/actions/windows-toolchain
+        if: matrix.platform == 'win32-x64'
       - name: Check runner and publication request
         env:
           PLATFORM: ${{ matrix.platform }}
@@ -53,8 +54,9 @@ jobs:
             test "$(node -p 'require("./packages/go-content-mapper/package.json").version')" = "$EXPECTED"
           fi
       - name: Install archives and exercise the packaged analyzer and worker
-        shell: pwsh
-        run: npm exec --yes --package=@bazel/bazelisk@1.28.1 -- bazel test -c opt //tools/release:verify
+        uses: ./.github/actions/bazel-test
+        with:
+          targets: //tools/release:verify
       - uses: actions/upload-artifact@v4
         with:
           name: npm-${{ matrix.platform }}

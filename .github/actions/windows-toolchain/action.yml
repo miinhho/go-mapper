@@ -1,0 +1,22 @@
+name: Windows toolchain
+description: Configure MinGW for cgo and Windows runfiles for Bazel.
+runs:
+  using: composite
+  steps:
+    - name: Install GCC for Windows cgo
+      id: msys2
+      uses: msys2/setup-msys2@v2
+      with:
+        msystem: UCRT64
+        install: mingw-w64-ucrt-x86_64-gcc
+        cache: false
+
+    - name: Configure Windows tools and Bazel runfiles
+      shell: pwsh
+      env:
+        MSYS_ROOT: ${{ steps.msys2.outputs.msys2-location }}
+      run: |
+        "$env:MSYS_ROOT\ucrt64\bin" >> $env:GITHUB_PATH
+        "BAZEL_SH=$env:ProgramFiles\Git\bin\bash.exe" >> $env:GITHUB_ENV
+        "startup --output_user_root=C:/b --windows_enable_symlinks" >> "$HOME/.bazelrc"
+        "build --enable_runfiles" >> "$HOME/.bazelrc"

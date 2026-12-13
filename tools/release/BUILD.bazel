@@ -1,4 +1,4 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
+load("@npm//:vitest/package_json.bzl", vitest = "bin")
 load("@aspect_rules_js//npm:defs.bzl", "npm_package")
 load("@bazel_skylib//rules:expand_template.bzl", "expand_template")
 load("@jq.bzl//jq:jq.bzl", "jq")
@@ -166,24 +166,18 @@ filegroup(
     target_compatible_with = _SUPPORTED,
 )
 
-js_test(
+vitest.vitest_test(
     name = "verify",
     size = "large",
+    timeout = "long",
+    args = ["run", "tests/release/"],
     data = [
         ":packages",
-        _MANIFEST,
+        "//:release_test_data",
     ],
-    entry_point = ":verify_ts",
-    no_copy_to_bin = [_MANIFEST],
     tags = [
         "manual",
         "requires-network",
     ],
     target_compatible_with = _SUPPORTED,
-)
-
-js_library(
-    name = "verify_ts",
-    srcs = ["verify.ts"],
-    visibility = ["//:__pkg__"],
 )

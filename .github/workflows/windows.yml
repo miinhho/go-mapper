@@ -17,10 +17,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/native-setup
-
-      - name: Test the native addon, Go workers and both Node loaders
-        shell: pwsh
-        run: |
-          npm exec --yes --package=@bazel/bazelisk@1.28.1 -- bazel test --keep_going -c opt `
-            //native/tests:unit //internal/... //:unit //:check //:types //:e2e
+      - uses: ./.github/actions/windows-toolchain
+      - uses: ./.github/actions/bazel-test
+        with:
+          targets: //native/tests:unit //internal/... //:unit //:check //:types //:e2e

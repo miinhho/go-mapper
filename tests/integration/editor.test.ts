@@ -46,7 +46,7 @@ test.each([false, true])(
   "editor tracks saved helpers and unsaved Go overlays (sibling package: %s)",
   async (sibling) => {
     const { directory, api, app, go, entry, alias, put, helper } = await goProject({ sibling });
-    const rpc = await editor();
+    const rpc = await editor(directory);
     const uri = (file: string) => pathToFileURL(join(directory, file)).href;
     const notifyChange = () =>
       rpc.notify("workspace/didChangeWatchedFiles", { changes: [{ uri: uri(go + "helper.go"), type: 2 }] });
@@ -111,7 +111,7 @@ func MapCount(value map[int]int) int { return len(value) }
 `,
   );
   await put("entry.ts", entry);
-  const rpc = await editor();
+  const rpc = await editor(directory);
   const document = { uri: pathToFileURL(join(directory, "entry.ts")).href };
   const errors = async () => (await rpc.diagnostics(document.uri)).filter(({ severity }) => severity === 1);
   try {
@@ -170,7 +170,7 @@ await Again(report);
 console.log(rows, other.Count);
 `;
   await put("entry.ts", text);
-  const rpc = await editor();
+  const rpc = await editor(directory);
   const textDocument = { uri: pathToFileURL(join(directory, "entry.ts")).href };
   const hover = async (line: number, name: string) => {
     const position = { line, character: text.split("\n")[line].indexOf(name) + 1 };

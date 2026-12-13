@@ -94,6 +94,8 @@ jobs:
                 .version == $mapper[0].version and
                 .version == $mapper[0].optionalDependencies[.name]'
           done
+          # Keep prereleases off latest, the default for unqualified npm installs.
+          # Allow another channel only when we are ready to release it.
           tag=$(jq -er '.publishConfig.tag | select(. == "beta")' linux-x64/package/package.json)
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=$(jq -r .version linux-x64/package/package.json)" >> "$GITHUB_OUTPUT"
@@ -133,6 +135,8 @@ jobs:
         env:
           DIST_TAG: ${{ needs.compare.outputs.tag }}
         run: |
+          # npm can default to latest for a .tgz even when its manifest sets
+          # publishConfig.tag. Pass the verified tag explicitly on every publish.
           for archive in ./npm-{linux-x64,darwin-arm64,win32-x64}/platform.tgz ./npm-linux-x64/mapper.tgz; do
             npm publish "$archive" --access public --tag "$DIST_TAG" --ignore-scripts
           done

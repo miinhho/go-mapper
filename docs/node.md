@@ -3,13 +3,10 @@
 ## Set up a project
 
 Use Node.js 24.13.1 or later, Go 1.26 or later with cgo enabled and a C compiler.
-The target platforms are Linux x64 (glibc), macOS arm64 and Windows x64.
-Build on the same OS and architecture as your deployment.
+For a new project, run `npm init -y` and `npm pkg set type=module` first.
 
-In your Node ESM project, install the beta and its TypeScript peer.
-Keep optional dependencies enabled so npm installs the native package
-for your platform. For a new project, start with `npm init -y` and
-`npm pkg set type=module`.
+Install the mapper and TypeScript in your project. Keep optional dependencies
+enabled so npm can install the native package.
 
 ```sh
 npm install go-content-mapper@beta
@@ -56,8 +53,9 @@ The example prints `30`. Press Ctrl+C to stop watching.
 
 ## Build for production
 
-Choose one build path. All three compile the Go code ahead of time so the
-machine running the app can start it without a Go toolchain.
+Each build produces a native Go executable. Use a build machine or container
+that matches the deployment OS and CPU architecture. The deployed application
+can then run without a Go toolchain.
 
 - **[TypeScript](#typescript)** emits JavaScript with the config above.
 - **[SWC](#swc)** keeps TypeScript for type checking while SWC emits JavaScript.

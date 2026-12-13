@@ -201,3 +201,35 @@ test("a revision binds the supplied numeric rule and presence policy", () => {
   expect(() => original.decode(undefined)).toThrow("uint8");
   expect(() => bind(signature, { scalars: {}, nullable: [] })).toThrow("Missing Go scalar rule");
 });
+
+test("sparse results cannot skip nested element validation", () => {
+  const row = { kind: "slice", element: { kind: "int32" } } as const;
+  const codec = compileSignature({
+    name: "Rows",
+    params: [],
+    result: { kind: "struct", fields: [{ name: "items", value: row }] },
+  });
+  const values: number[] = [];
+  values[1] = 42;
+
+  expect(() => codec.decode({ field0: { values } })).toThrow("Go worker result.items[0] is required");
+});
+
+test("map keys must be well-formed strings in both directions", () => {
+  const type = { kind: "map", element: { kind: "string" } } as const;
+  const codec = compileSignature({ name: "Names", params: [type], result: type });
+  const key = "\ud800";
+
+  expect(() => codec.encode([{ [key]: "name" }])).toThrow("argument 1 has an invalid string key");
+  expect(() => codec.decode({ values: [{ field1: key, field0: "name" }] })).toThrow(
+    "Go worker result has an invalid string key",
+  );
+});
+
+test("unsupported numeric widths fail at signature binding", () => {
+  const signature: Signature = { name: "Sum", params: [{ kind: "int32" }], result: { kind: "void" } };
+  for (const family of ["integer", "float"] as const) {
+    const scalars = { int32: { family, bits: 128 } };
+    expect(() => bind(signature, { scalars, nullable: [] })).toThrow("128");
+  }
+});

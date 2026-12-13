@@ -1,31 +1,7 @@
 #!/usr/bin/env node
-import { realpath } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { build } from "esbuild";
-import { goModulePlugin } from "../adapters/esbuild.js";
-import { checkEntry } from "./check-entry.js";
-import { publishBundle } from "./publish-bundle.js";
-
-async function buildApp(entry: string, outDir: string, project?: string) {
-  const input = await realpath(resolve(entry));
-  const tsconfig = await checkEntry(input, project);
-  const { outputFiles } = await build({
-    entryPoints: { app: input },
-    platform: "node",
-    target: "node24",
-    format: "esm",
-    bundle: true,
-    write: false,
-    outdir: outDir,
-    tsconfig,
-    outExtension: { ".js": ".mjs" },
-    assetNames: "worker-[hash]",
-    plugins: [goModulePlugin()],
-  });
-  await publishBundle(outDir, outputFiles);
-  console.log(join(outDir, "app.mjs"));
-}
+import { buildApp } from "../build/bundle.js";
 
 const usage = "Usage: go-content-mapper build <entry.ts> [--project <tsconfig>] [--out-dir <directory>]";
 try {
@@ -40,7 +16,8 @@ try {
   if (values.help) {
     console.log(usage);
   } else if (positionals[0] === "build" && positionals.length === 2) {
-    await buildApp(positionals[1], resolve(values["out-dir"]), values.project);
+    const output = await buildApp(positionals[1], resolve(values["out-dir"]), values.project);
+    console.log(output);
   } else {
     console.error(usage);
     process.exitCode = 2;

@@ -6,7 +6,6 @@ import {
   readFile,
   readdir,
   realpath,
-  rename,
   rm,
   rmdir,
   stat,
@@ -165,21 +164,18 @@ test("checks the selected entry and replaces only managed bundle output", async 
   expect(await workerFiles()).toEqual(firstWorkers);
   expect(runApp()).toMatchObject({ status: 0, stdout: expect.stringMatching(/^30\r?\n$/) });
 
-  const [firstWorker] = firstWorkers;
-  const legacyName = (bytes: Uint8Array) =>
-    "worker-" +
-    createHash("sha256").update(bytes).digest("hex") +
-    (firstWorker.endsWith(".exe") ? ".exe" : "");
-  const legacyWorker = legacyName(await readFile(join(output, firstWorker)));
-  await rename(join(output, firstWorker), join(output, legacyWorker));
-  const app = join(output, "app.mjs");
-  await writeFile(app, (await readFile(app, "utf8")).replaceAll(firstWorker, legacyWorker));
-  const obsolete = Buffer.from("obsolete legacy worker");
-  await writeFile(join(output, legacyName(obsolete)), obsolete);
-  await rm(join(output, ".go-mapper-build"));
-  expect(await workerFiles()).toHaveLength(2);
+  // A recognizable file name alone cannot prove ownership.
+  const marker = join(output, ".go-mapper-build");
+  const ownership = await readFile(marker);
+  await rm(marker);
 
   await put("entry.ts", program);
+  const unmarked = runBuild();
+  expect(unmarked.status).toBe(1);
+  expect(unmarked.stderr).toContain("does not manage");
+  expect(await workerFiles()).toEqual(firstWorkers);
+  await writeFile(marker, ownership);
+
   await put("helper.go", helper().replace("return 30", "return 42"));
   const rebuilt = runBuild();
   expect(rebuilt.status, rebuilt.stderr).toBe(0);

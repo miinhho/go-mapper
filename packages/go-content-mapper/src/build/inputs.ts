@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { dirname, extname, join, relative, resolve, sep } from "node:path";
 import { createFilesMatcher, parseTsconfig } from "get-tsconfig";
 
 export interface BuildOptions {
@@ -19,6 +19,33 @@ function* outputs(directory: string): Generator<string> {
       yield file;
     }
   }
+}
+
+// Prefer the standard tsc extension pair. SWC can also emit .mjs from .ts,
+// so keep nonstandard pairs as a fallback for a custom output extension.
+function sourcesFor(
+  output: string,
+  roots: string[],
+  out: string,
+  allowJs: boolean,
+  matches: (file: string) => unknown,
+) {
+  const extension = extname(output);
+  const stem = relative(out, output).slice(0, -extension.length);
+  const native = extension === ".mjs" ? [".mts"] : extension === ".cjs" ? [".cts"] : [".ts", ".tsx"];
+  const extensions = [".ts", ".tsx", ".mts", ".cts"];
+  if (allowJs) {
+    native.push(extension);
+    extensions.push(".js", ".mjs", ".cjs");
+  }
+
+  const candidates = roots
+    .flatMap((root) => extensions.map((ext) => join(root, stem + ext)))
+    .filter((file) => !file.startsWith(out + sep) && statSync(file, { throwIfNoEntry: false })?.isFile());
+  const included = candidates.filter(matches);
+  const sources = included.length ? included : candidates;
+  const paired = sources.filter((file) => native.includes(extname(file)));
+  return { sources: paired.length ? paired : sources, entry: included.length > 0 };
 }
 
 export function projectInputs(options: BuildOptions) {
@@ -49,36 +76,35 @@ export function projectInputs(options: BuildOptions) {
 
   const files = new Map<string, string>();
   const entries = new Set<string>();
+  const ambiguous = new Set<string>();
 
   for (const output of outputs(out)) {
-    const stem = relative(out, output).replace(/\.[cm]?js$/, "");
-    const extensions = output.endsWith(".cjs")
-      ? [".cts", ".ts"]
-      : output.endsWith(".mjs")
-        ? [".mts", ".ts", ".tsx"]
-        : [".ts", ".tsx", ".mts"];
-    if (compiler.allowJs) {
-      extensions.push(".js", ".mjs", ".cjs");
+    const { sources, entry } = sourcesFor(output, roots, out, !!compiler.allowJs, matches);
+    if (sources.length > 1) {
+      if (entry) {
+        throw ambiguousSource(output);
+      }
+
+      // Excluded files only matter when an emitted import reaches them.
+      ambiguous.add(output);
+      continue;
     }
 
-    const candidates = roots
-      .flatMap((root) => extensions.map((ext) => join(root, stem + ext)))
-      .filter((file) => !file.startsWith(out + sep) && statSync(file, { throwIfNoEntry: false })?.isFile());
-    const included = candidates.filter((file) => matches(file));
-    const sources = included.length ? included : candidates;
-    if (sources.length > 1) {
-      throw new Error("Ambiguous sources for " + output + ". Specify --root-dir.");
-    }
     if (sources.length) {
       files.set(output, sources[0]);
     }
-    if (included.length) {
+    if (entry) {
       entries.add(output);
     }
   }
+
   if (!entries.size) {
     throw missing;
   }
 
-  return { files, entries, out, project };
+  return { files, entries, ambiguous, out, project };
+}
+
+export function ambiguousSource(output: string) {
+  return new Error("Ambiguous sources for " + output + ". Specify --root-dir.");
 }

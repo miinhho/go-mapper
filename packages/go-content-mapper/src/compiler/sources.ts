@@ -56,32 +56,49 @@ function watchFiles(file: string, dependencies: SourceDependencies) {
   return files;
 }
 
+export function workspaceFiles(work = process.env.GOWORK) {
+  return work && work !== "off" && work !== "auto" ? [work, work + ".sum"] : [];
+}
+
 export function buildWatchInputs(file: string, dependencies: SourceDependencies) {
+  const files = watchFiles(file, dependencies);
+  for (const path of workspaceFiles()) {
+    files.add(path);
+  }
+
   return {
     watchDirs: [...new Set([...dependencies.directories, ...dependencies.embedDirectories])],
-    watchFiles: [...watchFiles(file, dependencies)],
+    watchFiles: [...files],
+  };
+}
+
+// Resolve the stable inputs once per worker revision. Re-scan source names and
+// the selected workspace on each call so a new file can invalidate a warm worker.
+export function sourceStampReader(file: string, dependencies: SourceDependencies) {
+  const files = watchFiles(file, dependencies);
+  const embedDirectories = new Set(dependencies.embedDirectories);
+
+  return () => {
+    const work = process.env.GOWORK ?? "";
+    const paths = new Set([...files, ...embedDirectories, ...workspaceFiles(work)]);
+    for (const directory of dependencies.directories) {
+      for (const path of sourceFiles(directory)) {
+        paths.add(path);
+      }
+    }
+
+    const stamp = [work];
+    for (const path of [...paths].sort()) {
+      const info = statSync(path, { bigint: true, throwIfNoEntry: false });
+      if (info?.isFile() || (info?.isDirectory() && embedDirectories.has(path))) {
+        stamp.push(path, String(info.mtimeNs), String(info.ctimeNs), String(info.size));
+      }
+    }
+
+    return JSON.stringify(stamp);
   };
 }
 
 export function packageStamp(file: string, dependencies: SourceDependencies) {
-  const files = watchFiles(file, dependencies);
-
-  for (const directory of dependencies.directories) {
-    for (const path of sourceFiles(directory)) {
-      files.add(path);
-    }
-  }
-
-  const embedDirectories = new Set(dependencies.embedDirectories);
-  const paths = [...new Set([...files, ...embedDirectories])].sort();
-  return JSON.stringify(
-    paths.flatMap((path) => {
-      const info = statSync(path, { bigint: true, throwIfNoEntry: false });
-      if (!info || !(info.isFile() || (info.isDirectory() && embedDirectories.has(path)))) {
-        return [];
-      }
-
-      return [[path, String(info.mtimeNs), String(info.ctimeNs), String(info.size)]];
-    }),
-  );
+  return sourceStampReader(file, dependencies)();
 }

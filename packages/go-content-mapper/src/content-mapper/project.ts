@@ -3,7 +3,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { isStringLiteralLikeNode } from "typescript/ast/is";
 import { API } from "typescript/sync";
-import { configFiles } from "../compiler/sources.js";
+import { configFiles, workspaceFiles } from "../compiler/sources.js";
 
 const ignored = new Set(["node_modules", "vendor", "testdata"]);
 
@@ -26,15 +26,12 @@ function collectImports(parser: API, path: string, source: string, packages: Set
   }
 }
 
-export function watchGoSources(configFileName?: string) {
-  if (!configFileName) {
-    return { configIdentity: "inferred", watchedFiles: [] };
-  }
-
-  const watchedFiles: string[] = [];
+function projectFiles(root: string) {
+  const files = new Set<string>();
   const visited = new Set<string>();
   const packages = new Set<string>();
   let parser: API | undefined;
+
   const visit = (directory: string, project: boolean) => {
     if (visited.has(directory)) {
       return;
@@ -46,7 +43,7 @@ export function watchGoSources(configFileName?: string) {
       if (item.isDirectory() && project && !item.name.startsWith(".") && !ignored.has(item.name)) {
         visit(path, true);
       } else if (item.isFile() && (item.name.endsWith(".go") || configFiles.includes(item.name))) {
-        watchedFiles.push(path);
+        files.add(path);
       } else if (project && item.isFile() && /\.[cm]?[jt]sx?$/.test(item.name)) {
         const source = readFileSync(path);
         if (!source.includes(".go")) {
@@ -57,8 +54,9 @@ export function watchGoSources(configFileName?: string) {
       }
     }
   };
+
   try {
-    visit(resolve(dirname(configFileName)), true);
+    visit(root, true);
   } finally {
     parser?.close();
   }
@@ -67,7 +65,21 @@ export function watchGoSources(configFileName?: string) {
     visit(directory, false);
   }
 
-  watchedFiles.sort();
+  for (const path of workspaceFiles()) {
+    if (statSync(path, { throwIfNoEntry: false })?.isFile()) {
+      files.add(resolve(path));
+    }
+  }
+
+  return [...files].sort();
+}
+
+export function watchGoSources(configFileName?: string) {
+  if (!configFileName) {
+    return { configIdentity: "inferred", watchedFiles: [] };
+  }
+
+  const watchedFiles = projectFiles(resolve(dirname(configFileName)));
   const hash = createHash("sha256");
 
   for (const path of watchedFiles) {

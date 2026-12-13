@@ -46,15 +46,20 @@ export function createWorker(getBinary: () => string | Promise<string>, module: 
 
     // Snapshot the original arguments before worker startup yields to the caller.
     const inputs = codec.encode(args);
-    return codec.decode(await invokeWorker(await start(), name, inputs));
+    const worker = await start();
+    const result = await invokeWorker(worker, name, inputs);
+    return codec.decode(result);
   }
 
   function stop() {
-    return (stopping ??=
-      session?.then(
-        (worker) => worker.stop(),
-        () => {},
-      ) ?? Promise.resolve());
+    stopping ??= shutdown();
+    return stopping;
+  }
+
+  async function shutdown() {
+    // A rejected startup already released the child process.
+    const worker = await session?.catch(() => undefined);
+    await worker?.stop();
   }
 
   return { start, call, stop };

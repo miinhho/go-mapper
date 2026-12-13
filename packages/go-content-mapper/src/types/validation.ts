@@ -5,8 +5,13 @@ import type { Leaf, ScalarRule } from "./signature.js";
 // Keep struct fields distinct from raw map keys and array indices. Format
 // them only when a check fails so map traversals never stringify valid keys.
 export class Path {
-  root = "";
+  root: string;
   readonly parts: (string | number | { field: string })[] = [];
+
+  constructor(root = "") {
+    this.root = root;
+  }
+
   toString() {
     let result = this.root;
 
@@ -60,18 +65,22 @@ export function scalarCheck(kind: Leaf["kind"], rule: ScalarRule | undefined) {
   }
 }
 
-export function checkedObject(value: unknown, path: Path, kind: "struct" | "map") {
+export function checkedObject(value: unknown, path: Path) {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     throw new TypeError(`${path} must be an object`);
   }
-  if (kind === "map") {
-    const proto = Object.getPrototypeOf(value);
-    if (proto !== null && proto !== Object.prototype) {
-      throw new TypeError(`${path} must be a string-keyed record or null`);
-    }
-  }
 
   return value as Record<string, unknown>;
+}
+
+export function checkedMap(value: unknown, path: Path) {
+  const map = checkedObject(value, path);
+  const proto = Object.getPrototypeOf(map);
+  if (proto !== null && proto !== Object.prototype) {
+    throw new TypeError(`${path} must be a string-keyed record or null`);
+  }
+
+  return map;
 }
 
 export function checkedList(value: unknown, path: Path, length?: number): readonly unknown[] {
@@ -83,4 +92,17 @@ export function checkedList(value: unknown, path: Path, length?: number): readon
   }
 
   return value;
+}
+
+// Proto2 scalar defaults are inherited. Only own values denote presence.
+export function present(message: Record<string, unknown>, key: string) {
+  return Object.hasOwn(message, key) ? message[key] : undefined;
+}
+
+export function checkedKey(key: unknown, path: Path): string {
+  if (typeof key !== "string" || !key.isWellFormed()) {
+    throw new TypeError(`${path} has an invalid string key`);
+  }
+
+  return key;
 }

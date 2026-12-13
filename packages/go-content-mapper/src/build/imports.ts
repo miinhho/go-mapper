@@ -2,9 +2,9 @@ import { readFile } from "node:fs/promises";
 import { relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { init, parse } from "es-module-lexer";
-import type { projectInputs } from "./inputs.js";
+import { ambiguousSource, type projectInputs } from "./inputs.js";
 import type { GoImport } from "./registration.js";
-import { digest } from "./output.js";
+import { digest } from "../prebuilt.js";
 
 export async function relativeImports(source: string) {
   await init;
@@ -16,7 +16,13 @@ function localPath(from: string, specifier: string) {
   return fileURLToPath(new URL(specifier, pathToFileURL(from)));
 }
 
-export async function discover({ files, entries, out, project }: ReturnType<typeof projectInputs>) {
+export async function discover({
+  files,
+  entries,
+  ambiguous,
+  out,
+  project,
+}: ReturnType<typeof projectInputs>) {
   const imports: GoImport[] = [];
   const bindings = new Map<string, string>();
   // Follow transitive emitted imports even in projects listing only entry files.
@@ -37,6 +43,9 @@ export async function discover({ files, entries, out, project }: ReturnType<type
     for (const specifier of await relativeImports(text)) {
       if (!specifier.endsWith(".go")) {
         const target = localPath(output, specifier);
+        if (ambiguous.has(target)) {
+          throw ambiguousSource(target);
+        }
         if (files.has(target)) {
           pending.add(target);
         }

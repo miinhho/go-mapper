@@ -8,37 +8,39 @@ export function compileSignature({ name, params, result, variadic }: Signature, 
     key: "arg" + i,
     path: "argument " + (i + 1),
   }));
-  const fixed = inputs.length - (variadic ? 1 : 0);
+  const rest = variadic ? inputs.pop() : undefined;
+  const fixed = inputs.length;
   const output = result.kind === "void" ? undefined : compileValue(result, rules);
 
   return {
     encode(args: readonly unknown[]): Record<string, unknown> {
-      if (variadic ? args.length < fixed : args.length !== fixed) {
+      if (args.length < fixed || (!rest && args.length > fixed)) {
         throw new TypeError(
-          `${name} needs ${variadic ? "at least " : ""}${fixed} argument${fixed === 1 ? "" : "s"}`,
+          `${name} needs ${rest ? "at least " : ""}${fixed} argument${fixed === 1 ? "" : "s"}`,
         );
       }
 
       const path = new Path();
       const message: Record<string, unknown> = {};
 
-      for (let i = 0; i < inputs.length; i++) {
+      for (let i = 0; i < fixed; i++) {
         const input = inputs[i];
         path.root = input.path;
-        const value = i < fixed ? args[i] : args.length === fixed ? null : args.slice(fixed);
-        message[input.key] = input.codec.encode(value, path);
+        message[input.key] = input.codec.encode(args[i], path);
+      }
+
+      if (rest) {
+        // Go receives a nil slice when no variadic arguments were supplied.
+        path.root = rest.path;
+        const tail = args.length === fixed ? null : args.slice(fixed);
+        message[rest.key] = rest.codec.encode(tail, path);
       }
 
       return message;
     },
-    decode(value: unknown) {
-      if (!output) {
-        return undefined;
-      }
 
-      const path = new Path();
-      path.root = "Go worker result";
-      return output.decode(value, path);
+    decode(value: unknown) {
+      return output?.decode(value, new Path("Go worker result"));
     },
   };
 }

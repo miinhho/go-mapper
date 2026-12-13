@@ -14,9 +14,7 @@ function editorRequest(path: string, content: string) {
   }
 
   const directory = dirname(file);
-  const work = process.env.GOWORK;
-  const files = work && work !== "off" && work !== "auto" ? [work, work + ".sum"] : [];
-  const stamp = packageStamp(file, { directories: [directory], files, embedDirectories: [] });
+  const stamp = packageStamp(file, { directories: [directory], files: [], embedDirectories: [] });
   const revision = createHash("sha256").update(stamp).digest("hex");
   return { file, revision };
 }

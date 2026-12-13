@@ -46,3 +46,28 @@ test("reject legacy builds without deleting artifacts", async () => {
   await expect(publishProject(out, new Map())).rejects.toThrow(/Legacy Go/);
   expect(await readFile(manifest, "utf8")).toBe(legacy);
 });
+
+test("matches standard TypeScript extensions before custom SWC output extensions", async () => {
+  const { out, rootDir, project } = await fixture({ include: ["src/**/*"] });
+  await writeFile(join(rootDir, "main.mts"), "");
+  await writeFile(join(rootDir, "main.cts"), "");
+  await writeFile(join(out, "main.mjs"), "");
+  await writeFile(join(out, "main.cjs"), "");
+
+  const { files } = projectInputs({ project });
+  expect(files.get(join(out, "main.js"))).toBe(join(rootDir, "main.ts"));
+  expect(files.get(join(out, "main.mjs"))).toBe(join(rootDir, "main.mts"));
+  expect(files.get(join(out, "main.cjs"))).toBe(join(rootDir, "main.cts"));
+});
+
+test("only reports excluded ambiguous files reached by an emitted import", async () => {
+  const { dir, out, rootDir, project } = await fixture({ files: ["src/main.ts"] });
+  await writeFile(join(rootDir, "unused.ts"), "");
+  await writeFile(join(dir, "unused.ts"), "");
+  await writeFile(join(out, "unused.js"), 'import "./missing.go";');
+
+  const inputs = projectInputs({ project });
+  expect((await discover(inputs)).imports).toEqual([]);
+  await writeFile(join(out, "main.js"), 'import "./unused.js";');
+  await expect(discover(inputs)).rejects.toThrow(/Ambiguous sources/);
+});

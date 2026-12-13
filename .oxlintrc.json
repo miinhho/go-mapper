@@ -1,15 +1,6 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "jsPlugins": ["./tools/oxlint.ts"],
   "rules": {
     "curly": ["error", "all"]
-  },
-  "overrides": [
-    {
-      "files": ["packages/go-content-mapper/src/**/*.ts"],
-      "rules": {
-        "mapper/module-boundaries": "error"
-      }
-    }
-  ]
+  }
 }

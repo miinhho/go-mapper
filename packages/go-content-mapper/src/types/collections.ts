@@ -1,0 +1,93 @@
+import type { Codec } from "./codec.js";
+import { checkedKey, checkedList, checkedMap, checkedObject, present, type Path } from "./validation.js";
+
+// Protobuf repeated elements cannot be absent. An optional field inside
+// each entry preserves nil values separately from zero or empty values.
+function repeatedElement(element: Codec): Codec {
+  if (!element.nullable) {
+    return element;
+  }
+
+  return {
+    encode: (value, path) => ({ field0: element.encode(value, path) }),
+    decode(value, path) {
+      const entry = checkedObject(value, path);
+      return element.decode(present(entry, "field0"), path);
+    },
+  };
+}
+
+// Array.map skips holes. Every slot of a Go array or slice must be present,
+// including explicit nulls for nullable elements.
+function convertItems<T>(
+  items: readonly unknown[],
+  path: Path,
+  convert: (item: unknown, path: Path) => T,
+): T[] {
+  const result: T[] = [];
+  const size = items.length;
+
+  for (let i = 0; i < size; i++) {
+    path.parts.push(i);
+    if (!Object.hasOwn(items, i)) {
+      throw new TypeError(`${path} is required`);
+    }
+
+    result.push(convert(items[i], path));
+    path.parts.pop();
+  }
+
+  return result;
+}
+
+export function list(element: Codec, length?: number): Codec {
+  const item = repeatedElement(element);
+
+  return {
+    encode(value, path) {
+      const items = checkedList(value, path, length);
+      return { values: convertItems(items, path, item.encode) };
+    },
+
+    decode(value, path) {
+      const message = checkedObject(value, path);
+      const items = checkedList(message.values, path, length);
+      return convertItems(items, path, item.decode);
+    },
+  };
+}
+
+export function dictionary(element: Codec): Codec {
+  return {
+    encode(value, path) {
+      const entries = Object.entries(checkedMap(value, path));
+      const values = entries.map(([rawKey, item]) => {
+        const key = checkedKey(rawKey, path);
+        path.parts.push(key);
+        const field0 = element.encode(item, path);
+        path.parts.pop();
+        return { field0, field1: key };
+      });
+
+      return { values };
+    },
+
+    decode(value, path) {
+      const message = checkedObject(value, path);
+      const entries = checkedList(message.values, path);
+
+      // Preserve arbitrary Go keys such as "__proto__" as own properties.
+      return Object.fromEntries(
+        entries.map((item) => {
+          const entry = checkedObject(item, path);
+          const key = checkedKey(present(entry, "field1"), path);
+
+          path.parts.push(key);
+          const result = element.decode(present(entry, "field0"), path);
+          path.parts.pop();
+          return [key, result];
+        }),
+      );
+    },
+  };
+}

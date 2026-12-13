@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const source = JSON.parse(
@@ -19,14 +19,15 @@ const library = {
 const workspace = "./node_modules/go-content-mapper/dist/compiler/workspace.js";
 
 function archive(file: string, name: string) {
-  const path = fileURLToPath(new URL("./" + file + ".tgz", import.meta.url));
-  const metadata = JSON.parse(
-    execFileSync("tar", ["-xOzf", path, "package/package.json"], { encoding: "utf8" }),
-  );
+  const nameOnDisk = file + ".tgz";
+  const path = fileURLToPath(new URL("./" + nameOnDisk, import.meta.url));
+  // GNU tar treats a Windows drive prefix as a remote host.
+  const options = { cwd: dirname(path), encoding: "utf8" } as const;
+  const metadata = JSON.parse(execFileSync("tar", ["-xOzf", nameOnDisk, "package/package.json"], options));
   assert.equal(metadata.name, name);
   assert.equal(metadata.version, source.version);
   assert.equal(metadata.license, "MIT");
-  const files = execFileSync("tar", ["-tzf", path], { encoding: "utf8" }).trim().split(/\r?\n/);
+  const files = execFileSync("tar", ["-tzf", nameOnDisk], options).trim().split(/\r?\n/);
   assert.ok(files.includes("package/LICENSE"), file);
   return { url: pathToFileURL(path).href, metadata, files };
 }

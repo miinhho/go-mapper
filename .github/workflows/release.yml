@@ -17,7 +17,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: npm-release
+  group: ${{ inputs.publish && 'npm-release' || format('release-check-{0}', github.run_id) }}
   cancel-in-progress: false
 
 jobs:

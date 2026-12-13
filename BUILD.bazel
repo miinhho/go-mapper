@@ -94,6 +94,20 @@ _RUNTIME = [
 
 _TEST_DATA = _RUNTIME + [":test_support"]
 
+js_library(
+    name = "container_sources",
+    srcs = glob(["tests/containers/**/*.ts"]),
+)
+
+vitest.vitest_test(
+    name = "containers",
+    size = "large",
+    timeout = "long",
+    args = ["run", "tests/containers/"],
+    data = _TEST_DATA + [":container_sources", "//tools/release:packages"],
+    tags = ["external", "local", "manual"],
+)
+
 # Unit tests exercise benchmark reporting and suite selection.
 _UNIT = [
     ":unit_sources",
@@ -158,6 +172,7 @@ typescript.tsc_test(
     ],
     data = _TEST_DATA + _UNIT + [
         ":integration_sources",
+        ":container_sources",
         ":stress_sources",
         "tools/typecheck.ts",
         "//tools/release:verify_ts",
@@ -191,5 +206,5 @@ _STRESS = [":stress_sources"] + glob(["stress/fixture/**"])
     ("bench", "bench/run.ts", _BENCH + ["//bench/native:echo"]),
     ("bench-pair", "bench/pair.ts", _BENCH),
     ("stress", "stress/run.ts", _STRESS),
-    ("stress-shm", "stress/shm.ts", _STRESS),
+    ("stress-shm", "stress/containers.ts", _STRESS + [":container_sources", "//tools/release:packages"]),
 ]]

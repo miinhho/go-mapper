@@ -1,3 +1,5 @@
+import { bindingKey } from "../prebuilt.js";
+
 export interface GoImport {
   importer: string;
   specifier: string;
@@ -9,7 +11,7 @@ export function registrationSource(imports: GoImport[]) {
   const entries = new Map<string, string>();
 
   for (const { importer, specifier, binding } of imports) {
-    const key = JSON.stringify([importer, specifier]);
+    const key = bindingKey(importer, specifier);
     const previous = entries.get(key);
     if (previous && previous !== binding) {
       throw new Error("Ambiguous Go import " + key);

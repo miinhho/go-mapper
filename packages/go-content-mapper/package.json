@@ -17,6 +17,7 @@
     "./esbuild": "./dist/adapters/esbuild.js"
   },
   "scripts": {
+    "prebuild": "node -e \"require('node:fs').rmSync('dist', {recursive: true, force: true, maxRetries: 3})\"",
     "build": "tsc -p tsconfig.json && node ../../tools/stage-go.ts"
   },
   "dependencies": {

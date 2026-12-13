@@ -2,11 +2,31 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire, registerHooks } from "node:module";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { createHash } from "node:crypto";
+import { bindingKey, digest, manifestFormat, manifestName, registrationName } from "../../prebuilt.js";
 
 const requireModule = createRequire(import.meta.url);
 type Registration = { root: string; bindings: Map<string, string> };
 const registrations = new Map<string, Registration>();
+
+function loadRegistration(root: string, manifest: string): Registration {
+  const { format, hashes } = JSON.parse(readFileSync(manifest, "utf8"));
+  const path = join(root, ".go", registrationName);
+
+  if (
+    format !== manifestFormat ||
+    !existsSync(path) ||
+    hashes?.[registrationName] !== digest(readFileSync(path))
+  ) {
+    throw new Error("Invalid Go registration at " + manifest + ". Rebuild with go-mapper build.");
+  }
+
+  const bindings = requireModule(path).default;
+  if (!(bindings instanceof Map)) {
+    throw new Error("Invalid Go bindings in " + path);
+  }
+
+  return { root, bindings };
+}
 
 // Resolve from the actual importer. A worker thread or second entry may use a
 // different output directory, and an app without Go needs no registration.
@@ -21,20 +41,9 @@ function registration(directory: string): Registration | undefined {
       return cached;
     }
 
-    const manifest = join(root, ".go", "manifest.json");
+    const manifest = join(root, ".go", manifestName);
     if (existsSync(manifest)) {
-      const { format, hashes } = JSON.parse(readFileSync(manifest, "utf8"));
-      const path = join(root, ".go", "register.mjs");
-      if (
-        format !== "go-content-mapper/2" ||
-        !existsSync(path) ||
-        hashes?.["register.mjs"] !== createHash("sha256").update(readFileSync(path)).digest("hex")
-      ) {
-        throw new Error("Invalid Go registration at " + manifest + ". Rebuild with go-mapper build.");
-      }
-
-      const bindings: Map<string, string> = requireModule(path).default;
-      const result = { root, bindings };
+      const result = loadRegistration(root, manifest);
       registrations.set(root, result);
       return result;
     }
@@ -58,7 +67,7 @@ registerHooks({
     const app = registration(dirname(parent));
     if (app) {
       const importer = relative(app.root, parent).split(sep).join("/");
-      const binding = app.bindings.get(JSON.stringify([importer, specifier]));
+      const binding = app.bindings.get(bindingKey(importer, specifier));
       if (binding) {
         return nextResolve(pathToFileURL(join(app.root, ".go", binding)).href, context);
       }

@@ -1,12 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // Keep sources for worker builds and hosts without a matching analyzer.
 const root = fileURLToPath(new URL("../", import.meta.url));
 const output = join(root, "packages/go-content-mapper/dist/go");
-rmSync(output, { recursive: true, force: true });
 mkdirSync(output, { recursive: true });
 cpSync(join(root, "LICENSE"), join(output, "../LICENSE"));
 for (const name of ["go.mod", "go.sum", "internal", "cmd/analyze"]) {

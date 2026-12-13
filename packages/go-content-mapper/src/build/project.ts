@@ -1,17 +1,31 @@
 import { resolve } from "node:path";
-import { WorkerBuild, prebuiltSource } from "./workers.js";
 import { analyzeRevision } from "../compiler/analyze.js";
 import { moduleSource } from "../compiler/module-source.js";
 import { executable } from "../compiler/workspace.js";
+import { WorkerBuild, prebuiltSource } from "./workers.js";
 import { discover } from "./imports.js";
 import { projectInputs, type BuildOptions } from "./inputs.js";
 import { registrationSource } from "./registration.js";
-import { digest, publishProject } from "./output.js";
+import { digest, registrationName } from "../prebuilt.js";
+import { publishProject } from "./output.js";
 
 async function compile(bindings: Map<string, string>, root: string) {
   const assets = new Map<string, Buffer>();
   const workers = new WorkerBuild();
   const binaries = new Map<string, string>();
+
+  async function binaryFor(id: string) {
+    const existing = binaries.get(id);
+    if (existing) {
+      return existing;
+    }
+
+    const data = await workers.compile(id);
+    const binary = "worker-" + digest(data) + executable;
+    assets.set(binary, data);
+    binaries.set(id, binary);
+    return binary;
+  }
 
   for (const [name, path] of bindings) {
     const revision = analyzeRevision(resolve(root, path));
@@ -21,15 +35,7 @@ async function compile(bindings: Map<string, string>, root: string) {
       continue;
     }
 
-    const id = workers.register(revision);
-    let binary = binaries.get(id);
-    if (!binary) {
-      const data = await workers.compile(id);
-      binary = "worker-" + digest(data) + executable;
-      assets.set(binary, data);
-      binaries.set(id, binary);
-    }
-
+    const binary = await binaryFor(workers.register(revision));
     const source = prebuiltSource(
       revision,
       'import { bindPrebuilt } from "go-content-mapper/runtime";',
@@ -46,7 +52,7 @@ export async function buildProject(options: BuildOptions) {
   const { imports, bindings } = await discover(inputs);
   const assets = await compile(bindings, inputs.project);
   if (imports.length) {
-    assets.set("register.mjs", Buffer.from(registrationSource(imports)));
+    assets.set(registrationName, Buffer.from(registrationSource(imports)));
   }
 
   await publishProject(inputs.out, assets);

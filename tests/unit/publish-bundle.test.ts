@@ -1,9 +1,9 @@
 import { spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, rmdir } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, rmdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
-import { publishBundle } from "../../packages/go-content-mapper/dist/cli/publish-bundle.js";
+import { publishBundle } from "../../packages/go-content-mapper/dist/build/publish-bundle.js";
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const fs = await importOriginal<typeof import("node:fs/promises")>();
@@ -117,4 +117,19 @@ test("refuses a concurrent publisher and never steals an unrecognized lock", asy
   await mkdir(lock);
   await expect(publish("unknown")).rejects.toThrow("manual recovery");
   expect(await app()).toBe("winner");
+});
+
+test("preserves modified app code and untracked worker-shaped files", async () => {
+  const { out, publish, app } = await fixture();
+  const extra = join(out, "worker-1234ABCD");
+  await writeFile(extra, "user data");
+
+  await expect(publish("replacement")).rejects.toThrow(/does not manage/);
+  expect(await readFile(extra, "utf8")).toBe("user data");
+  expect(await app()).toBe("original");
+
+  await rm(extra);
+  await writeFile(join(out, "app.mjs"), "local edit");
+  await expect(publish("replacement")).rejects.toThrow(/does not manage/);
+  expect(await app()).toBe("local edit");
 });

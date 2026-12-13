@@ -37,10 +37,14 @@ func Open(name string) (*Server, error) {
 	defer C.free(unsafe.Pointer(key))
 
 	var handle *C.gm_server
-	if status := C.gm_server_open(key, &handle); status != C.GM_OK {
+	switch status := C.gm_server_open(key, &handle); status {
+	case C.GM_OK:
+		return &Server{handle: handle}, nil
+	case C.GM_SHM_FULL:
+		return nil, errors.New("open worker service: insufficient space on /dev/shm")
+	default:
 		return nil, fmt.Errorf("open worker service: IPC status %d", status)
 	}
-	return &Server{handle: handle}, nil
 }
 
 func (s *Server) Close() {
@@ -114,7 +118,8 @@ func (r *Request) Connected() (bool, error) {
 }
 
 // Loan returns exactly size writable bytes until Commit, Respond or Close.
-// A disconnected caller no longer needs a response, even for empty messages.
+// The second result is false if the caller disconnected or we already sent
+// a header-only rejection for insufficient shared memory.
 func (r *Request) Loan(size int) ([]byte, bool, error) {
 	if size < 0 || size > MaxPayload {
 		return nil, false, errors.New("invalid worker response size")
@@ -128,6 +133,8 @@ func (r *Request) Loan(size int) ([]byte, bool, error) {
 		return unsafe.Slice((*byte)(data), size), true, nil
 	case C.GM_DISCONNECTED:
 		return nil, false, nil
+	case C.GM_SHM_FULL:
+		return nil, false, r.rejectLoan()
 	default:
 		return nil, false, fmt.Errorf("loan worker response: IPC status %d", status)
 	}
@@ -138,7 +145,16 @@ func (r *Request) Commit(code uint32) error {
 }
 
 func (r *Request) Respond(code uint32, data []byte) error {
-	return responseStatus(C.gm_request_respond(r.handle, C.uint32_t(code), (*C.uint8_t)(unsafe.SliceData(data)), C.size_t(len(data))))
+	status := C.gm_request_respond(r.handle, C.uint32_t(code), (*C.uint8_t)(unsafe.SliceData(data)), C.size_t(len(data)))
+	if status == C.GM_SHM_FULL {
+		return r.rejectLoan()
+	}
+	return responseStatus(status)
+}
+
+// A header-only rejection leaves the worker available for unrelated calls.
+func (r *Request) rejectLoan() error {
+	return responseStatus(C.gm_request_respond(r.handle, C.GM_REPLY_SHM_FULL, nil, 0))
 }
 
 func responseStatus(status C.int) error {

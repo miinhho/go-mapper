@@ -178,6 +178,8 @@ exports_files([
 
 _BENCH = [":bench_sources"] + glob(["bench/fixture/**", "tests/fixtures/arithmetic/**"])
 
+_STRESS = [":stress_sources"] + glob(["stress/fixture/**"])
+
 [js_binary(
     name = name,
     data = _RUNTIME + sources,
@@ -188,5 +190,6 @@ _BENCH = [":bench_sources"] + glob(["bench/fixture/**", "tests/fixtures/arithmet
 ) for name, entry, sources in [
     ("bench", "bench/run.ts", _BENCH + ["//bench/native:echo"]),
     ("bench-pair", "bench/pair.ts", _BENCH),
-    ("stress", "stress/run.ts", [":stress_sources"] + glob(["stress/fixture/**"])),
+    ("stress", "stress/run.ts", _STRESS),
+    ("stress-shm", "stress/shm.ts", _STRESS),
 ]]

@@ -85,7 +85,7 @@ int gm_client_send(gm_client* client, uint32_t method, const uint8_t* data, size
     if (!loan.has_value()) {
         return loan.error() == iox2::LoanError::ExceedsMaxLoanedSamples ? GM_AGAIN : GM_ERROR;
     }
-    if (size && !prepare_payload(loan.value().payload_mut().data(), size, budget)) {
+    if (size && !prepare_payload(loan.value().payload_mut().data(), size)) {
         return GM_SHM_FULL;
     }
     loan.value().user_header_mut() = method;

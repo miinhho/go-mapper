@@ -5,6 +5,8 @@
 #if defined(__linux__)
 #include <algorithm>
 #include <cerrno>
+#include <fcntl.h>
+#include <sys/file.h>
 #include <sys/mman.h>
 #include <sys/statvfs.h>
 #include <unistd.h>
@@ -58,9 +60,31 @@ inline size_t loan_budget(size_t size) {
     return size;
 }
 
-// Fault writable tmpfs pages before memcpy or Go marshaling. Concurrent
-// growth can still exhaust the mount after the free-space check.
-inline bool prepare_payload(uint8_t* data, size_t size, size_t budget) {
+#if defined(__linux__)
+// A free-space snapshot alone lets multiple workers spend the same pages.
+// Use the mount's directory as a common inode without creating a lock file
+// on a nearly full tmpfs. Each loan needs a distinct open file description.
+class PageReservation {
+    int fd = open("/dev/shm", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+
+  public:
+    PageReservation() = default;
+    PageReservation(const PageReservation&) = delete;
+    PageReservation& operator=(const PageReservation&) = delete;
+    ~PageReservation() {
+        if (fd >= 0) {
+            close(fd);
+        }
+    }
+    bool acquire() const {
+        return fd >= 0 && flock(fd, LOCK_EX) == 0;
+    }
+};
+#endif
+
+// Coordinate just the free-space check and writable page population.
+// Encoding, sending and calls confined to the header page take no lock.
+inline bool prepare_payload(uint8_t* data, size_t size) {
 #if defined(__linux__)
     const auto page = page_size();
     const auto offset = reinterpret_cast<uintptr_t>(data) % page;
@@ -68,12 +92,8 @@ inline bool prepare_payload(uint8_t* data, size_t size, size_t budget) {
         return true;
     }
     auto* start = reinterpret_cast<void*>(reinterpret_cast<uintptr_t>(data) - offset);
-    // A sub-page message can still cross a boundary. Its loan skipped
-    // the preflight, so check the actual span even on older kernels.
-    if (size < page) {
-        budget = available_bytes();
-    }
-    if (!fits(start, size + offset, budget)) {
+    PageReservation reservation;
+    if (!reservation.acquire() || !fits(start, size + offset, available_bytes())) {
         return false;
     }
 #if defined(MADV_POPULATE_WRITE)

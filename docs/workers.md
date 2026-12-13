@@ -52,6 +52,9 @@ Check the result before retrying. Small calls may still work on the same worker.
 Under pressure the Linux capacity check accounts for pages already resident in
 the borrowed buffer. On Linux 5.14 and newer, builds with
 `MADV_POPULATE_WRITE` also fault in writable payload pages before encoding.
+Mapper processes sharing a mount coordinate this check and page population
+with an advisory lock on the `/dev/shm` directory. The lock is released before
+encoding. Calls fitting on the existing header page bypass it.
 The checks cannot reserve the mount against other processes. Exhaustion during
 service creation or header allocation and container memory limits can still
 terminate a process.

@@ -13,6 +13,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
+	"time"
 	"unsafe"
 )
 
@@ -24,6 +26,7 @@ const (
 
 type Server struct {
 	handle *C.gm_server
+	wakeMu sync.Mutex
 }
 
 func Open(name string) (*Server, error) {
@@ -37,12 +40,35 @@ func Open(name string) (*Server, error) {
 	if status := C.gm_server_open(key, &handle); status != C.GM_OK {
 		return nil, fmt.Errorf("open worker service: IPC status %d", status)
 	}
-	return &Server{handle}, nil
+	return &Server{handle: handle}, nil
 }
 
 func (s *Server) Close() {
+	s.wakeMu.Lock()
+	defer s.wakeMu.Unlock()
 	C.gm_server_close(s.handle)
 	s.handle = nil
+}
+
+// Wake is the only cross-thread operation. A user goroutine may finish
+// after shutdown or race Close, but must never notify a released handle.
+func (s *Server) Wake() {
+	s.wakeMu.Lock()
+	defer s.wakeMu.Unlock()
+	if s.handle != nil {
+		C.gm_server_wake(s.handle)
+	}
+}
+
+// Wait returns on a notification or timeout. Either way the dispatcher
+// rechecks both queues, since notifications may be coalesced.
+func (s *Server) Wait(timeout time.Duration) error {
+	switch status := C.gm_server_wait(s.handle, C.uint32_t(timeout/time.Millisecond)); status {
+	case C.GM_OK, C.GM_AGAIN:
+		return nil
+	default:
+		return fmt.Errorf("wait for worker request: IPC status %d", status)
+	}
 }
 
 type Request struct {
@@ -87,8 +113,35 @@ func (r *Request) Connected() (bool, error) {
 	}
 }
 
+// Loan returns exactly size writable bytes until Commit, Respond or Close.
+// A disconnected caller no longer needs a response, even for empty messages.
+func (r *Request) Loan(size int) ([]byte, bool, error) {
+	if size < 0 || size > MaxPayload {
+		return nil, false, errors.New("invalid worker response size")
+	}
+	var data *C.uint8_t
+	switch status := C.gm_request_loan(r.handle, C.size_t(size), &data); status {
+	case C.GM_OK:
+		if data == nil && size != 0 {
+			return nil, false, errors.New("missing worker response buffer")
+		}
+		return unsafe.Slice((*byte)(data), size), true, nil
+	case C.GM_DISCONNECTED:
+		return nil, false, nil
+	default:
+		return nil, false, fmt.Errorf("loan worker response: IPC status %d", status)
+	}
+}
+
+func (r *Request) Commit(code uint32) error {
+	return responseStatus(C.gm_request_commit(r.handle, C.uint32_t(code)))
+}
+
 func (r *Request) Respond(code uint32, data []byte) error {
-	status := C.gm_request_respond(r.handle, C.uint32_t(code), (*C.uint8_t)(unsafe.SliceData(data)), C.size_t(len(data)))
+	return responseStatus(C.gm_request_respond(r.handle, C.uint32_t(code), (*C.uint8_t)(unsafe.SliceData(data)), C.size_t(len(data))))
+}
+
+func responseStatus(status C.int) error {
 	// A caller can abandon the request while its Go function is running.
 	if status == C.GM_OK || status == C.GM_DISCONNECTED {
 		return nil

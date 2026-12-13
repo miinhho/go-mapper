@@ -9,7 +9,7 @@ permissions:
 jobs:
   native:
     name: Native arm64 tests
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 60
     steps:
       - name: Check out sources

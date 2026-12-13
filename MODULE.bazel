@@ -14,7 +14,7 @@ use_repo(go_deps, "net_pgregory_rapid", "org_golang_google_protobuf", "org_golan
 bazel_dep(name = "aspect_rules_js", version = "3.6.1")
 bazel_dep(name = "aspect_rules_ts", version = "3.10.1")
 bazel_dep(name = "rules_nodejs", version = "6.7.7")
-bazel_dep(name = "bazel_lib", version = "3.7.0")
+bazel_dep(name = "bazel_lib", version = "3.8.0")
 
 node = use_extension("@rules_nodejs//nodejs:extensions.bzl", "node")
 node.toolchain(
@@ -56,17 +56,15 @@ bazel_dep(name = "googletest", version = "1.17.0.bcr.2")
 bazel_dep(name = "bazel_skylib", version = "1.9.2")
 bazel_dep(name = "rules_rust", version = "0.68.1")
 bazel_dep(name = "rules_rust_bindgen", version = "0.68.1")
-# Xcode's cc_toolchain does not expose Clang's resource headers to bindgen.
-single_version_override(
-    module_name = "rules_rust_bindgen",
-    patch_strip = 1,
-    patches = ["//tools/bindgen:resource-headers.patch"],
-)
-bazel_dep(name = "toolchains_llvm", version = "1.5.0")
+bazel_dep(name = "toolchains_llvm", version = "1.14.0")
 
 llvm = use_extension("@toolchains_llvm//toolchain/extensions:llvm.bzl", "llvm")
-llvm.toolchain(llvm_version = "17.0.6")
-use_repo(llvm, "llvm_toolchain_llvm")
+# Use Apple's linker for the SDK's text-based system libraries.
+llvm.toolchain(
+    llvm_version = "17.0.6",
+    linker = {"darwin-aarch64": "auto"},
+)
+use_repo(llvm, "llvm_toolchain", "llvm_toolchain_llvm")
 
 rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
 rust.toolchain(
@@ -84,7 +82,7 @@ http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "ht
 
 http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
 
-# toolchains_llvm 1.5.0 emits an empty repository on Windows. Bindgen
+# Bindgen on Windows requires a separate LLVM distribution. It
 # needs the host clang executable and DLL even when MSVC builds the addon.
 http_archive(
     name = "windows_llvm",

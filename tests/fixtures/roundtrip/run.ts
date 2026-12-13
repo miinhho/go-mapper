@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { sampling } from "../../support/property.ts";
 import fc from "fast-check";
-import { Inspect } from "./values.go";
+import { Inspect, Represent, Restore } from "./values.go";
 
 const row = fc.option(fc.array(fc.option(fc.integer()), { maxLength: 8 }));
 const records = fc.record({
@@ -28,4 +28,34 @@ await fc.assert(
     assert.deepEqual(output.Rows === null ? null : { ...output.Rows }, input.Rows);
   }),
   sampling,
+);
+
+const encoder = new TextEncoder();
+await fc.assert(
+  fc.asyncProperty(
+    fc.string({ unit: "binary" }),
+    fc.float({ noNaN: true }),
+    fc.double({ noNaN: true }),
+    async (text, single, wide) => {
+      const bytes = encoder.encode(text);
+      const view = new DataView(new ArrayBuffer(12));
+      view.setFloat32(0, single);
+      view.setFloat64(4, wide);
+      const bits32 = view.getUint32(0);
+      const bits64 = view.getBigUint64(4);
+      const [actual, b32, b64] = await Represent(text, single, wide);
+      assert.deepEqual(actual && [...actual], [...bytes]);
+      assert.equal(b32, bits32);
+      assert.equal(b64, bits64);
+      assert.deepEqual(await Restore(bytes, bits32, bits64), [text, single, wide]);
+    },
+  ),
+  {
+    ...sampling,
+    examples: [
+      ["", -0, 0],
+      ["\uFEFF한글\0", Infinity, -Infinity],
+      ["🙂", 2 ** -149, Number.MIN_VALUE],
+    ],
+  },
 );

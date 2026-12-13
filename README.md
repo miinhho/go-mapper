@@ -1,13 +1,7 @@
 # Go Content Mapper
 
-Import Go functions directly from TypeScript in a Node.js ESM application.
-TypeScript infers the function signatures from Go. A local Go process runs
-the calls.
-
-## Resize an image
-
-Read a photo in Node.js and use Go's [imaging](https://pkg.go.dev/github.com/disintegration/imaging)
-package to fit it within 800 × 600 pixels while preserving its aspect ratio.
+Import Go functions directly from TypeScript in Node.js with automatic
+type inference and native Go execution.
 
 ```ts
 // main.ts
@@ -46,10 +40,6 @@ func Resize(data []byte, width, height int32) ([]byte, error) {
 }
 ```
 
-Pass the Node.js `Buffer` directly to Go as `[]byte`. TypeScript infers
-`thumbnail` as `Uint8Array | null` because a Go slice can be nil. If decoding
-or encoding fails, the Go error rejects the promise.
-
 ## Try it
 
 Use Node.js 24.13.1 or later, Go 1.26 or later and a C compiler for cgo.
@@ -61,17 +51,7 @@ npm run check
 npm start
 ```
 
-The template prints `Hello Go (feat: TypeScript)`. To try the image example,
-add `image/resize.go` and replace `main.ts` with the code above. Place
-`photo.jpg` next to `main.ts`, then run
-
-```sh
-go get github.com/disintegration/imaging
-npm run check
-npm start
-```
-
-Open `thumbnail.jpg` in the same directory to see the result.
+The template prints `Hello Go (feat: TypeScript)`.
 
 ## Guides
 

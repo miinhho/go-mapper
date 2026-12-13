@@ -15,6 +15,7 @@ vendors:
   cgo: { in: "C" }
 
 components:
+  starter: { in: template/basic }
   command: { in: cmd/analyze }
   mapper: { in: internal/mapper }
   workergen: { in: internal/workergen }

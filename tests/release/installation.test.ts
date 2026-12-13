@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -63,6 +63,14 @@ describe("with the native dependency", () => {
   beforeAll(() => install(directory, true), 120_000);
   afterAll(cleanup);
 
+  // Reproduce macOS /var -> /private/var on Linux as well.
+  const temp = process.platform === "linux" ? join(directory, "linked-temp") : tmpdir();
+  beforeAll(() => {
+    if (process.platform === "linux") {
+      symlinkSync(tmpdir(), temp, "dir");
+    }
+  });
+
   test("runs the packaged editor analyzer without Go on PATH", () => {
     const path = analyzer();
     const expected = join(directory, "node_modules", host, "bin", analyzerFile);
@@ -84,6 +92,7 @@ describe("with the native dependency", () => {
       env: {
         ...process.env,
         GOWORK: "off",
+        TMPDIR: temp,
         GOFLAGS: [process.env.GOFLAGS, flag].filter(Boolean).join(" "),
         GO_MAPPER_BENCH_TRACE: directory,
       },

@@ -9,14 +9,13 @@ import (
 // ScalarKind selects the transport width. Narrow integers share the
 // 32-bit representation and are range checked when assigned by Go.
 func ScalarKind(kind string) (protoreflect.Kind, bool) {
-	if kind == "bytes" {
-		return protoreflect.BytesKind, true
-	}
 	s, ok := contract.Lookup(kind)
 	if !ok {
 		return 0, false
 	}
 	switch s.Family {
+	case "bytes":
+		return protoreflect.BytesKind, true
 	case "boolean":
 		return protoreflect.BoolKind, true
 	case "string":

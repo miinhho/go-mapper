@@ -1,21 +1,26 @@
 package contract
 
+import (
+	"maps"
+	"slices"
+)
+
 // Scalar describes the Go value before selecting a transport. Native integers
 // accept a 64-bit input envelope; the worker checks the target architecture.
 type Scalar struct {
-	Family   string
-	Bits     int
-	Unsigned bool
-	Native   bool
+	Family   string `json:"family"`
+	Bits     int    `json:"bits,omitempty"`
+	Unsigned bool   `json:"unsigned,omitempty"`
 }
 
 var scalars = map[string]Scalar{
 	"bool":     {Family: "boolean"},
+	"bytes":    {Family: "bytes"},
 	"string":   {Family: "string"},
 	"time":     {Family: "string"},
 	"duration": {Family: "integer", Bits: 64},
-	"int":      {Family: "integer", Bits: 64, Native: true},
-	"uint":     {Family: "integer", Bits: 64, Native: true, Unsigned: true},
+	"int":      {Family: "integer", Bits: 64},
+	"uint":     {Family: "integer", Bits: 64, Unsigned: true},
 	"int8":     {Family: "integer", Bits: 8},
 	"int16":    {Family: "integer", Bits: 16},
 	"int32":    {Family: "integer", Bits: 32},
@@ -33,18 +38,13 @@ func Lookup(kind string) (Scalar, bool) {
 	return s, ok
 }
 
-func (s Scalar) Primitive() string {
-	switch s.Family {
-	case "integer":
-		if s.Bits == 64 {
-			return "bigint"
-		}
-		return "number"
-	case "float":
-		return "number"
-	default:
-		return s.Family
-	}
+// Rules travel once per runtime module. Signatures reference them by kind,
+// keeping repeated fields and large collections compact.
+type Rules struct {
+	Scalars  map[string]Scalar `json:"scalars"`
+	Nullable []string          `json:"nullable"`
 }
 
-func Primitive(kind string) string { return scalars[kind].Primitive() }
+func RuntimeRules() Rules {
+	return Rules{Scalars: maps.Clone(scalars), Nullable: slices.Clone(nullableKinds)}
+}

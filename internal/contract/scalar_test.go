@@ -10,8 +10,8 @@ func TestScalarContract(t *testing.T) {
 		if s.Family != "integer" && s.Family != "float" {
 			continue
 		}
-		if s.Native {
-			if name != "int" && name != "uint" || s.Bits != 64 {
+		if name == "int" || name == "uint" {
+			if s != scalars[name+"64"] {
 				t.Fatal(name)
 			}
 			continue

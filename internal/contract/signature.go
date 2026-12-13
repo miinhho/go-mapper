@@ -1,5 +1,7 @@
 package contract
 
+import "slices"
+
 type Signature struct {
 	Name     string  `json:"name"`
 	Variadic bool    `json:"variadic,omitempty"`
@@ -22,6 +24,8 @@ type Field struct {
 	Value  Value  `json:"value"`
 }
 
+var nullableKinds = []string{"slice", "bytes", "pointer", "map"}
+
 func (v Value) Nullable() bool {
-	return v.Kind == "slice" || v.Kind == "bytes" || v.Kind == "pointer" || v.Kind == "map"
+	return slices.Contains(nullableKinds, v.Kind)
 }

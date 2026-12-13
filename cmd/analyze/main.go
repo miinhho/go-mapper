@@ -31,6 +31,7 @@ type request struct {
 }
 
 type runtimeModule struct {
+	Rules        contract.Rules         `json:"rules"`
 	Names        []string               `json:"names"`
 	Unsupported  []analyzer.Unsupported `json:"unsupported,omitempty"`
 	Signatures   []contract.Signature   `json:"signatures"`
@@ -91,7 +92,7 @@ func analyze(session *analyzer.Loader, req request, revision string) (any, error
 
 func makeWorkerModule(pkg *analyzer.Package, file *ast.File, dependencies analyzer.Dependencies) (runtimeModule, error) {
 	functions, unsupported := pkg.Functions(file)
-	result := runtimeModule{Package: pkg.PkgPath, Dependencies: dependencies, Unsupported: unsupported, Names: analyzer.ExportNames(functions)}
+	result := runtimeModule{Rules: contract.RuntimeRules(), Package: pkg.PkgPath, Dependencies: dependencies, Unsupported: unsupported, Names: analyzer.ExportNames(functions)}
 	for _, source := range pkg.Syntax {
 		if source != file {
 			siblings, _ := pkg.Functions(source)

@@ -1,15 +1,15 @@
 import { compileValue } from "./codec.js";
-import type { Signature } from "./signature.js";
+import type { RuntimeRules, Signature } from "./signature.js";
 import { Path } from "./validation.js";
 
-export function compileSignature({ name, params, result, variadic }: Signature) {
+export function compileSignature({ name, params, result, variadic }: Signature, rules: RuntimeRules) {
   const inputs = params.map((param, i) => ({
-    codec: compileValue(param),
+    codec: compileValue(param, rules),
     key: "arg" + i,
     path: "argument " + (i + 1),
   }));
   const fixed = inputs.length - (variadic ? 1 : 0);
-  const output = result.kind === "void" ? undefined : compileValue(result);
+  const output = result.kind === "void" ? undefined : compileValue(result, rules);
 
   return {
     encode(args: readonly unknown[]): Record<string, unknown> {

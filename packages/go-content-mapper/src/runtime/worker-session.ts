@@ -5,9 +5,12 @@ import { invokeWorker, startWorker } from "./worker-process.js";
 import type { WorkerSession } from "./worker-process.js";
 
 export function createWorker(getBinary: () => string | Promise<string>, module: WorkerModule) {
+  if (!module.rules) throw new Error("Missing Go type rules. Rebuild the Go worker assets.");
   // Both loaders create a worker per revision. Codecs survive process restarts
   // and are replaced with the revision when Go declarations change.
-  const codecs = new Map(module.signatures.map((signature) => [signature.name, compileSignature(signature)]));
+  const codecs = new Map(
+    module.signatures.map((signature) => [signature.name, compileSignature(signature, module.rules)]),
+  );
   let session: Promise<WorkerSession> | undefined;
   let stopping: Promise<void> | undefined;
 

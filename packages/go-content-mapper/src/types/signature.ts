@@ -1,5 +1,11 @@
-import type { NumericKind } from "./numbers.js";
+import type { NumericKind } from "./index.js";
+import type { NumericRule } from "./numbers.js";
 export type Leaf = { kind: NumericKind | "bool" | "string" | "bytes" | "time" | "duration" };
+export type ScalarRule = NumericRule | { family: "boolean" | "string" | "bytes" };
+export interface RuntimeRules {
+  scalars: Readonly<Partial<Record<Leaf["kind"], ScalarRule>>>;
+  nullable: readonly string[];
+}
 export type ValueType =
   | Leaf
   | { kind: "slice" | "pointer" | "map"; element: ValueType }

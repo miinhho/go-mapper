@@ -1,3 +1,7 @@
+import { once } from "node:events";
+import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { Worker } from "node:worker_threads";
 import { join } from "node:path";
 import { analyzeRevision } from "../../packages/go-content-mapper/dist/compiler/analyze.js";
 import { buildWorker } from "../../packages/go-content-mapper/dist/compiler/worker-build.js";
@@ -135,6 +139,118 @@ test("native replies remain readable after cancellation and session teardown", a
       await session.stop();
     }
     expect(retained).toEqual(snapshot);
+  } finally {
+    await artifact.remove();
+  }
+});
+
+test("idle submissions and queued calls are delivered once across the initial loan size", async () => {
+  const { directory, put } = await goProject();
+  await put(
+    "handoff.go",
+    `package fixture
+
+import "sync/atomic"
+
+var calls atomic.Int32
+func Mirror(data []byte) []byte { calls.Add(1); return data }
+func Total() int32 { return calls.Load() }
+`,
+  );
+  const revision = analyzeRevision(join(directory, "handoff.go"));
+  const artifact = await buildWorker(revision);
+  try {
+    let client!: NativeClient;
+    const session = await startWorker(
+      artifact.binary,
+      (native) => {
+        client = native;
+        return protobufClient(revision.module, native);
+      },
+      () => {},
+    );
+    try {
+      const send = async (size: number, id: number) => {
+        const data = Buffer.alloc(size, id);
+        const result = await invokeWorker(session, "Mirror", { arg0: data });
+        expect(Buffer.from(result as Uint8Array)).toEqual(data);
+      };
+      // Three bytes of protobuf tag and length precede these payloads.
+      for (const size of [1020, 1021, 1022, 1021]) {
+        await send(size, 1);
+        await Promise.all(Array.from({ length: 32 }, (_, i) => send(size, i + 2)));
+      }
+      expect(await invokeWorker(session, "Total", {})).toBe(132);
+      const call = client.send(
+        revision.module.signatures.findIndex((s) => s.name === "Total"),
+        Buffer.alloc(0),
+      );
+      client.close();
+      await expect(call).rejects.toMatchObject({ code: "GM_CLOSED" });
+    } finally {
+      await session.stop();
+    }
+  } finally {
+    await artifact.remove();
+  }
+});
+
+test("terminating a Node worker releases a live iceoryx2 listener with pending calls", async () => {
+  const { directory, put } = await goProject();
+  const path = join(directory, "service.txt");
+  await put("service.txt", "");
+  await put(
+    "service.go",
+    `package fixture
+
+import "os"
+
+func init() {
+  if err:=os.WriteFile(${JSON.stringify(path)}, []byte(os.Getenv("GO_MAPPER_SHM_NAME")),0600); err!=nil { panic(err) }
+}
+`,
+  );
+  const revision = analyzeRevision(join(directory, "api.go"));
+  const index = (name: string) => revision.module.signatures.findIndex((s) => s.name === name);
+  const artifact = await buildWorker(revision);
+  try {
+    // startWorker opens the native endpoint lazily. The worker thread is the
+    // sole sender and the test retains ownership of the Go child for cleanup.
+    const session = await startWorker(
+      artifact.binary,
+      (client) => protobufClient(revision.module, client),
+      () => {},
+    );
+    try {
+      const worker = new Worker(
+        `
+      const {workerData,parentPort}=require("node:worker_threads");
+      const {addon,name,pid,wait}=workerData;
+      const client=require(addon).open(name);
+      client.send(pid,Buffer.alloc(0)).then(result=>{
+        if(result.code!==0)throw new Error("PID failed");
+        client.send(wait,Buffer.alloc(0)).catch(()=>{});
+        parentPort.postMessage("listening");
+      });
+    `,
+        {
+          eval: true,
+          workerData: {
+            addon: createRequire(import.meta.url).resolve("../../native/bindings/node/mapper.node"),
+            name: await readFile(path, "utf8"),
+            pid: index("PID"),
+            wait: index("Wait"),
+          },
+        },
+      );
+      try {
+        expect(await once(worker, "message")).toEqual(["listening"]);
+      } finally {
+        await worker.terminate();
+      }
+    } finally {
+      await session.stop();
+    }
   } finally {
     await artifact.remove();
   }

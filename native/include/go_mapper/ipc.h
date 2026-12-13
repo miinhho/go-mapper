@@ -48,6 +48,8 @@ GM_API int gm_server_wait(gm_server* server, uint32_t timeout_ms);
 GM_API int gm_client_wait(gm_client* client, uint32_t timeout_ms);
 GM_API void gm_server_wake(gm_server* server);
 GM_API void gm_client_wake(gm_client* client);
+// Borrowed readiness descriptor. Stop watching before closing the client.
+GM_API int gm_client_descriptor(const gm_client* client);
 
 // Inputs are copied before returning. GM_AGAIN means the request has not
 // been submitted and may be retried. Close pending to abandon a response.

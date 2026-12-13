@@ -1,4 +1,7 @@
 #include "dispatcher.hpp"
+#include "go_mapper/ipc.h"
+#include "go_mapper/trace.hpp"
+#include <algorithm>
 
 #include <napi.h>
 
@@ -17,6 +20,17 @@ Napi::Error failure(Napi::Env env, const char* code, const char* message) {
     return error;
 }
 
+using Handle = std::unique_ptr<gm_pending, decltype(&gm_pending_close)>;
+struct Call {
+    uint32_t method;
+    std::unique_ptr<uint8_t[]> bytes;
+    size_t size = 0;
+    bool canceled = false;
+    int status = GM_AGAIN;
+    uint32_t code = 0;
+    Handle handle{nullptr, gm_pending_close};
+};
+
 struct Pending {
     Call call{};
     const size_t input_size;
@@ -27,14 +41,6 @@ struct Pending {
             Napi::Promise::Deferred result)
         : input_size(input.ByteLength()), deferred(result) {
         call.method = method;
-        if (input_size) {
-            call.bytes.reset(new (std::nothrow) uint8_t[input_size]);
-            if (!call.bytes) {
-                throw failure(env, "GM_ERROR", "Cannot allocate Go request");
-            }
-            std::memcpy(call.bytes.get(), input.Data(), input_size);
-            call.size = input_size;
-        }
         if (napi_create_reference(env, deferred.Promise(), 1, &promise) != napi_ok) {
             throw failure(env, "GM_ERROR", "Cannot retain Go call");
         }
@@ -49,7 +55,7 @@ struct Pending {
             return Napi::Buffer<uint8_t>::New(env, 0);
         }
 #ifndef NODE_API_NO_EXTERNAL_BUFFERS_ALLOWED
-        // Transfer only the dispatcher's private copy. In Node's Buffer::New
+        // Transfer only a private reply copy. In Node's Buffer::New
         // the finalizer owns data even when constructing its JS view fails
         // (napi_generic_failure). Preamble errors never reach Buffer::New.
         napi_value buffer = nullptr;
@@ -85,127 +91,253 @@ struct Pending {
     }
 };
 
-// The JS thread owns promises. The dispatcher returns the exact call submitted
-// to iceoryx2, so responses may finish in any order without a wire-level ID.
-struct Session {
-    size_t outstanding_bytes = 0;
+// The Node loop owns every loan. No worker thread retains JavaScript data.
+struct Session : std::enable_shared_from_this<Session> {
+    // Recheck pending requests after a lost hint or abrupt peer exit.
+    static constexpr uint64_t recovery_ms = 100;
+    static constexpr size_t capacity = 256;
+    static constexpr size_t budget = 16 << 20;
+    napi_env env = nullptr;
+    std::string name;
     Dispatcher dispatcher;
-    napi_threadsafe_function notify = nullptr;
+    std::unique_ptr<gm_client, decltype(&gm_client_close)> client{nullptr, gm_client_close};
     std::list<Pending> calls;
+    std::shared_ptr<Session> active;
+    size_t outstanding_bytes = 0;
+    size_t in_flight = 0;
+    int opened = GM_OK;
     bool closed = false;
     bool detached = false;
 
-    void shutdown() {
-        if (!closed) {
-            closed = true;
-            dispatcher.stop();
-        }
+    void start(napi_env environment, std::string service) {
+        env = environment;
+        name = std::move(service);
+        dispatcher.start(env, this, ready, cleanup);
     }
 
-    void close(Napi::Env env) {
+    static void cleanup(void* owner, int) {
+        auto self = static_cast<Session*>(owner)->shared_from_this();
+        self->shutdown();
+    }
+
+    void shutdown() {
         if (closed) {
             return;
         }
-        if (!calls.empty()) {
-            napi_unref_threadsafe_function(env, notify);
+        closed = true;
+        dispatcher.close();
+        calls.clear();
+        client.reset();
+        active.reset();
+    }
+
+    void close(Napi::Env environment, const char* code = "GM_CLOSED",
+               const char* message = "Go client closed") {
+        if (closed) {
+            return;
+        }
+        std::list<Pending> rejected;
+        rejected.splice(rejected.end(), calls);
+        for (auto& item : rejected) {
+            item.call.handle.reset();
+            napi_delete_reference(environment, item.promise);
         }
         shutdown();
-        for (auto& request : calls) {
-            napi_delete_reference(env, request.promise);
-            request.reject(env, "GM_CLOSED", "Go client closed");
+        for (auto& item : rejected) {
+            try {
+                item.reject(environment, code, message);
+            } catch (const Napi::Error&) {
+                // Termination may have disabled JS. All loans and refs are already released.
+            }
         }
     }
 
     void cancel(const Napi::CallbackInfo& info) {
-        if (closed) {
-            return;
-        }
         for (auto& request : calls) {
             napi_value promise = nullptr;
             napi_get_reference_value(info.Env(), request.promise, &promise);
             if (info[0].StrictEquals(Napi::Value(info.Env(), promise))) {
-                dispatcher.cancel(request.call);
+                request.call.canceled = true;
+                dispatcher.schedule(0);
                 return;
             }
         }
     }
 
+    void submit(Call& call, const uint8_t* bytes, size_t size) {
+        if (!client || in_flight >= GM_MAX_ACTIVE || opened != GM_OK) {
+            return;
+        }
+        gm_pending* handle = nullptr;
+        call.status = gm_client_send(client.get(), call.method, bytes, size, &handle);
+        if (call.status == GM_OK) {
+            call.handle.reset(handle);
+            call.bytes.reset();
+            call.size = 0;
+            ++in_flight;
+        }
+    }
+
     Napi::Value send(const Napi::CallbackInfo& info) {
-        auto env = info.Env();
+        auto environment = info.Env();
         if (!info[0].IsNumber() || !info[1].IsTypedArray() ||
             info[1].As<Napi::TypedArray>().TypedArrayType() != napi_uint8_array) {
-            throw Napi::TypeError::New(env, "Expected a method number and Uint8Array");
+            throw Napi::TypeError::New(environment, "Expected a method number and Uint8Array");
         }
-
-        // Promise init hooks can synchronously close the client, send more
-        // calls or detach the input. Read mutable state only after they run.
-        auto result = Napi::Promise::Deferred::New(env);
+        // Promise initialization can reenter close or detach the input.
+        auto result = Napi::Promise::Deferred::New(environment);
         auto method = info[0].As<Napi::Number>().DoubleValue();
         auto input = info[1].As<Napi::Uint8Array>();
         if (method < 0 || method > UINT32_MAX || std::floor(method) != method ||
             input.ByteLength() > GM_MAX_PAYLOAD) {
-            throw Napi::RangeError::New(env, "Invalid method or message size");
+            throw Napi::RangeError::New(environment, "Invalid method or message size");
         }
-
-        const bool over_budget =
-            !calls.empty() && !Dispatcher::fits_budget(outstanding_bytes, input.ByteLength());
-        if (closed || calls.size() == Dispatcher::capacity || over_budget) {
-            auto reason = closed ? failure(env, "GM_CLOSED", "Go client closed")
-                                 : failure(env, "GM_BUSY", "Go client backlog is full");
+        if (closed || calls.size() >= capacity ||
+            (!calls.empty() && outstanding_bytes + input.ByteLength() > budget)) {
+            auto reason = closed ? failure(environment, "GM_CLOSED", "Go client closed")
+                                 : failure(environment, "GM_BUSY", "Go client backlog is full");
             result.Reject(reason.Value());
             return result.Promise();
         }
-
-        auto& request = calls.emplace_back(env, static_cast<uint32_t>(method), input, result);
+        auto& request =
+            calls.emplace_back(environment, static_cast<uint32_t>(method), input, result);
         outstanding_bytes += request.input_size;
-        if (calls.size() == 1) {
-            napi_ref_threadsafe_function(env, notify);
+        auto& call = request.call;
+        GM_MARK(enqueue);
+        // Preserve queue order. Only requests that cannot be loaned now
+        // require an input snapshot before returning to JS.
+        if (calls.size() == in_flight + 1) {
+            submit(call, input.Data(), input.ByteLength());
         }
-        dispatcher.submit(&request.call);
-        return request.deferred.Promise();
+        if (!call.handle && call.status == GM_AGAIN && input.ByteLength()) {
+            call.bytes.reset(new (std::nothrow) uint8_t[input.ByteLength()]);
+            if (call.bytes) {
+                std::memcpy(call.bytes.get(), input.Data(), input.ByteLength());
+                call.size = input.ByteLength();
+            } else {
+                call.status = GM_ERROR;
+            }
+        }
+        if (!active) {
+            active = shared_from_this();
+            dispatcher.schedule(call.handle ? recovery_ms : 0);
+        } else if (!call.handle && call.status != GM_AGAIN) {
+            dispatcher.schedule(0);
+        }
+        return result.Promise();
     }
 
-    static void deliver(napi_env env, napi_value, void* context, void* data) {
-        if (!env) {
-            return;
-        }
-        auto& session = *static_cast<Session*>(context);
-        if (session.closed) {
-            return;
-        }
-        auto& calls = session.calls;
-        for (auto it = calls.begin(); it != calls.end(); ++it) {
-            if (&it->call != data) {
-                continue;
+    static void ready(void* owner, int status) {
+        auto self = static_cast<Session*>(owner)->shared_from_this();
+        auto env = self->env;
+        try {
+            Napi::HandleScope scope(env);
+            Napi::AsyncContext context(env, "GoMapperIPC");
+            Napi::CallbackScope callback(env, context);
+            if (!self->closed) {
+                self->pump(status);
             }
-            // Remove before resolving, since promise hooks may re-enter close().
+        } catch (const Napi::Error&) {
+            napi_handle_scope scope = nullptr;
+            if (napi_open_handle_scope(env, &scope) == napi_ok) {
+                self->close(env, "GM_DISCONNECTED", "Cannot dispatch Go response");
+                napi_close_handle_scope(env, scope);
+            } else {
+                self->shutdown();
+            }
+        }
+    }
+
+    bool poll(Call& call) {
+        if (call.canceled) {
+            return true;
+        }
+        if (opened != GM_OK) {
+            call.status = opened;
+            return true;
+        }
+        if (!call.handle && call.status == GM_AGAIN) {
+            submit(call, call.bytes.get(), call.size);
+        }
+        if (!call.handle) {
+            return call.status != GM_AGAIN;
+        }
+        const uint8_t* data = nullptr;
+        size_t size = 0;
+        call.status = gm_pending_receive(call.handle.get(), &call.code, &data, &size);
+        if (call.status == GM_AGAIN) {
+            return false;
+        }
+        if (call.status == GM_OK && size) {
+            call.bytes.reset(new (std::nothrow) uint8_t[size]);
+            if (!call.bytes) {
+                call.status = GM_ERROR;
+                return true;
+            }
+            std::memcpy(call.bytes.get(), data, size);
+            call.size = size;
+        }
+        return true;
+    }
+
+    void pump(int status) {
+        dispatcher.idle();
+        if (!client && opened == GM_OK) {
+            gm_client* raw = nullptr;
+            opened = gm_client_open(name.c_str(), &raw);
+            client.reset(raw);
+            if (client && !dispatcher.watch(gm_client_descriptor(raw))) {
+                opened = GM_ERROR;
+            }
+        }
+        if (client && opened == GM_OK) {
+            const int drained = gm_client_wait(client.get(), 0);
+            if (status < 0 || (drained != GM_OK && drained != GM_AGAIN)) {
+                opened = GM_ERROR;
+            }
+        }
+
+        if (opened == GM_ERROR) {
+            close(env, "GM_DISCONNECTED", "Go client listener failed");
+            return;
+        }
+
+        // Never keep a list iterator across JS promise hooks. Unlink and
+        // release the native loan before resolving each promise.
+        size_t remaining = calls.size();
+        while (!closed && remaining--) {
+            auto it = std::find_if(calls.begin(), calls.end(),
+                                   [&](auto& item) { return poll(item.call); });
+            if (it == calls.end()) {
+                break;
+            }
             std::list<Pending> completed;
-            completed.splice(completed.begin(), calls, it);
-            session.outstanding_bytes -= it->input_size;
-            napi_delete_reference(env, it->promise);
-            if (calls.empty()) {
-                napi_unref_threadsafe_function(env, session.notify);
-                if (session.detached) {
-                    session.shutdown();
-                }
+            completed.splice(completed.end(), calls, it);
+            outstanding_bytes -= it->input_size;
+            if (it->call.handle) {
+                it->call.handle.reset();
+                --in_flight;
             }
+            GM_MARK(notify);
+            napi_delete_reference(env, it->promise);
+            GM_MARK(deliver);
             try {
                 it->finish(env);
             } catch (const Napi::Error& error) {
-                // Terminating a worker can disable JS while callbacks drain.
-                // The fallback rejection must never unwind through the TSFN.
-                try {
-                    it->deferred.Reject(error.Value());
-                } catch (const Napi::Error&) {
-                    session.shutdown();
-                }
+                it->deferred.Reject(error.Value());
             }
-            if (it->call.status == GM_OK && it->call.size) {
-                const auto size = it->call.size;
-                completed.clear();
-                session.dispatcher.delivered(size);
-            }
+        }
+        if (closed) {
             return;
+        }
+        if (calls.empty()) {
+            dispatcher.idle();
+            active.reset();
+            if (detached) {
+                shutdown();
+            }
+        } else {
+            dispatcher.schedule(recovery_ms);
         }
     }
 };
@@ -221,14 +353,6 @@ struct Connection {
     }
 };
 
-void finalize(napi_env, void* data, void*) {
-    std::unique_ptr<std::shared_ptr<Session>> owner(static_cast<std::shared_ptr<Session>*>(data));
-    auto& session = **owner;
-    session.shutdown();
-    session.dispatcher.join();
-    session.calls.clear();
-}
-
 Napi::Value open(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     if (!info[0].IsString()) {
@@ -241,23 +365,11 @@ Napi::Value open(const Napi::CallbackInfo& info) {
 
     auto client = std::make_shared<Connection>();
     auto& session = *client->state;
-    auto owner = std::make_unique<std::shared_ptr<Session>>(client->state);
-    auto resource = Napi::String::New(env, "GoMapperIPC");
-    auto status =
-        napi_create_threadsafe_function(env, nullptr, nullptr, resource, 0, 1, owner.get(),
-                                        finalize, &session, Session::deliver, &session.notify);
-    if (status != napi_ok) {
-        throw failure(env, "GM_ERROR", "Cannot create Go client");
-    }
-    owner.release();
-    napi_unref_threadsafe_function(env, session.notify);
     try {
-        session.dispatcher.start(std::move(name), session.notify);
-    } catch (const std::exception&) {
-        napi_release_threadsafe_function(session.notify, napi_tsfn_abort);
-        throw failure(env, "GM_ERROR", "Cannot start Go client");
+        session.start(env, std::move(name));
+    } catch (const std::exception& error) {
+        throw failure(env, "GM_ERROR", error.what());
     }
-
     auto result = Napi::Object::New(env);
     result.Set("send", Napi::Function::New(env, [client](const Napi::CallbackInfo& args) {
                    return client->state->send(args);

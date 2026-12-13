@@ -26,15 +26,15 @@ export async function stages(
   assert.equal(Reflect.get(decode(), "value"), 30);
   const samples: Report["samples"] = {};
 
-  // Count only explicit ownership transfers for a successful single send.
-  // Request: JS -> pending -> loan. Go marshals into the response loan.
-  // Node owns the dispatcher's copy. Hosts rejecting external buffers copy again.
-  // These estimates exclude codec allocations and error replies.
+  // Warm sends copy JS bytes directly into a loan. Cold and queued sends
+  // first take a private snapshot. Go marshals into the response loan.
+  // Node retains one reply copy, plus another on hosts without external buffers.
   function recordCopies(name: string, request: number, reply: number) {
     samples[name + ".request.bytes"] = [request];
     samples[name + ".response.bytes"] = [reply];
-    samples[name + ".estimatedNativeCopy.bytes"] = [2 * request + reply];
-    samples[name + ".estimatedFallbackCopy.bytes"] = [2 * request + 2 * reply];
+    samples[name + ".estimatedNativeCopy.bytes"] = [request + reply];
+    samples[name + ".estimatedQueuedCopy.bytes"] = [2 * request + reply];
+    samples[name + ".estimatedFallbackCopy.bytes"] = [request + 2 * reply];
   }
 
   const echo = module.signatures.findIndex((s) => s.name === "EchoBytes");

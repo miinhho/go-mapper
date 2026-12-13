@@ -1,9 +1,13 @@
 load("@rules_go//go:def.bzl", "go_library", "go_test")
 
+exports_files(["trace_disabled.go"], visibility = ["//tools/release:__pkg__"])
+
 go_library(
     name = "worker",
     srcs = [
         "dispatch.go",
+        "trace.go",
+        "trace_disabled.go",
         "worker.go",
     ],
     importpath = "github.com/miinhho/go-mapper/internal/worker",
@@ -21,6 +25,8 @@ go_test(
     name = "worker_test",
     srcs = [
         "dispatch_test.go",
+        "trace_disabled_test.go",
+        "trace_test.go",
         "worker_test.go",
     ],
     embed = [":worker"],

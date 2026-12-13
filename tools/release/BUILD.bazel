@@ -1,5 +1,6 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
 load("@aspect_rules_js//npm:defs.bzl", "npm_package")
+load("@bazel_skylib//rules:expand_template.bzl", "expand_template")
 load("@jq.bzl//jq:jq.bzl", "jq")
 
 # Keep the package metadata and binaries on the same verified toolchain.
@@ -89,16 +90,27 @@ npm_package(
     target_compatible_with = _LINUX_X64,
 )
 
+# Release workers always use the no-op implementation, even when the
+# consuming project defines the same build tag as the repository benchmark.
+expand_template(
+    name = "release_trace",
+    out = "trace_disabled.go",
+    substitutions = {"//go:build !gomapperbench": "// Tracing is disabled in packaged workers."},
+    template = "//internal/worker:trace_disabled.go",
+)
+
 npm_package(
     name = "mapper",
     srcs = [
         _PACKAGE,
         ":mapper_manifest",
+        ":release_trace",
         "//:LICENSE",
         "//:README.md",
     ],
     exclude_srcs_patterns = [
         "dist/go/bin/**",
+        "dist/go/internal/worker/trace*.go",
         "dist/native/mapper.node",
         "dist/native/libgomapper_ipc.so",
         "dist/native/include/**",
@@ -106,12 +118,16 @@ npm_package(
     include_srcs_packages = ["**"],
     include_srcs_patterns = [
         "mapper.json",
+        "trace_disabled.go",
         "LICENSE",
         "README.md",
         "dist/**",
     ],
     packable = True,
-    replace_prefixes = {"mapper.json": "package.json"},
+    replace_prefixes = {
+        "mapper.json": "package.json",
+        "trace_disabled.go": "dist/go/internal/worker/trace_disabled.go",
+    },
     root_paths = _ROOTS,
     tags = ["manual"],
     target_compatible_with = _LINUX_X64,

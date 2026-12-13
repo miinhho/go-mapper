@@ -18,6 +18,7 @@ var scalars = map[string]Scalar{
 	"bytes":    {Family: "bytes"},
 	"string":   {Family: "string"},
 	"time":     {Family: "string"},
+	"text":     {Family: "string"},
 	"duration": {Family: "integer", Bits: 64},
 	"int":      {Family: "integer", Bits: 64},
 	"uint":     {Family: "integer", Bits: 64, Unsigned: true},

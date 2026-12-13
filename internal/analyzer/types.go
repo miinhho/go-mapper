@@ -3,9 +3,6 @@ package analyzer
 import (
 	"fmt"
 	"go/types"
-	"reflect"
-	"strings"
-	"unicode/utf8"
 
 	"github.com/miinhho/go-mapper/internal/contract"
 )
@@ -81,6 +78,9 @@ func (w *typeWalk) mapType(typ types.Type, qualify types.Qualifier) (mappedType,
 				return mappedType{value: contract.Value{Kind: "duration"}, depth: 1}, nil
 			}
 		}
+		if opaqueText(named) {
+			return mappedType{value: contract.Value{Kind: "text"}, depth: 1}, nil
+		}
 	}
 	switch underlying := typ.Underlying().(type) {
 	case *types.Basic:
@@ -115,7 +115,7 @@ func (w *typeWalk) mapType(typ types.Type, qualify types.Qualifier) (mappedType,
 			return containerType("pointer", element), nil
 		}
 	case *types.Map:
-		if types.Identical(underlying.Key(), types.Typ[types.String]) {
+		if types.Identical(underlying.Key().Underlying(), types.Typ[types.String]) {
 			element, err := w.subtree(underlying.Elem(), qualify)
 			if err != nil {
 				return mappedType{}, fmt.Errorf("map value: %w", err)
@@ -137,46 +137,4 @@ func (w *typeWalk) mapType(typ types.Type, qualify types.Qualifier) (mappedType,
 
 func containerType(kind string, element mappedType) mappedType {
 	return mappedType{value: contract.Value{Kind: kind, Element: &element.value}, depth: 1 + element.depth}
-}
-
-func (w *typeWalk) structType(typ *types.Struct, qualify types.Qualifier) (mappedType, error) {
-	value := contract.Value{Kind: "struct"}
-	depth := 1
-	names := make(map[string]bool)
-	for i := range typ.NumFields() {
-		field := typ.Field(i)
-		tag := reflect.StructTag(typ.Tag(i)).Get("json")
-		if !field.Exported() || tag == "-" {
-			continue
-		}
-		name, options, hasOptions := strings.Cut(tag, ",")
-		if name == "" {
-			name = field.Name()
-		}
-		if field.Embedded() {
-			return mappedType{}, fmt.Errorf("embedded field %s is unsupported", field.Name())
-		}
-		if hasOptions {
-			// JSON omission rules do not affect required fields in a Go function call.
-			for option := range strings.SplitSeq(options, ",") {
-				if option != "omitempty" && option != "omitzero" {
-					return mappedType{}, fmt.Errorf("field %s uses unsupported JSON tag options", field.Name())
-				}
-			}
-		}
-		if !utf8.ValidString(name) {
-			return mappedType{}, fmt.Errorf("field %s has an invalid UTF-8 property name", field.Name())
-		}
-		if names[name] {
-			return mappedType{}, fmt.Errorf("field %s repeats property name %q", field.Name(), name)
-		}
-		member, err := w.subtree(field.Type(), qualify)
-		if err != nil {
-			return mappedType{}, fmt.Errorf("field %s: %w", field.Name(), err)
-		}
-		depth = max(depth, 1+member.depth)
-		names[name] = true
-		value.Fields = append(value.Fields, contract.Field{GoName: field.Name(), Name: name, Value: member.value})
-	}
-	return mappedType{value: value, depth: depth}, nil
 }

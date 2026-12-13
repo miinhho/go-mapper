@@ -18,6 +18,7 @@ func valueType(typ types.Type, qualify types.Qualifier, seen map[types.Type]bool
 
 func TestValueTypeBoundaries(t *testing.T) {
 	integer := types.Typ[types.Int32]
+	key := types.NewNamed(types.NewTypeName(token.NoPos, nil, "Key", nil), types.Typ[types.String], nil)
 	tests := []struct {
 		name string
 		typ  types.Type
@@ -31,6 +32,7 @@ func TestValueTypeBoundaries(t *testing.T) {
 		{name: "nested slice", typ: types.NewSlice(types.NewSlice(integer)), kind: "slice"},
 		{name: "pointer", typ: types.NewPointer(integer), kind: "pointer"},
 		{name: "map", typ: types.NewMap(types.Typ[types.String], integer), kind: "map"},
+		{name: "defined string key", typ: types.NewMap(key, integer), kind: "map"},
 		{name: "nullable target", typ: types.NewPointer(types.NewSlice(integer)), err: "unsupported Go type"},
 		{name: "non-string key", typ: types.NewMap(integer, integer), err: "unsupported Go type"},
 	}

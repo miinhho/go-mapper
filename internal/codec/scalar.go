@@ -16,7 +16,10 @@ func compileScalar(kind string, target reflect.Type, wire protoreflect.Kind) (co
 	if !ok || expected != wire || !matches(kind, target) {
 		return conversion{}, fmt.Errorf("incompatible scalar %q for Go %v and protobuf %v", kind, target, wire)
 	}
-	if kind == "time" {
+	switch kind {
+	case "text":
+		return conversion{decodeText, encodeText}, nil
+	case "time":
 		return conversion{
 			decode: func(input protoreflect.Value, out reflect.Value) error {
 				t, err := parseTime(input.String())
@@ -57,7 +60,14 @@ func compileScalar(kind string, target reflect.Type, wire protoreflect.Kind) (co
 		}, nil
 	case protoreflect.StringKind:
 		return conversion{
-			decode: func(in protoreflect.Value, out reflect.Value) error { out.SetString(in.String()); return nil },
+			decode: func(in protoreflect.Value, out reflect.Value) error {
+				text := in.String()
+				if !utf8.ValidString(text) {
+					return fmt.Errorf("invalid UTF-8 string")
+				}
+				out.SetString(text)
+				return nil
+			},
 			encode: func(v reflect.Value) (protoreflect.Value, error) {
 				text := v.String()
 				if !utf8.ValidString(text) {
@@ -81,6 +91,8 @@ func compileScalar(kind string, target reflect.Type, wire protoreflect.Kind) (co
 
 func matches(kind string, target reflect.Type) bool {
 	switch kind {
+	case "text":
+		return supportsText(target)
 	case "time":
 		return target == reflect.TypeFor[time.Time]()
 	case "duration":

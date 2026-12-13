@@ -50,7 +50,7 @@ contract.Value{
 	{{- with .Fields}}
 	Fields: []contract.Field{
 		{{- range .}}
-		{GoName: {{printf "%q" .GoName}}, Name: {{printf "%q" .Name}}, Value: {{template "value" .Value}}},
+		{Index: {{printf "%#v" .Index}}, GoName: {{printf "%q" .GoName}}, Name: {{printf "%q" .Name}}, Value: {{template "value" .Value}}},
 		{{- end}}
 	},
 	{{- end}}

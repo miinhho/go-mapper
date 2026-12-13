@@ -30,9 +30,7 @@ enum {
     // Serialized protobuf messages must be strictly smaller than 2 GiB.
     // iceoryx2 sizes each loan dynamically, subject to host resources.
     GM_MAX_PAYLOAD = INT32_MAX,
-    GM_MAX_ACTIVE = 16,
-    // The client can loan requests up to this size without growing its segment.
-    GM_INITIAL_REQUEST_BYTES = 1024
+    GM_MAX_ACTIVE = 16
 };
 
 // The server creates the service. The client joins after worker readiness.
@@ -50,6 +48,8 @@ GM_API int gm_server_wait(gm_server* server, uint32_t timeout_ms);
 GM_API int gm_client_wait(gm_client* client, uint32_t timeout_ms);
 GM_API void gm_server_wake(gm_server* server);
 GM_API void gm_client_wake(gm_client* client);
+// Borrowed readiness descriptor. Stop watching before closing the client.
+GM_API int gm_client_descriptor(const gm_client* client);
 
 // Inputs are copied before returning. GM_AGAIN means the request has not
 // been submitted and may be retried. Close pending to abandon a response.

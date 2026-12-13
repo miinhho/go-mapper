@@ -1,63 +1,30 @@
 #pragma once
-
-#include "go_mapper/ipc.h"
-
 #include <node_api.h>
-
-#include <atomic>
-#include <condition_variable>
-#include <memory>
-#include <mutex>
-#include <string>
-#include <thread>
-#include <vector>
+#include <uv.h>
 
 namespace mapper::node {
 
-struct Call {
-    uint32_t method;
-    std::unique_ptr<uint8_t[]> bytes;
-    size_t size = 0;
-    std::atomic_bool canceled{false};
-    int status = GM_AGAIN;
-    uint32_t code = 0;
-};
-
-// JS owns each Call until completion. The dispatcher lends its client to JS
-// only while asleep with no outstanding requests. The mutex bounds that loan.
+// Both handles run on the owning Node loop. The listener remains owned by
+// iceoryx2. A timer only runs while the session has pending work.
 class Dispatcher {
   public:
-    static constexpr size_t capacity = 256;
-
-    // Each direction has its own budget. A larger message travels alone.
-    static constexpr bool fits_budget(size_t used, size_t size) {
-        constexpr size_t budget = 16 * 1024 * 1024;
-        return used < budget && size <= budget - used;
-    }
-
-    void start(std::string name, napi_threadsafe_function notify);
-    void submit(Call* call);
-    void cancel(Call& call);
-    void delivered(size_t size);
-    void stop();
-    void join();
+    using Callback = void (*)(void*, int);
+    void start(napi_env env, void* owner, Callback ready, Callback cleanup);
+    bool watch(int descriptor);
+    void schedule(uint64_t delay);
+    void idle();
+    void close();
 
   private:
-    void interrupt_locked();
-    bool copy_reply(Call& call, const uint8_t* data, size_t size);
-    void run(const std::string& name, napi_threadsafe_function notify);
-
-    std::thread worker;
-    std::mutex mutex;
-    std::condition_variable wake;
-    gm_client* waiting = nullptr;
-    gm_client* idle = nullptr;
-    // Only the head of an empty queue can be published before wakeup.
-    std::unique_ptr<gm_pending, decltype(&gm_pending_close)> submitted{nullptr, gm_pending_close};
-    std::vector<Call*> incoming;
-    size_t reply_bytes = 0;
-    bool canceled = false;
-    bool stopping = false;
+    static void teardown(void* self);
+    napi_env env = nullptr;
+    uv_loop_t* loop = nullptr;
+    uv_timer_t* timer = nullptr;
+    uv_poll_t* poll = nullptr;
+    void* owner = nullptr;
+    Callback ready = nullptr;
+    Callback cleanup = nullptr;
+    bool hooked = false;
 };
 
 } // namespace mapper::node

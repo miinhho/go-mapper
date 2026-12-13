@@ -31,7 +31,7 @@ int gm_client_open(const char* name, gm_client** client) try {
         }
         auto port = factory.value()
                         .client_builder()
-                        .initial_max_slice_len(GM_INITIAL_REQUEST_BYTES)
+                        .initial_max_slice_len(1024)
                         .allocation_strategy(iox2::AllocationStrategy::PowerOfTwo)
                         .backpressure_strategy(iox2::BackpressureStrategy::DiscardData)
                         .create();
@@ -53,6 +53,10 @@ int gm_client_wait(gm_client* client, uint32_t timeout_ms) try {
     return client ? client->events->wait(timeout_ms) : GM_INVALID;
 } catch (...) {
     return GM_ERROR;
+}
+
+int gm_client_descriptor(const gm_client* client) {
+    return client ? client->events->descriptor() : -1;
 }
 
 void gm_client_wake(gm_client* client) {

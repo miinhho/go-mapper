@@ -180,6 +180,9 @@ On Linux, `ipc` runs the same Node client against separate Go and C++ processes.
 four request bytes and returns the same two bytes as Go. Both use the same
 iceoryx2 service and deadline path. Use `ipc-trace` to locate delays, then
 check totals again with `ipc` and public calls with `integration`.
+The Node addon submits available loans on the calling thread and observes
+the iceoryx2 listener through libuv. Queued requests snapshot the input.
+While requests are outstanding, a timer also checks for missed notifications.
 The trace matches serial calls by order using Linux monotonic timestamps.
 `request` and `response` include publication, notification and receive.
 `handler` spans native request receipt to response publication.

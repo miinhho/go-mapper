@@ -16,6 +16,9 @@ class Events {
     int wait(uint32_t timeout_ms);
     void wake();
     void notify_peer();
+    int descriptor() const {
+        return listener.file_descriptor().unsafe_native_handle();
+    }
 
   private:
     using Notifier = iox2::Notifier<ipc>;

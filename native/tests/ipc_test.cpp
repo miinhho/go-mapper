@@ -96,35 +96,6 @@ TEST_F(Session, ConcurrentLocalProducersWakeBothWaiters) {
     second.join();
 }
 
-TEST_F(Session, IdleClientCanHandAPublishedRequestBackToItsOwner) {
-    // The client owner sleeps through submission, then takes the pending
-    // handle back for delivery or cancellation.
-    for (bool cancel : {true, false}) {
-        std::array<uint8_t, GM_INITIAL_REQUEST_BYTES> input{};
-        input.back() = 42;
-        int status = GM_ERROR;
-        std::thread sender(
-            [&] { status = gm_client_send(client, 7, input.data(), input.size(), &pending[0]); });
-        sender.join();
-        ASSERT_EQ(status, GM_OK);
-        ASSERT_EQ(gm_server_receive(server, &requests[0], &header, &data, &size), GM_OK);
-        ASSERT_EQ(size, input.size());
-        ASSERT_EQ(data[size - 1], 42);
-        if (cancel) {
-            gm_pending_close(pending[0]);
-            pending[0] = nullptr;
-            EXPECT_EQ(gm_request_status(requests[0]), GM_DISCONNECTED);
-        } else {
-            ASSERT_EQ(gm_request_respond(requests[0], 0, data, size), GM_OK);
-            ASSERT_EQ(gm_pending_receive(pending[0], &header, &data, &size), GM_OK);
-            ASSERT_EQ(size, input.size());
-            EXPECT_EQ(data[size - 1], 42);
-        }
-        gm_request_close(requests[0]);
-        requests[0] = nullptr;
-    }
-}
-
 TEST_F(Session, ADirectLoanIsPublishedOnlyOnceAtCommit) {
     ASSERT_EQ(gm_client_send(client, 1, nullptr, 0, &pending[0]), GM_OK);
     ASSERT_EQ(gm_server_wait(server, 100), GM_OK);

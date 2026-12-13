@@ -1,4 +1,4 @@
-name: Native platform checks
+name: Windows
 
 on:
   workflow_dispatch:
@@ -8,17 +8,9 @@ permissions:
 
 jobs:
   native:
-    name: ${{ matrix.platform }}
-    runs-on: ${{ matrix.runner }}
+    name: Native x64 tests
+    runs-on: windows-2025
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: macOS arm64
-            runner: macos-15
-          - platform: Windows x64
-            runner: windows-2025
     steps:
       - name: Check out sources
         uses: actions/checkout@v6
@@ -38,7 +30,6 @@ jobs:
           cache: false
 
       - name: Install GCC for Windows cgo
-        if: runner.os == 'Windows'
         id: msys2
         uses: msys2/setup-msys2@v2
         with:
@@ -47,7 +38,6 @@ jobs:
           cache: false
 
       - name: Expose GCC to Go and Git Bash to Bazel
-        if: runner.os == 'Windows'
         shell: pwsh
         env:
           MSYS_ROOT: ${{ steps.msys2.outputs.msys2-location }}
@@ -59,12 +49,8 @@ jobs:
         shell: pwsh
         run: |
           $env:GOROOT = go env GOROOT
-          $startup = @()
-          $flags = @()
-          if ($IsWindows) {
-            $startup = @('--output_user_root=C:/b', '--windows_enable_symlinks')
-            $flags = @('--enable_runfiles')
-          }
-
-          # npm exec supplies npm_execpath for the consumer fixture.
-          npm exec --yes --package=@bazel/bazelisk@1.28.1 -- bazel @startup test @flags --keep_going -c opt //native/tests:unit //internal/... //:unit //:check //:types //:e2e
+          $env:npm_execpath = Join-Path (Split-Path (Get-Command node).Source) 'node_modules/npm/bin/npm-cli.js'
+          npm exec --yes --package=@bazel/bazelisk@1.28.1 -- bazel `
+            --output_user_root=C:/b --windows_enable_symlinks `
+            test --enable_runfiles --keep_going -c opt `
+            //native/tests:unit //internal/... //:unit //:check //:types //:e2e

@@ -1,6 +1,30 @@
 # Contributing to Go Content Mapper
 
-## Build from a checkout
+## Develop with Docker Compose
+
+With Docker running Linux containers, run these commands from the checkout.
+The development image targets Linux amd64. No editor, host SDK or host
+Bazel installation is required.
+
+```sh
+docker compose up -d --build development
+docker compose exec development bash
+```
+
+Inside the service, run the same Bazel commands as on Linux. Run
+`pnpm install --frozen-lockfile` for editor tooling and formatting.
+Compose keeps Linux dependencies and caches in named volumes. Stop the
+service with `docker compose down`. For a single command from the host,
+use `docker compose run --rm development bazel test -c opt //:containers`.
+
+Use only trusted checkouts. The development service has control of the
+host Docker daemon through `/var/run/docker.sock`. Testcontainers starts
+sibling containers and copies artifacts into them without forwarding
+the socket or mounting checkout paths. The deployment test installs the
+two release archives in a fresh Node image and calls a prebuilt Go function.
+Docker image pulls and npm dependency installation require network access.
+
+## Build from a Linux checkout
 
 Work on Linux x64 with glibc. Install a C/C++ toolchain, Git, npm and
 Node.js 24.13.1 or later. Use Bazelisk with the pinned Bazel version, Node.js 24 and Go 1.27.
@@ -32,6 +56,8 @@ go run github.com/fe3dback/go-arch-lint@v1.19.3 check
 bazel test //:unit //native/tests:unit //internal/...
 bazel test //:check //:types
 bazel test -c opt //:e2e //tools/release:verify
+# Requires Docker. This check runs explicitly in the E2E job.
+bazel test -c opt //:containers
 bazel test --@rules_go//go/config:race //internal/binding:binding_test //internal/codec:codec_test //internal/worker:worker_test
 ```
 
@@ -61,22 +87,15 @@ mutations and module initialization errors in the linked HTML report.
 
 ## Exercise shared memory pressure
 
-On Linux with unprivileged user namespaces enabled, build the manual probe
-once and run it in two private mounts. Each mount disappears when its last
-process exits. The probe requires an empty `/dev/shm`.
+From the development service or a Linux host with Docker, run the manual
+probe. It builds one worker and runs it in two fresh Node containers with
+private 64 MiB and 256 MiB shared memory mounts.
 
 ```sh
-probe=$(mktemp)
-bazel run -c opt --script_path="$probe" //:stress-shm
-for size in 64m 256m; do
-  unshare --user --map-root-user --mount --ipc --fork \
-    bash -ec 'mount -t tmpfs -o size="$1" tmpfs /dev/shm && exec "$2"' -- "$size" "$probe"
-done
+bazel run -c opt //:stress-shm
 ```
 
-In a dedicated Docker container with the build toolchain, run
-`bazel run -c opt //:stress-shm` with the default mount and again with
-`--shm-size=256m`. The probe checks single-worker request and response failures,
+The probe checks single-worker request and response failures,
 then four workers sharing the mount. It reports sampled usage in bytes during
 echo bursts, after cancellation, after a forced worker exit and after shutdown.
 Only the smaller mount should report pressure. See [worker sizing](docs/workers.md#linux-shared-memory).

@@ -1,24 +1,21 @@
 import assert from "node:assert/strict";
-import { statfsSync, unlinkSync, writeFileSync } from "node:fs";
+import { readFileSync, statfsSync, unlinkSync, writeFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { once } from "node:events";
-import { fileURLToPath } from "node:url";
-import { analyzeRevision } from "../packages/go-content-mapper/dist/compiler/analyze.js";
-import { buildWorker } from "../packages/go-content-mapper/dist/compiler/worker-build.js";
+import type { WorkerModule } from "../packages/go-content-mapper/dist/contract.js";
 import { createWorker } from "../packages/go-content-mapper/dist/runtime/worker-session.js";
 
 const mib = 1024 * 1024;
 const { blocks, bsize } = statfsSync("/dev/shm");
 const limit = blocks * bsize;
 const constrained = limit === 64 * mib;
-assert(constrained || limit === 256 * mib, "Use a dedicated 64 or 256 MiB /dev/shm");
+assert.equal(limit, Number(process.argv[2]) * mib);
 const used = () => limit - statfsSync("/dev/shm").bfree * bsize;
 const baseline = used();
 assert.equal(baseline, 0, "Run in an empty, isolated mount");
 
-const revision = analyzeRevision(fileURLToPath(new URL("./fixture/probe.go", import.meta.url)));
-const artifact = await buildWorker(revision);
-const create = () => createWorker(() => artifact.binary, revision.module);
+const metadata: WorkerModule = JSON.parse(readFileSync("/app/module.json", "utf8"));
+const create = () => createWorker(() => "/app/worker", metadata);
 type Worker = ReturnType<typeof create>;
 
 async function single() {
@@ -138,17 +135,13 @@ async function concurrent(parallel: number) {
   }
 }
 
-try {
-  await single();
-  // iceoryx2 keeps a global node management file across sessions.
-  const management = used();
-  assert(management <= bsize);
-  for (const parallel of [1, 4]) {
-    const report = await concurrent(parallel);
-    const afterStop = used();
-    console.log(JSON.stringify({ ...report, afterStop }));
-    assert.equal(afterStop, management);
-  }
-} finally {
-  await artifact.remove();
+await single();
+// iceoryx2 keeps a global node management file across sessions.
+const management = used();
+assert(management <= bsize);
+for (const parallel of [1, 4]) {
+  const report = await concurrent(parallel);
+  const afterStop = used();
+  console.log(JSON.stringify({ ...report, afterStop }));
+  assert.equal(afterStop, management);
 }

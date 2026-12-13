@@ -90,7 +90,7 @@ jobs:
               --test_env=GOCACHE="$RUNNER_TEMP/worker-cache/build"
               --test_env=GOMODCACHE="$RUNNER_TEMP/worker-cache/modules"
               --test_env=npm_config_cache="$RUNNER_TEMP/worker-cache/npm"
-              //:e2e //tools/release:verify
+              //:e2e //tools/release:verify //:containers
           - name: Go race detector
             cache: Go race detector
             targets: --@rules_go//go/config:race //internal/binding:binding_test //internal/codec:codec_test //internal/worker:worker_test

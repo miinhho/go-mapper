@@ -55,8 +55,9 @@ type completion struct {
 // times out. Reserve a second window for recovery calls, then reject overload.
 const maxRunning = 2 * ipc.MaxActive
 
-// Only the dispatcher goroutine touches loans. Running counts user goroutines,
-// including those whose loans have already been returned to iceoryx2.
+// Only the dispatcher touches loans. It can return an abandoned request
+// while user code is still running, even when the function has no context.
+// Every live loan is in active, with a nil cancel for plain functions.
 type calls struct {
 	trace      traceLog
 	dispatcher *dispatcher
@@ -68,7 +69,9 @@ type calls struct {
 }
 
 func (c *calls) release(req *ipc.Request) {
-	c.active[req]()
+	if cancel := c.active[req]; cancel != nil {
+		cancel()
+	}
 	delete(c.active, req)
 	req.Close()
 }
@@ -100,6 +103,17 @@ func (c *calls) finish(result completion) error {
 	return err
 }
 
+func (c *calls) finishReady() error {
+	// One consumer, at most maxRunning completions. Snapshot the queue so
+	// new completions cannot postpone receiving requests or checking cancellation.
+	for range len(c.done) {
+		if err := c.finish(<-c.done); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (c *calls) start(ctx context.Context, req *ipc.Request) error {
 	if c.running == maxRunning {
 		defer req.Close()
@@ -115,7 +129,11 @@ func (c *calls) start(ctx context.Context, req *ipc.Request) error {
 	}
 
 	prepared := traceNow()
-	callCtx, cancel := context.WithCancel(ctx)
+	callCtx := ctx
+	var cancel context.CancelFunc
+	if call.method.HasContext() {
+		callCtx, cancel = context.WithCancel(ctx)
+	}
 	c.active[req] = cancel
 	c.running++
 	go func() {
@@ -165,13 +183,8 @@ func (d *dispatcher) run(ctx context.Context, server *ipc.Server) (runErr error)
 		if ctx.Err() != nil {
 			return nil
 		}
-		// Drain completions even under a steady stream of rejected requests.
-		select {
-		case result := <-c.done:
-			if err := c.finish(result); err != nil {
-				return err
-			}
-		default:
+		if err := c.finishReady(); err != nil {
+			return err
 		}
 		if len(c.active) > 0 && time.Now().After(nextCheck) {
 			if err := c.releaseAbandoned(); err != nil {

@@ -3,6 +3,7 @@ package contract
 import "slices"
 
 type Signature struct {
+	Context  bool    `json:"-"` // Worker injects a leading context.Context outside the wire contract.
 	Name     string  `json:"name"`
 	Variadic bool    `json:"variadic,omitempty"`
 	Params   []Value `json:"params"`

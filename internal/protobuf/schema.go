@@ -35,7 +35,12 @@ func Schema(functions []contract.Signature) (string, error) {
 		}
 		response := &descriptorpb.DescriptorProto{Name: proto.String(method + "Response")}
 		if fn.Result.Kind != "void" {
-			result, err := messages.field(file, "value", 1, fn.Result)
+			value := fn.Result
+			if value.Kind == "tuple" {
+				// Keep one response field, with presence tracked separately for each slot.
+				value.Kind = "struct"
+			}
+			result, err := messages.field(file, "value", 1, value)
 			if err != nil {
 				return "", err
 			}

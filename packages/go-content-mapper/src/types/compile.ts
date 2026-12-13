@@ -1,6 +1,31 @@
 import { compileValue } from "./codec.js";
 import type { RuntimeRules, Signature } from "./signature.js";
-import { Path } from "./validation.js";
+import { checkedObject, Path, present } from "./validation.js";
+
+function compileResult(result: Signature["result"], rules: RuntimeRules) {
+  if (result.kind === "void") {
+    return undefined;
+  }
+
+  if (result.kind !== "tuple") {
+    return compileValue(result, rules).decode;
+  }
+
+  const slots = result.fields.map(({ value }, index) => ({
+    key: "field" + index,
+    decode: compileValue(value, rules).decode,
+  }));
+
+  return (value: unknown, path: Path) => {
+    const message = checkedObject(value, path);
+    return slots.map(({ key, decode }, index) => {
+      path.parts.push(index);
+      const item = decode(present(message, key), path);
+      path.parts.pop();
+      return item;
+    });
+  };
+}
 
 export function compileSignature({ name, params, result, variadic }: Signature, rules: RuntimeRules) {
   const inputs = params.map((param, i) => ({
@@ -10,7 +35,7 @@ export function compileSignature({ name, params, result, variadic }: Signature, 
   }));
   const rest = variadic ? inputs.pop() : undefined;
   const fixed = inputs.length;
-  const output = result.kind === "void" ? undefined : compileValue(result, rules);
+  const decodeResult = compileResult(result, rules);
 
   return {
     encode(args: readonly unknown[]): Record<string, unknown> {
@@ -40,7 +65,7 @@ export function compileSignature({ name, params, result, variadic }: Signature, 
     },
 
     decode(value: unknown) {
-      return output?.decode(value, new Path("Go worker result"));
+      return decodeResult?.(value, new Path("Go worker result"));
     },
   };
 }

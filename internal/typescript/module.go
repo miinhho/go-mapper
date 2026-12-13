@@ -91,7 +91,11 @@ func (w *moduleWriter) function(fn analyzer.Function) {
 	w.WriteString("export declare function ")
 	w.name(fn.Name, fn.Object)
 	w.WriteByte('(')
-	names := paramNames(sig.Params())
+	first := 0
+	if fn.Context {
+		first = 1
+	}
+	names := paramNames(sig.Params(), first)
 	for i, wire := range fn.Params {
 		if i > 0 {
 			w.WriteString(", ")
@@ -100,7 +104,7 @@ func (w *moduleWriter) function(fn analyzer.Function) {
 		if rest {
 			w.WriteString("...")
 		}
-		param := sig.Params().At(i)
+		param := sig.Params().At(first + i)
 		if names[i] == param.Name() {
 			w.name(names[i], param)
 		} else {
@@ -117,12 +121,27 @@ func (w *moduleWriter) function(fn analyzer.Function) {
 	}
 	w.mode = `"output"`
 	w.WriteString("): globalThis.Promise<")
-	if fn.Result.Kind == "void" {
-		w.WriteString("void")
-	} else {
-		w.writeType(sig.Results().At(0).Type(), fn.Result)
-	}
+	w.writeResult(sig.Results(), fn.Result)
 	w.WriteString(">;\n")
+}
+
+func (w *moduleWriter) writeResult(results *types.Tuple, result contract.Value) {
+	switch result.Kind {
+	case "void":
+		w.WriteString("void")
+	case "tuple":
+		// The contract omits the trailing Go error, which rejects the promise.
+		w.WriteByte('[')
+		for i, field := range result.Fields {
+			if i > 0 {
+				w.WriteString(", ")
+			}
+			w.writeType(results.At(i).Type(), field.Value)
+		}
+		w.WriteByte(']')
+	default:
+		w.writeType(results.At(0).Type(), result)
+	}
 }
 
 func primitiveName(kind string) string {
@@ -257,11 +276,11 @@ var tsIdentifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 const reservedParamNames = " await break case catch class const continue debugger default delete do else enum eval export extends false finally for function if implements import in instanceof interface let new null package private protected public return static super switch this throw true try typeof var void while with yield arguments "
 
-func paramNames(params *types.Tuple) []string {
-	names := make([]string, params.Len())
+func paramNames(params *types.Tuple, first int) []string {
+	names := make([]string, params.Len()-first)
 	used := make(map[string]bool)
 	for i := range names {
-		name := params.At(i).Name()
+		name := params.At(first + i).Name()
 		if name != "_" && tsIdentifier.MatchString(name) && !strings.Contains(reservedParamNames, " "+name+" ") {
 			names[i] = name
 			used[name] = true

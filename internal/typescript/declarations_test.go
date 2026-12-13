@@ -2,6 +2,7 @@ package typescript
 
 import (
 	"go/ast"
+	"go/importer"
 	"go/parser"
 	"go/token"
 	"go/types"
@@ -20,7 +21,8 @@ func analyzeSource(t *testing.T, source string) analyzer.File {
 	if err != nil {
 		t.Fatal(err)
 	}
-	checked, err := new(types.Config).Check("rows", fset, []*ast.File{file}, nil)
+	config := types.Config{Importer: importer.Default()}
+	checked, err := config.Check("rows", fset, []*ast.File{file}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,5 +74,33 @@ func Echo(id ID) ID { return id }
 	if !strings.Contains(result.Text, " = string;\nexport type { IDInput as ID }") ||
 		!strings.Contains(result.Text, "function Echo(id: IDInput): globalThis.Promise<ID>") {
 		t.Fatal(result.Text)
+	}
+}
+
+func TestContextAndResultPositions(t *testing.T) {
+	const source = `package rows
+import "context"
+type request = context.Context
+type Count = int32
+func Read(arg0 request, _ string, data ...byte) (Count, *int64, error) { return 0, nil, nil }
+func Ready(context.Context) error { return nil }
+`
+	result := Render(analyzeSource(t, source))
+	if !strings.Contains(result.Text, "function Read(arg0: string, ...data: globalThis.Array<number>): globalThis.Promise<[Count, $go.int64 | null]>") ||
+		!strings.Contains(result.Text, "function Ready(): globalThis.Promise<void>") {
+		t.Fatal(result.Text)
+	}
+
+	mapped := false
+	for _, span := range result.Mappings {
+		if span[2] == strings.Index(source, "arg0 request") {
+			t.Fatal("generated arg0 points to the hidden context")
+		}
+		if result.Text[span[0]:span[0]+span[1]] == "data" && span[2] == strings.Index(source, "data ...byte") {
+			mapped = true
+		}
+	}
+	if !mapped {
+		t.Fatal("missing rest parameter mapping after context")
 	}
 }

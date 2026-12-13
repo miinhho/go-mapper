@@ -22,6 +22,7 @@ func main() {
 		{{- range .Functions}}
 		{
 			Signature: contract.Signature{
+				Context: {{.Context}},
 				Variadic: {{.Variadic}},
 				Name: {{printf "%q" .Name}},
 				Params: []contract.Value{ {{range .Params}}{{template "value" .}}, {{end}}},

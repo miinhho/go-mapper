@@ -32,8 +32,8 @@ func mountConnect(router *http.ServeMux, functions []binding.Function, schema st
 				Procedure: "/" + string(service.FullName()) + "/" + string(method.Name()),
 				Schema:    method,
 			},
-			Handler: func(_ context.Context, _ connect.Spec, stream connect.ServerStream) error {
-				return serveConnect(compiled, stream)
+			Handler: func(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+				return serveConnect(ctx, compiled, stream)
 			},
 		})
 	}
@@ -41,12 +41,12 @@ func mountConnect(router *http.ServeMux, functions []binding.Function, schema st
 	return nil
 }
 
-func serveConnect(fn *binding.Binding, stream connect.ServerStream) error {
+func serveConnect(ctx context.Context, fn *binding.Binding, stream connect.ServerStream) error {
 	input := fn.NewRequest()
 	if err := stream.Receive(input); err != nil {
 		return err
 	}
-	output, err := fn.Invoke(input)
+	output, err := fn.Invoke(ctx, input)
 	if err != nil {
 		code := connect.CodeFailedPrecondition
 		switch err.(type) {

@@ -63,9 +63,10 @@ func BenchmarkScheduling(b *testing.B) {
 				}
 			}
 			waits := 0
+			// Add has no context parameter. Match the worker's plain-call path.
+			ctx := b.Context()
 			b.ReportAllocs()
 			for b.Loop() {
-				ctx, cancel := context.WithCancel(b.Context())
 				go run(ctx)
 				if _, err := server.Receive(); err != nil {
 					b.Fatal(err)
@@ -83,7 +84,6 @@ func BenchmarkScheduling(b *testing.B) {
 					}
 					waiting.Store(false)
 				}
-				cancel()
 				if <-done <= 0 {
 					b.Fatal("empty Add response")
 				}

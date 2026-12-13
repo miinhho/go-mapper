@@ -105,6 +105,8 @@ func (b *Binding) compileResults(t reflect.Type, result contract.Value) error {
 
 func (b *Binding) NewRequest() *dynamicpb.Message { return dynamicpb.NewMessage(b.input) }
 
+func (b *Binding) HasContext() bool { return b.paramOffset != 0 }
+
 type ArgumentError struct{ error }
 type ResultError struct{ error }
 
@@ -120,7 +122,7 @@ func (b *Binding) Invoke(ctx context.Context, input protoreflect.Message) (*dyna
 	}
 
 	args := make([]reflect.Value, len(b.params)+b.paramOffset)
-	if b.paramOffset != 0 {
+	if b.HasContext() {
 		if ctx == nil {
 			return nil, ArgumentError{fmt.Errorf("missing request context")}
 		}

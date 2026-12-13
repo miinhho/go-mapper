@@ -2,8 +2,9 @@
 
 ## Set up a project
 
-Use Linux x64 with glibc, Node.js 24.13.1 or later and a Go toolchain
-with cgo and a C compiler. For a checkout, follow [the build instructions](../CONTRIBUTING.md)
+Use Node.js 24.13.1 or later and a Go toolchain with cgo and a C compiler.
+The release archives currently cover Linux x64 with glibc.
+For a checkout, follow [the build instructions](../CONTRIBUTING.md)
 to assemble the package. In an application with a `package.json`, install it
 using its absolute path. Set `install-links` so npm installs the local package
 with its dependencies.

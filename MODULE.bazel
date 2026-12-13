@@ -72,6 +72,16 @@ http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "ht
 
 http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
 
+# toolchains_llvm 1.5.0 emits an empty repository on Windows. Bindgen
+# needs the host clang executable and DLL even when MSVC builds the addon.
+http_archive(
+    name = "windows_llvm",
+    build_file_content = """exports_files(["bin/clang.exe", "bin/libclang.dll"])""",
+    sha256 = "22c5907db053026cc2a8ff96d21c0f642a90d24d66c23c6d28ee7b1d572b82e8",
+    strip_prefix = "clang+llvm-18.1.8-x86_64-pc-windows-msvc",
+    urls = ["https://github.com/llvm/llvm-project/releases/download/llvmorg-18.1.8/clang+llvm-18.1.8-x86_64-pc-windows-msvc.tar.xz"],
+)
+
 http_archive(
     name = "node_win_headers",
     build_file = "//native/bindings/node:headers.BUILD.bazel",

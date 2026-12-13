@@ -1,0 +1,70 @@
+name: Native platform checks
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macOS arm64
+            runner: macos-15
+          - platform: Windows x64
+            runner: windows-2025
+    steps:
+      - name: Check out sources
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: "1.27.x"
+          cache: false
+
+      - name: Install GCC for Windows cgo
+        if: runner.os == 'Windows'
+        id: msys2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc
+          cache: false
+
+      - name: Expose GCC to Go and Git Bash to Bazel
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          MSYS_ROOT: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          "$env:MSYS_ROOT\ucrt64\bin" >> $env:GITHUB_PATH
+          "BAZEL_SH=$env:ProgramFiles\Git\bin\bash.exe" >> $env:GITHUB_ENV
+
+      - name: Test the native addon, Go workers and both Node loaders
+        shell: pwsh
+        run: |
+          $env:GOROOT = go env GOROOT
+          $startup = @()
+          $flags = @()
+          if ($IsWindows) {
+            $startup = @('--output_user_root=C:/b', '--windows_enable_symlinks')
+            $flags = @('--enable_runfiles')
+          }
+
+          # npm exec supplies npm_execpath for the consumer fixture.
+          npm exec --yes --package=@bazel/bazelisk@1.28.1 -- bazel @startup test @flags --keep_going -c opt //native/tests:unit //internal/... //:unit //:check //:types //:e2e

@@ -17,13 +17,19 @@ load("@rules_rust_bindgen//:defs.bzl", "rust_bindgen_toolchain")
 # Expose clang binary from LLVM toolchain
 native_binary(
     name = "clang",
-    src = "@llvm_toolchain_llvm//:bin/clang",
+    src = select({
+        "@platforms//os:windows": "@windows_llvm//:bin/clang.exe",
+        "//conditions:default": "@llvm_toolchain_llvm//:bin/clang",
+    }),
 )
 
 # Expose libclang shared library
 cc_import(
     name = "libclang",
-    shared_library = "@llvm_toolchain_llvm//:libclang",
+    shared_library = select({
+        "@platforms//os:windows": "@windows_llvm//:bin/libclang.dll",
+        "//conditions:default": "@llvm_toolchain_llvm//:libclang",
+    }),
 )
 
 # Define the bindgen toolchain implementation

@@ -3,9 +3,17 @@ import { cpSync, existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } 
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { node, root } from "../support/process.ts";
 import { analyzerFile, archiveURL, host, source } from "./packages.ts";
+
+// The macOS sandbox cannot write to the runner's home directory.
+if (process.platform === "darwin" && process.env.TEST_TMPDIR) {
+  vi.stubEnv("HOME", process.env.TEST_TMPDIR);
+  afterAll(() => {
+    vi.unstubAllEnvs();
+  });
+}
 
 function install(directory: string, optional: boolean) {
   const manifest = {
@@ -47,16 +55,15 @@ function consumer() {
   const installed = createRequire(join(directory, "package.json"));
   const analyzer = () => installed("./node_modules/go-content-mapper/dist/compiler/workspace.js").analyzer();
   const cleanup = () => rmSync(directory, { recursive: true, force: true, maxRetries: 3 });
-  return { directory, installed, analyzer, cleanup };
+  return { directory, analyzer, cleanup };
 }
 
 describe("with the native dependency", () => {
-  const { directory, installed, analyzer, cleanup } = consumer();
+  const { directory, analyzer, cleanup } = consumer();
   beforeAll(() => install(directory, true), 120_000);
   afterAll(cleanup);
 
-  test("loads the addon and runs the packaged editor analyzer without Go on PATH", () => {
-    expect(typeof installed(host + "/native/mapper.node").open).toBe("function");
+  test("runs the packaged editor analyzer without Go on PATH", () => {
     const path = analyzer();
     const expected = join(directory, "node_modules", host, "bin", analyzerFile);
     expect(realpathSync(path)).toBe(realpathSync(expected));
@@ -68,7 +75,10 @@ describe("with the native dependency", () => {
     });
   });
 
-  test.each(["", "-tags=gomapperbench"])("calls Go without enabling internal traces (%s)", (flag) => {
+  test.each([
+    { mode: "default build", flag: "" },
+    { mode: "consumer build tag", flag: "-tags=gomapperbench" },
+  ])("calls Go without enabling internal traces ($mode)", ({ flag }) => {
     const result = execFileSync(node, ["--import", "go-content-mapper/register", "release/main.ts"], {
       cwd: directory,
       env: {

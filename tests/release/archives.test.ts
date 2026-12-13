@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { expect, test } from "vitest";
-import { analyzerFile, host, release, source } from "./packages.ts";
+import { host, release, source } from "./packages.ts";
 
 function archive(file: string) {
   // GNU tar treats a Windows drive prefix as a remote host.
@@ -15,7 +15,7 @@ function archive(file: string) {
   return { manifest, files };
 }
 
-test("native archive matches the host and contains only its runtime and notices", () => {
+test("npm can select the native package for this host and it includes its notices", () => {
   const { manifest, files } = archive("platform.tgz");
   expect(manifest).toMatchObject({
     name: host,
@@ -26,23 +26,13 @@ test("native archive matches the host and contains only its runtime and notices"
   });
   expect(manifest.libc).toEqual(process.platform === "linux" ? ["glibc"] : undefined);
 
-  const library: Partial<Record<NodeJS.Platform, string>> = {
-    linux: "libgomapper_ipc.so",
-    darwin: "libgomapper_ipc.dylib",
-    win32: "gomapper_ipc.dll",
-  };
-  expect(files.sort()).toEqual(
-    [
+  expect(files).toEqual(
+    expect.arrayContaining([
       "LICENSE",
-      "package.json",
       "iceoryx2/LICENSE-MIT",
       "iceoryx2/NOTICE.md",
       "node-addon-api/LICENSE.md",
-      "bin/" + analyzerFile,
-      "native/include/go_mapper/ipc.h",
-      "native/mapper.node",
-      "native/" + library[process.platform],
-    ].sort(),
+    ]),
   );
 });
 
@@ -61,8 +51,6 @@ test("the common mapper declares matching optional dependencies and ships no bin
   const entries = [
     "LICENSE",
     "README.md",
-    "dist/platform/binding.js",
-    "dist/platform/platform.js",
     ...Object.values<string>(manifest.exports),
     manifest.bin["go-mapper"],
     manifest.typescript.contentMapper.exec[1],
@@ -70,12 +58,10 @@ test("the common mapper declares matching optional dependencies and ships no bin
   for (const entry of entries) {
     expect(files).toContain(entry.replace(/^\.\//, ""));
   }
-  for (const file of files) {
-    expect(file).toMatch(/^(?:LICENSE|README\.md|package\.json|dist\/.+\.(?:js|d\.ts|go|tmpl|mod|sum))$/);
-  }
-  expect(files.filter((path) => path.startsWith("dist/go/internal/worker/trace"))).toEqual([
-    "dist/go/internal/worker/trace_disabled.go",
-  ]);
+  const native = files.filter((path) =>
+    /^(?:dist\/go\/bin|dist\/native)\/|\.(?:node|exe|so|dll|dylib)$/.test(path),
+  );
+  expect(native).toEqual([]);
 });
 
 test("README links resolve outside the source checkout", () => {

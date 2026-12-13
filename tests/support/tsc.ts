@@ -85,7 +85,7 @@ export async function editor() {
     });
 
   try {
-    const rootUri = pathToFileURL(root).href;
+    const rootUri = pathToFileURL(process.env.TEST_TMPDIR ?? root).href;
     await request("initialize", {
       processId: process.pid,
       rootUri,

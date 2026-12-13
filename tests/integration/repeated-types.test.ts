@@ -53,3 +53,30 @@ test("bounds repeated trees and distinguishes recursive types in both analysis m
     expect(cycle.unsupported?.[0]?.reason).toContain("recursive Go type");
   }
 });
+
+test("populated maps round-trip at the analyzer nesting boundary", async () => {
+  const { directory, put } = await goProject();
+  const depth = 127; // The int32 leaf occupies level 128.
+  await put(
+    "tree/tree.go",
+    `package tree
+
+type Nested ${"map[string]".repeat(depth)}int32
+
+func Echo(value Nested) (Nested, bool) { return value, value != nil }
+`,
+  );
+  await put(
+    "entry.ts",
+    `import assert from "node:assert/strict";
+import { Echo } from "./tree/tree.go";
+let value = 42;
+for (let i = 0; i < ${depth}; i++) {
+  value = { [i]: value };
+}
+assert.deepEqual(await Echo(value), [value, true]);
+`,
+  );
+  const result = runNode(["--import", "go-content-mapper/register", join(directory, "entry.ts")]);
+  expect(result.status, result.stdout + result.stderr).toBe(0);
+});

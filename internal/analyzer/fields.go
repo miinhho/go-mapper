@@ -13,6 +13,7 @@ import (
 func (w *typeWalk) structType(typ *types.Struct, qualify types.Qualifier) (mappedType, error) {
 	value := contract.Value{Kind: "struct"}
 	depth := 1
+	excluded := 0
 	names := make(map[string]bool)
 	add := func(field contract.Field) error {
 		if names[field.Name] {
@@ -26,7 +27,11 @@ func (w *typeWalk) structType(typ *types.Struct, qualify types.Qualifier) (mappe
 	for i := range typ.NumFields() {
 		field := typ.Field(i)
 		tag := reflect.StructTag(typ.Tag(i)).Get("json")
-		if tag == "-" || (!field.Exported() && !field.Embedded()) {
+		if tag == "-" {
+			excluded++
+			continue
+		}
+		if !field.Exported() && !field.Embedded() {
 			continue
 		}
 		if !field.Exported() && !exposesFields(field.Type(), make(map[*types.Struct]bool)) {
@@ -45,7 +50,14 @@ func (w *typeWalk) structType(typ *types.Struct, qualify types.Qualifier) (mappe
 			}
 		}
 
-		member, err := w.subtree(field.Type(), qualify)
+		// A promoted group can contribute zero fields. A named property
+		// or a pointer still needs a representable value of its own.
+		promote := field.Embedded() && name == ""
+		visit := w.subtree
+		if promote {
+			visit = w.resolve
+		}
+		member, err := visit(field.Type(), qualify)
 		if err != nil {
 			return mappedType{}, fmt.Errorf("field %s: %w", field.Name(), err)
 		}
@@ -53,7 +65,10 @@ func (w *typeWalk) structType(typ *types.Struct, qualify types.Qualifier) (mappe
 
 		// Keep pointer presence and named tags explicit. Prefix paths on a
 		// copy so another use of the cached member retains its own indices.
-		if field.Embedded() && name == "" && member.value.Kind == "struct" {
+		if promote && member.value.Kind == "struct" {
+			if member.excluded {
+				excluded++
+			}
 			for _, child := range member.value.Fields {
 				child.Index = append([]int{i}, child.Index...)
 				if err := add(child); err != nil {
@@ -70,7 +85,7 @@ func (w *typeWalk) structType(typ *types.Struct, qualify types.Qualifier) (mappe
 			return mappedType{}, err
 		}
 	}
-	return mappedType{value: value, depth: depth}, nil
+	return mappedType{value: value, depth: depth, excluded: excluded > 0 && excluded == typ.NumFields()}, nil
 }
 
 // Private embeds with no visible descendants are implementation details.

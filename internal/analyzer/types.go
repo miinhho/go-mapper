@@ -15,9 +15,10 @@ const (
 )
 
 type mappedType struct {
-	value contract.Value
-	size  int
-	depth int
+	value    contract.Value
+	size     int
+	depth    int
+	excluded bool // every field was explicitly excluded by JSON tags
 }
 
 type typeWalk struct {
@@ -38,6 +39,14 @@ func (w *typeWalk) visit(typ types.Type, qualify types.Qualifier) (contract.Valu
 }
 
 func (w *typeWalk) subtree(typ types.Type, qualify types.Qualifier) (mappedType, error) {
+	mapped, err := w.resolve(typ, qualify)
+	if mapped.excluded {
+		return mappedType{}, fmt.Errorf("type %s has no mapped Go fields", types.TypeString(typ, qualify))
+	}
+	return mapped, err
+}
+
+func (w *typeWalk) resolve(typ types.Type, qualify types.Qualifier) (mappedType, error) {
 	goType := types.Unalias(typ)
 	if w.seen[goType] {
 		return mappedType{}, fmt.Errorf("recursive Go type %s is unsupported", types.TypeString(typ, qualify))
@@ -127,7 +136,7 @@ func (w *typeWalk) mapType(typ types.Type, qualify types.Qualifier) (mappedType,
 		if err != nil {
 			return mappedType{}, err
 		}
-		if underlying.NumFields() != 0 && len(mapped.value.Fields) == 0 {
+		if underlying.NumFields() != 0 && len(mapped.value.Fields) == 0 && !mapped.excluded {
 			return mappedType{}, fmt.Errorf("type %s has no mapped Go fields", types.TypeString(typ, qualify))
 		}
 		return mapped, nil

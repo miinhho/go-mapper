@@ -46,6 +46,12 @@ use_repo(npm, "npm")
 
 bazel_dep(name = "platforms", version = "1.1.0")
 bazel_dep(name = "iceoryx2", version = "0.9.2")
+# Match iceoryx2-pal-posix's Cargo dependencies on Windows.
+single_version_override(
+    module_name = "iceoryx2",
+    patch_strip = 1,
+    patches = ["//tools/bindgen:iceoryx2-windows.patch"],
+)
 bazel_dep(name = "googletest", version = "1.17.0.bcr.2")
 bazel_dep(name = "bazel_skylib", version = "1.9.2")
 bazel_dep(name = "rules_rust", version = "0.68.1")
@@ -71,6 +77,16 @@ bazel_dep(name = "node_addon_api", version = "8.9.0")
 http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
 
 http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
+
+# toolchains_llvm 1.5.0 emits an empty repository on Windows. Bindgen
+# needs the host clang executable and DLL even when MSVC builds the addon.
+http_archive(
+    name = "windows_llvm",
+    build_file_content = """exports_files(["bin/clang.exe", "bin/libclang.dll"])""",
+    sha256 = "22c5907db053026cc2a8ff96d21c0f642a90d24d66c23c6d28ee7b1d572b82e8",
+    strip_prefix = "clang+llvm-18.1.8-x86_64-pc-windows-msvc",
+    urls = ["https://github.com/llvm/llvm-project/releases/download/llvmorg-18.1.8/clang+llvm-18.1.8-x86_64-pc-windows-msvc.tar.xz"],
+)
 
 http_archive(
     name = "node_win_headers",

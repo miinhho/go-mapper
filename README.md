@@ -21,9 +21,13 @@ console.log(sum); // 30
 
 ## Try it
 
-The beta targets **Linux x64 with glibc**, Node.js 24.13.1 or later and
-TypeScript 7.1.1-rc. Development and worker builds need Go and a C compiler
-for cgo. The application uses the packaged native libraries.
+Use Node.js 24.13.1 or later and TypeScript 7.1.1-rc. Development and
+worker builds need Go and a C compiler for cgo.
+
+The release build produces native npm artifacts for Linux x64 with glibc.
+Run the [macOS arm64](https://github.com/miinhho/go-mapper/actions/workflows/macos.yml)
+or [Windows x64](https://github.com/miinhho/go-mapper/actions/workflows/windows.yml)
+workflow to test a source build, including development and prebuilt calls.
 
 [Set up a Node project](docs/node.md) with the local package, a Go module and TypeScript.
 

@@ -87,7 +87,9 @@ console.log(
       native,
     },
     (_, value: unknown) => {
-      if (value instanceof Error) return value.message;
+      if (value instanceof Error) {
+        return value.message;
+      }
       return typeof value === "bigint" ? { bigint: value.toString() } : value;
     },
   ),

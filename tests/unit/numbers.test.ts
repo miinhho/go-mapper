@@ -15,7 +15,9 @@ test.each([
 ] as const)("validates narrow integers %#", (check, min, max) => {
   expect(check(min)).toBe(min);
   expect(check(max)).toBe(max);
-  for (const value of [min - 1, max + 1, 0.5, NaN, Infinity]) expect(() => check(value)).toThrow(TypeError);
+  for (const value of [min - 1, max + 1, 0.5, NaN, Infinity]) {
+    expect(() => check(value)).toThrow(TypeError);
+  }
 });
 test.each([go.int64, go.int])("signed bigint bounds %#", (check) => {
   expect(check(-(1n << 63n))).toBe(-(1n << 63n));

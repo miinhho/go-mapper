@@ -21,28 +21,37 @@ export async function discover({ files, entries, out, project }: ReturnType<type
   const bindings = new Map<string, string>();
   // Follow transitive emitted imports even in projects listing only entry files.
   const pending = new Set(entries);
+
   for (const output of pending) {
     const source = files.get(output)!;
     const text = await readFile(output, "utf8");
     if (
       /\brequire\(["'][.]{1,2}\/[^"'\n]+\.go["']\)/.test(text) &&
       (output.endsWith(".cjs") || text.includes("Object.defineProperty(exports,"))
-    )
+    ) {
       throw new Error("Go imports require Node ESM output: " + output);
+    }
+
     const importer = relative(out, output).split(sep).join("/");
+
     for (const specifier of await relativeImports(text)) {
       if (!specifier.endsWith(".go")) {
         const target = localPath(output, specifier);
-        if (files.has(target)) pending.add(target);
-        if (/(?:^|\/)\.go\/[a-f0-9]{64}\.mjs$/.test(specifier))
+        if (files.has(target)) {
+          pending.add(target);
+        }
+        if (/(?:^|\/)\.go\/[a-f0-9]{64}\.mjs$/.test(specifier)) {
           throw new Error("Legacy Go bindings in " + output + ". Clean the output and re-emit JavaScript.");
+        }
         continue;
       }
+
       const path = relative(project, localPath(source, specifier)).split(sep).join("/");
       const binding = digest(path) + ".mjs";
       bindings.set(binding, path);
       imports.push({ importer, specifier, binding });
     }
   }
+
   return { imports, bindings };
 }

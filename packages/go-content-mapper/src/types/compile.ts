@@ -18,18 +18,24 @@ export function compileSignature({ name, params, result, variadic }: Signature, 
           `${name} needs ${variadic ? "at least " : ""}${fixed} argument${fixed === 1 ? "" : "s"}`,
         );
       }
+
       const path = new Path();
       const message: Record<string, unknown> = {};
+
       for (let i = 0; i < inputs.length; i++) {
         const input = inputs[i];
         path.root = input.path;
         const value = i < fixed ? args[i] : args.length === fixed ? null : args.slice(fixed);
         message[input.key] = input.codec.encode(value, path);
       }
+
       return message;
     },
     decode(value: unknown) {
-      if (!output) return undefined;
+      if (!output) {
+        return undefined;
+      }
+
       const path = new Path();
       path.root = "Go worker result";
       return output.decode(value, path);

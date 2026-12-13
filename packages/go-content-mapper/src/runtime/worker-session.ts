@@ -5,7 +5,10 @@ import { invokeWorker, startWorker } from "./worker-process.js";
 import type { WorkerSession } from "./worker-process.js";
 
 export function createWorker(getBinary: () => string | Promise<string>, module: WorkerModule) {
-  if (!module.rules) throw new Error("Missing Go type rules. Rebuild the Go worker assets.");
+  if (!module.rules) {
+    throw new Error("Missing Go type rules. Rebuild the Go worker assets.");
+  }
+
   // Both loaders create a worker per revision. Codecs survive process restarts
   // and are replaced with the revision when Go declarations change.
   const codecs = new Map(
@@ -15,11 +18,17 @@ export function createWorker(getBinary: () => string | Promise<string>, module: 
   let stopping: Promise<void> | undefined;
 
   function start(): Promise<WorkerSession> {
-    if (stopping) return Promise.reject(new Error("Go worker has been closed"));
-    if (session) return session;
+    if (stopping) {
+      return Promise.reject(new Error("Go worker has been closed"));
+    }
+    if (session) {
+      return session;
+    }
 
     const forget = () => {
-      if (session === opening) session = undefined;
+      if (session === opening) {
+        session = undefined;
+      }
     };
     const opening = Promise.resolve()
       .then(getBinary)
@@ -31,7 +40,10 @@ export function createWorker(getBinary: () => string | Promise<string>, module: 
 
   async function call(name: string, args: readonly unknown[]) {
     const codec = codecs.get(name);
-    if (!codec) throw new Error("Missing Go export " + name);
+    if (!codec) {
+      throw new Error("Missing Go export " + name);
+    }
+
     // Snapshot the original arguments before worker startup yields to the caller.
     const inputs = codec.encode(args);
     return codec.decode(await invokeWorker(await start(), name, inputs));

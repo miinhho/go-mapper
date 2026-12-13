@@ -9,5 +9,7 @@ const result = spawnSync(
   [resolve("node_modules/typescript/bin/tsc"), "--runExternalCode", ...process.argv.slice(2)],
   { stdio: "inherit", windowsHide: true },
 );
-if (result.error) throw result.error;
+if (result.error) {
+  throw result.error;
+}
 process.exitCode = result.status ?? 1;

@@ -51,7 +51,9 @@ test("rejects mixed sibling revisions and shares one worker on a stable rebuild"
             analyzed.resolve();
           });
           plugin.onLoad({ filter: /helper\.go$/ }, async () => {
-            if (!edit) return;
+            if (!edit) {
+              return;
+            }
             await analyzed.promise;
             await put("helper.go", helper() + "\nfunc Before() int32 { return 1 }\n");
             edit = false;

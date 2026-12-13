@@ -15,7 +15,10 @@ export async function connectClient(
   const { FileDescriptorProtoSchema } = await import("@bufbuild/protobuf/wkt");
   const descriptor = fromBinary(FileDescriptorProtoSchema, Buffer.from(module.schema, "base64"));
   const service = createFileRegistry(descriptor, () => undefined).getService("gomapper.Worker");
-  if (!service) throw new Error("Missing Go worker service");
+  if (!service) {
+    throw new Error("Missing Go worker service");
+  }
+
   const transport = createConnectTransport({
     httpVersion: "1.1",
     baseUrl,
@@ -26,7 +29,9 @@ export async function connectClient(
   const methods = new Map(module.signatures.map((signature, i) => [signature.name, service.methods[i]]));
   return async (name, input, signal) => {
     const method = methods.get(name);
-    if (method?.methodKind !== "unary") throw new Error("Missing unary Go method " + name);
+    if (method?.methodKind !== "unary") {
+      throw new Error("Missing unary Go method " + name);
+    }
 
     try {
       const { message } = await transport.unary(
@@ -39,7 +44,10 @@ export async function connectClient(
       // Proto2 defaults can be inherited. Missing nullable results are Go nil.
       return Object.hasOwn(message, "value") ? (message as Record<string, unknown>).value : undefined;
     } catch (error) {
-      if (error instanceof ConnectError) throw new Error(error.rawMessage, { cause: error });
+      if (error instanceof ConnectError) {
+        throw new Error(error.rawMessage, { cause: error });
+      }
+
       throw error;
     }
   };

@@ -22,6 +22,8 @@ export function runNode(
     timeout,
     windowsHide: true,
   });
-  if (result.error) throw result.error;
+  if (result.error) {
+    throw result.error;
+  }
   return result;
 }

@@ -11,12 +11,16 @@ export function bindPrebuilt(url: URL, module: WorkerModule) {
     worker = createWorker(() => binary, module);
     workers.set(binary, worker);
   }
+
   return worker.call;
 }
 
 process.once("beforeExit", async () => {
   const stopped = await Promise.allSettled([...workers.values()].map((worker) => worker.stop()));
+
   for (const result of stopped) {
-    if (result.status === "rejected") process.emitWarning(result.reason);
+    if (result.status === "rejected") {
+      process.emitWarning(result.reason);
+    }
   }
 });

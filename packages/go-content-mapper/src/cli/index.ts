@@ -13,10 +13,13 @@ try {
       help: { type: "boolean", short: "h" },
     },
   });
-  if (values.help) console.log(usage);
-  else if (positionals.length !== 1 || positionals[0] !== "build") throw new Error(usage);
-  else
+  if (values.help) {
+    console.log(usage);
+  } else if (positionals.length !== 1 || positionals[0] !== "build") {
+    throw new Error(usage);
+  } else {
     await buildProject({ project: values.project, rootDir: values["root-dir"], outDir: values["out-dir"] });
+  }
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));
   process.exitCode = 1;

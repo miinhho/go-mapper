@@ -1,4 +1,5 @@
 import type { RuntimeRules, Signature } from "./types/signature.js";
+
 export interface ModuleExports {
   names: string[];
   unsupported?: { name: string; reason: string }[];

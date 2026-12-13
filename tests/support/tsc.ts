@@ -10,7 +10,9 @@ export function startCompiler(args: string[]) {
 }
 
 export async function stop(child: ChildProcessWithoutNullStreams) {
-  if (child.exitCode !== null || child.signalCode !== null) return;
+  if (child.exitCode !== null || child.signalCode !== null) {
+    return;
+  }
   const closed = once(child, "close");
   child.kill();
   await closed;
@@ -51,7 +53,9 @@ export async function editor() {
   const send = (message: object) => writeMessage(child.stdin, { jsonrpc: "2.0", ...message });
   readMessages(child.stdout, (packet) => {
     const message = packet as Packet;
-    if (message.id === undefined) return;
+    if (message.id === undefined) {
+      return;
+    }
     if (message.method) {
       const result =
         message.method === "workspace/configuration" ? (message.params?.items?.map(() => null) ?? []) : null;
@@ -71,8 +75,11 @@ export async function editor() {
       pending.set(id, (message) => {
         clearTimeout(timer);
         pending.delete(id);
-        if (message.error) reject(new Error(message.error.message));
-        else resolve(message.result as T);
+        if (message.error) {
+          reject(new Error(message.error.message));
+        } else {
+          resolve(message.result as T);
+        }
       });
       send({ id, method, params });
     });

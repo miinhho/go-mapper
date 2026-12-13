@@ -9,7 +9,10 @@ import { analyzer } from "../compiler/workspace.js";
 
 function editorRequest(path: string, content: string) {
   const file = realpathSync(path);
-  if (readFileSync(file, "utf8") !== content) return { file, content };
+  if (readFileSync(file, "utf8") !== content) {
+    return { file, content };
+  }
+
   const directory = dirname(file);
   const work = process.env.GOWORK;
   const files = work && work !== "off" && work !== "auto" ? [work, work + ".sum"] : [];
@@ -30,14 +33,22 @@ export function startAnalyzer() {
   child.stdin.on("error", fail);
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity })[Symbol.asyncIterator]();
   async function send(input: ReturnType<typeof editorRequest>) {
-    if (failure) throw failure;
+    if (failure) {
+      throw failure;
+    }
+
     child.stdin.write(JSON.stringify(input) + "\n");
     const line = await lines.next();
-    if (line.done) throw failure ?? new Error("Go analyzer stopped before responding");
-    if (Buffer.byteLength(line.value) > 8 * 1024 * 1024)
+    if (line.done) {
+      throw failure ?? new Error("Go analyzer stopped before responding");
+    }
+    if (Buffer.byteLength(line.value) > 8 * 1024 * 1024) {
       throw new Error("Go analyzer output exceeds 8 MiB. Reduce exported types or split the package.");
+    }
+
     return JSON.parse(line.value) as MappedModule | { error: string };
   }
+
   return {
     async transform(file: string, content: string) {
       const input = editorRequest(file, content);
@@ -46,6 +57,7 @@ export function startAnalyzer() {
       if (input.revision && readFileSync(input.file, "utf8") !== content) {
         return send({ file: input.file, content });
       }
+
       return result;
     },
     close() {

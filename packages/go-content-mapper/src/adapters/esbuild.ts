@@ -13,15 +13,20 @@ const workerNamespace = "go-mapper-worker";
 
 async function makeWorkersExecutable({ outputs }: Metafile, workingDirectory: string) {
   const executables = new Set<string>();
+
   for (const output of Object.values(outputs)) {
     for (const dependency of output.imports) {
-      if (dependency.kind !== "file-loader") continue;
+      if (dependency.kind !== "file-loader") {
+        continue;
+      }
+
       const inputs = outputs[dependency.path]?.inputs ?? {};
       if (Object.keys(inputs).some((input) => input.startsWith(workerNamespace + ":"))) {
         executables.add(resolve(workingDirectory, dependency.path));
       }
     }
   }
+
   await Promise.all([...executables].map((file) => chmod(file, 0o755)));
 }
 
@@ -34,8 +39,9 @@ export function goModulePlugin(): Plugin {
         const workingDirectory = plugin.initialOptions.absWorkingDir ?? process.cwd();
         plugin.initialOptions.metafile = true;
         plugin.onEnd(async (result) => {
-          if (!result.errors.length && result.metafile)
+          if (!result.errors.length && result.metafile) {
             await makeWorkersExecutable(result.metafile, workingDirectory);
+          }
         });
       }
 

@@ -43,10 +43,15 @@ function makeRevision(analysis: RuntimeRevision): Revision {
 }
 
 async function dispose(revision: Revision) {
-  if (!revisions.delete(revision)) return;
+  if (!revisions.delete(revision)) {
+    return;
+  }
+
   await revision.worker.stop();
   const artifact = await revision.artifact?.catch(() => undefined);
-  if (artifact) await artifact.remove();
+  if (artifact) {
+    await artifact.remove();
+  }
 }
 
 function retire(revision: Revision) {
@@ -68,27 +73,40 @@ process.once("beforeExit", () => {
 export function bind({ path, stamp, module }: { path: string; stamp: string; module: RuntimeMetadata }) {
   const file = realpathSync(path);
   const key = JSON.stringify([dirname(file), module.package]);
-  if (!packages.has(key)) packages.set(key, makeRevision({ file, module, stamp }));
+  if (!packages.has(key)) {
+    packages.set(key, makeRevision({ file, module, stamp }));
+  }
 
   const current = () => {
     const previous = packages.get(key);
-    if (previous && previous.stamp === packageStamp(file, previous.dependencies)) return previous;
+    if (previous && previous.stamp === packageStamp(file, previous.dependencies)) {
+      return previous;
+    }
+
     const updated = analyzeRevision(file, previous?.dependencies);
     const revision = makeRevision(updated);
     packages.set(key, revision);
-    if (previous) retire(previous);
+    if (previous) {
+      retire(previous);
+    }
+
     return revision;
   };
 
   const call = async (name: string, args: readonly unknown[]) => {
     const revision = current();
-    if (revision.files.get(name) !== file) throw new Error("Go export changed: " + name);
+    if (revision.files.get(name) !== file) {
+      throw new Error("Go export changed: " + name);
+    }
+
     revision.active += 1;
     try {
       return await revision.worker.call(name, args);
     } finally {
       revision.active -= 1;
-      if (revision.retired) retire(revision);
+      if (revision.retired) {
+        retire(revision);
+      }
     }
   };
 
@@ -96,7 +114,10 @@ export function bind({ path, stamp, module }: { path: string; stamp: string; mod
     const revision = current();
     const session = await revision.worker.start();
     const artifact = await revision.artifact;
-    if (!artifact) throw new Error("Missing Go worker build");
+    if (!artifact) {
+      throw new Error("Missing Go worker build");
+    }
+
     const { buildMs, binaryBytes } = artifact;
     return { buildMs, startupMs: session.startupMs, binaryBytes };
   };

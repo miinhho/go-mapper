@@ -12,7 +12,7 @@ allow:
 vendors:
   tools: { in: ["golang.org/x/tools/**", "golang.org/x/mod/**"] }
   protobuf: { in: "google.golang.org/protobuf/**" }
-  connect: { in: ["connectrpc.com/connect/v2", "connectrpc.com/connect/v2/**"] }
+  cgo: { in: "C" }
 
 components:
   command: { in: cmd/analyze }
@@ -24,6 +24,7 @@ components:
   schema: { in: internal/protobuf }
   codec: { in: internal/codec }
   binding: { in: internal/binding }
+  ipc: { in: internal/ipc }
   worker: { in: internal/worker }
 
 deps:
@@ -48,6 +49,8 @@ deps:
   binding:
     mayDependOn: [contract, codec]
     canUse: [protobuf]
+  ipc:
+    canUse: [cgo]
   worker:
-    mayDependOn: [binding, schema]
-    canUse: [connect]
+    mayDependOn: [binding, schema, ipc]
+    canUse: [protobuf]

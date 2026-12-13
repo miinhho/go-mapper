@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/types"
+	"os"
 	"path/filepath"
 	"slices"
 
@@ -88,12 +89,60 @@ func (s *Loader) Load(path string, content *string, revision string) (*Package, 
 	if err != nil {
 		return nil, nil, err
 	}
+	file, err := pkg.entry(path)
+	return pkg, file, err
+}
+
+func (pkg *Package) entry(path string) (*ast.File, error) {
 	if pkg.Name == "main" {
-		return nil, nil, fmt.Errorf("cannot import a Go main package: %s", path)
+		return nil, fmt.Errorf("cannot import a Go main package: %s", path)
 	}
 	file := pkg.files[path]
 	if file == nil {
-		return nil, nil, fmt.Errorf("file is excluded from the active Go build: %s", path)
+		return nil, fmt.Errorf("file is excluded from the active Go build: %s", path)
 	}
-	return pkg, file, nil
+	return file, nil
+}
+
+type Source struct {
+	Package *Package
+	File    *ast.File
+}
+
+// LoadWorkspace resolves all input packages in a single go/packages invocation.
+// A combined module graph may select a different dependency version, so using
+// the original per-file syntax trees here would not describe the final build.
+func LoadWorkspace(workfile string, files []string) ([]Source, error) {
+	paths := make([]string, len(files))
+	for i, file := range files {
+		paths[i] = filepath.Dir(file)
+	}
+	loaded, err := packages.Load(&packages.Config{
+		Dir:  filepath.Dir(workfile),
+		Mode: analysisMode,
+		Env:  append(os.Environ(), "GOWORK="+workfile),
+	}, paths...)
+	if err != nil {
+		return nil, err
+	}
+	byDir := make(map[string]*Package, len(loaded))
+	for _, p := range loaded {
+		if len(p.Errors) > 0 {
+			return nil, p.Errors[0]
+		}
+		byDir[p.Dir] = New(p)
+	}
+	result := make([]Source, len(files))
+	for i, path := range files {
+		pkg := byDir[paths[i]]
+		if pkg == nil {
+			return nil, fmt.Errorf("missing Go package for %s in worker workspace", path)
+		}
+		file, err := pkg.entry(path)
+		if err != nil {
+			return nil, err
+		}
+		result[i] = Source{pkg, file}
+	}
+	return result, nil
 }

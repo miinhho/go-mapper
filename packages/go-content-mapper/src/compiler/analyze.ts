@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { dirname } from "node:path";
 import type { AnalyzedModule, MappedModule, RuntimeMetadata, SourceDependencies } from "../contract.js";
-import { analyzer } from "./workspace.js";
+import { analyzer, goEnvironment } from "./workspace.js";
 import { packageStamp } from "./sources.js";
 
 interface AnalysisOptions {
@@ -24,6 +24,7 @@ function invokeAnalyzer(file: string, options: AnalysisOptions & { dependenciesO
   try {
     output = execFileSync(analyzer(), [], {
       cwd: dirname(file),
+      env: goEnvironment(),
       maxBuffer,
       encoding: "utf8",
       input: JSON.stringify({ file, ...options }),

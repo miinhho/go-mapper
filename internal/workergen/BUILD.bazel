@@ -1,0 +1,36 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "workergen",
+    srcs = [
+        "group.go",
+        "module.go",
+        "structs.go",
+        "workspace.go",
+    ],
+    embedsrcs = ["worker.go.tmpl"],
+    importpath = "github.com/miinhho/go-mapper/internal/workergen",
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//internal/analyzer",
+        "//internal/contract",
+        "//internal/protobuf",
+        "@org_golang_x_mod//modfile:go_default_library",
+    ],
+)
+
+go_test(
+    name = "workergen_test",
+    srcs = ["group_test.go"],
+    embed = [":workergen"],
+    deps = [
+        "//internal/analyzer",
+        "@org_golang_x_mod//modfile:go_default_library",
+    ],
+)
+
+filegroup(
+    name = "sources",
+    srcs = glob(["*.go", "*.go.tmpl"], exclude = ["*_test.go"]),
+    visibility = ["//visibility:public"],
+)

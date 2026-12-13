@@ -1,28 +1,41 @@
 import assert from "node:assert/strict";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+
 import { analyzeRevision } from "../packages/go-content-mapper/dist/compiler/analyze.js";
 import { executable } from "../packages/go-content-mapper/dist/compiler/workspace.js";
 import { buildWorker } from "../packages/go-content-mapper/dist/compiler/worker-build.js";
-import { createWorker } from "../packages/go-content-mapper/dist/runtime/worker-session.js";
-import { sampleCalls, source } from "./integration.ts";
-import { summarize, type Report } from "./report.ts";
-import { command, makeReport, goCount, goDurationMs, options, parseGo, save } from "./runner.ts";
 
-const root = resolve(".go-mapper", "bench");
+import { openPrebuilt, sampleCalls } from "./integration/calls.ts";
+import { summarize, type Report } from "./core/report.ts";
+import {
+  callsFixture,
+  command,
+  makeReport,
+  goCount,
+  goDurationMs,
+  options,
+  save,
+  workspace,
+} from "./core/runner.ts";
+import { parseGo } from "./core/go-output.ts";
+
+const root = resolve(workspace, ".go-mapper", "bench");
 const host = makeReport("pair");
 assert.match(host.revision, /^[a-f0-9]{40}$/, "Snapshot and compare from a clean checkout");
-const revision = analyzeRevision(source);
+const revision = analyzeRevision(callsFixture);
 const workload = {
   bench: command("git", "rev-parse", "HEAD:bench"),
   client: command("git", "rev-parse", "HEAD:packages/go-content-mapper/src"),
-  lock: command("git", "rev-parse", "HEAD:package-lock.json"),
+  native: command("git", "rev-parse", "HEAD:native"),
+  modules: command("git", "rev-parse", "HEAD:MODULE.bazel"),
+  lock: command("git", "rev-parse", "HEAD:pnpm-lock.yaml"),
   schema: revision.module.schema,
   environment: host.environment,
 };
 
 function paths(id: string) {
-  assert.match(id, /^[a-f0-9]{40}$/, "Use the full commit ID printed by make bench-snapshot");
+  assert.match(id, /^[a-f0-9]{40}$/, "Use the full commit ID printed by the benchmark snapshot command");
   const dir = resolve(root, id);
   return {
     dir,
@@ -51,7 +64,7 @@ function load(id: string) {
   assert.deepEqual(
     JSON.parse(readFileSync(files.manifest, "utf8")),
     workload,
-    "Different benchmark, TS client, schema or host",
+    "Different benchmark, TS client, native runtime, build modules, schema or host",
   );
   const report: Report = { ...host, revision: id, samples: {} };
   return { files, report, raw: [] as string[] };
@@ -61,13 +74,13 @@ async function measure({ files, report, raw }: ReturnType<typeof load>) {
   const output = command(
     files.test,
     "-test.run=^$",
-    "-test.bench=^Benchmark(Binding|CodecEncode|ConnectHandler|Marshal|Unmarshal|Direct)$",
+    "-test.bench=^Benchmark(Binding|CodecEncode|ProtobufBinding|Marshal|Unmarshal|Direct)$",
     "-test.benchmem",
     "-test.benchtime=" + goDurationMs + "ms",
   );
   raw.push(output);
   const samples = parseGo(output, 1);
-  const worker = createWorker(() => files.worker, revision.module);
+  const worker = openPrebuilt(files.worker, revision.module);
   try {
     await worker.start();
     Object.assign(samples, await sampleCalls(worker.call, "prebuilt", options));

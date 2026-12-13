@@ -1,10 +1,7 @@
 package bench
 
 import (
-	"bytes"
-	"io"
-	"net/http"
-	"net/http/httptest"
+	"math"
 	"reflect"
 	"testing"
 
@@ -16,8 +13,6 @@ import (
 	"github.com/miinhho/go-mapper/internal/binding"
 	"github.com/miinhho/go-mapper/internal/codec"
 	"github.com/miinhho/go-mapper/internal/contract"
-	"github.com/miinhho/go-mapper/internal/protobuf"
-	"github.com/miinhho/go-mapper/internal/worker"
 )
 
 func BenchmarkDirect(b *testing.B) {
@@ -124,37 +119,42 @@ func BenchmarkUnmarshal(b *testing.B) {
 	}
 }
 
-// Includes dispatch, protobuf, binding and a fresh recorder per response.
-// Excludes socket I/O, HTTP parsing and the outer session middleware.
-func BenchmarkConnectHandler(b *testing.B) {
+// Measure the complete Go wire-to-wire call without transport or scheduling.
+func BenchmarkProtobufBinding(b *testing.B) {
 	for _, c := range wireCases() {
 		b.Run(c.name, func(b *testing.B) {
-			schema, err := protobuf.Schema([]contract.Signature{c.fn.Signature})
+			method := c.method(b)
+			bound, err := c.fn.Compile(method)
 			if err != nil {
 				b.Fatal(err)
 			}
-			router := http.NewServeMux()
-			if err := worker.MountConnect(router, []binding.Function{c.fn}, schema); err != nil {
-				b.Fatal(err)
-			}
-			data, err := proto.Marshal(c.request(b, c.method(b).Input()))
+			data, err := proto.Marshal(c.request(b, method.Input()))
 			if err != nil {
 				b.Fatal(err)
 			}
-			req := httptest.NewRequest(http.MethodPost, "/gomapper.Worker/Call0", bytes.NewReader(data))
-			req.Header.Set("Content-Type", "application/proto")
-			req.Header.Set("Connect-Protocol-Version", "1")
 
-			var rec *httptest.ResponseRecorder
+			ctx := b.Context()
+			decode := proto.UnmarshalOptions{AllowPartial: true}
+			encode := proto.MarshalOptions{AllowPartial: true, UseCachedSize: true}
+			var reply []byte
 			for b.Loop() {
-				req.Body = io.NopCloser(bytes.NewReader(data))
-				rec = httptest.NewRecorder()
-				router.ServeHTTP(rec, req)
-				if rec.Code != http.StatusOK {
-					b.Fatal(rec.Code, rec.Body.String())
+				input := bound.NewRequest()
+				if err := decode.Unmarshal(data, input); err != nil {
+					b.Fatal(err)
+				}
+				output, err := bound.Invoke(ctx, input)
+				if err != nil {
+					b.Fatal(err)
+				}
+				if encode.Size(output) > math.MaxInt32 {
+					b.Fatal("response exceeds payload limit")
+				}
+				reply, err = encode.Marshal(output)
+				if err != nil {
+					b.Fatal(err)
 				}
 			}
-			c.checkResponse(b, rec.Body.Bytes())
+			c.checkResponse(b, reply)
 		})
 	}
 }

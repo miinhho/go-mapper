@@ -1,0 +1,136 @@
+load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
+
+# gazelle:prefix github.com/miinhho/go-mapper
+load("@npm//:defs.bzl", "npm_link_all_packages")
+load("@npm//:typescript/package_json.bzl", typescript = "bin")
+load("@npm//:vitest/package_json.bzl", vitest = "bin")
+
+npm_link_all_packages(name = "node_modules")
+
+exports_files(["tsconfig.json"])
+
+typescript.tsc_binary(
+    name = "tsc",
+    visibility = ["//visibility:public"],
+)
+
+exports_files([
+    "go.mod",
+    "go.sum",
+])
+
+filegroup(
+    name = "go_sources",
+    srcs = [
+        "go.mod",
+        "go.sum",
+        "//cmd/analyze:sources",
+        "//internal/analyzer:sources",
+        "//internal/binding:sources",
+        "//internal/codec:sources",
+        "//internal/contract:sources",
+        "//internal/ipc:sources",
+        "//internal/mapper:sources",
+        "//internal/protobuf:sources",
+        "//internal/typescript:sources",
+        "//internal/worker:sources",
+        "//internal/workergen:sources",
+    ],
+    visibility = ["//packages/go-content-mapper:__pkg__"],
+)
+
+js_library(
+    name = "test_sources",
+    srcs = glob(
+        [
+            "tests/**",
+            "examples/fastify/**",
+            "bench/**/*.ts",
+            "stress/**/*.ts",
+            "bench/fixture/*.go",
+            "bench/fixture/groups/**",
+            "stress/fixture/*.go",
+        ],
+        exclude = [
+            "examples/fastify/node_modules/**",
+            "examples/fastify/dist/**",
+        ],
+    ) + [
+        "go.mod",
+        "go.sum",
+        "package.json",
+        "tools/typecheck.ts",
+        "tsconfig.json",
+        "vitest.config.ts",
+        "//tools/release:verify_ts",
+    ],
+)
+
+_TEST_DATA = [
+    ":test_sources",
+    "//native/bindings/node:mapper",
+    ":node_modules",
+    "//packages/go-content-mapper:compile",
+    "//packages/go-content-mapper:go_sources",
+    "//packages/go-content-mapper:runtime_files",
+    "//packages/go-content-mapper:manifest",
+    "//packages/go-content-mapper:node_modules",
+]
+
+[vitest.vitest_test(
+    name = name,
+    size = "large",
+    timeout = "long",
+    args = ["run"] + args,
+    data = _TEST_DATA,
+    include_types = True,
+    tags = ["requires-network"],
+) for name, args in [
+    (
+        "unit",
+        ["tests/unit"],
+    ),
+    (
+        "types",
+        ["--typecheck.only"],
+    ),
+    (
+        "e2e",
+        ["tests/integration/"],
+    ),
+]]
+
+typescript.tsc_test(
+    name = "check",
+    args = [
+        "--noEmit",
+        "--runExternalCode",
+    ],
+    data = _TEST_DATA,
+    include_types = True,
+)
+
+ts_config(
+    name = "tsconfig",
+    src = "tsconfig.json",
+    visibility = ["//visibility:public"],
+)
+
+exports_files([
+    "LICENSE",
+    "README.md",
+])
+
+[js_binary(
+    name = name,
+    data = _TEST_DATA + (["//bench/native:echo"] if name == "bench" else []),
+    entry_point = entry,
+    env = {"GO_MAPPER_BAZEL_MODE": "$(COMPILATION_MODE)"},
+    node_options = ["--expose-gc"] if name == "stress" else [],
+    tags = ["manual"],
+) for name, entry in [
+    ("bench", "bench/run.ts"),
+    ("bench-pair", "bench/pair.ts"),
+    ("stress", "stress/run.ts"),
+]]

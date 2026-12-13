@@ -1,0 +1,6 @@
+.go-mapper
+node_modules
+packages/go-content-mapper/node_modules
+examples/fastify/node_modules
+dist
+packages/go-content-mapper/dist

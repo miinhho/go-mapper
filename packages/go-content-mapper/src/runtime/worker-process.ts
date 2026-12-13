@@ -1,24 +1,21 @@
+import { resolveTimeouts, type TimeoutDefaults } from "../settings.js";
 import type { Writable } from "node:stream";
 import { spawn, type ChildProcessByStdio } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { mkdtemp, rm, rmdir } from "node:fs/promises";
-import { Agent } from "node:http";
+import { access, mkdtemp, rm, rmdir } from "node:fs/promises";
 import { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { openClient, type NativeClient } from "../platform/binding.js";
+import { nativeDirectory, workerEnvironment } from "../platform/platform.js";
 
 export type WorkerClient = (
   name: string,
   args: Record<string, unknown>,
   signal: AbortSignal,
 ) => Promise<unknown>;
-export type ClientFactory = (
-  baseUrl: string,
-  agent: Agent,
-  authorization: string,
-) => WorkerClient | Promise<WorkerClient>;
+export type ClientFactory = (client: NativeClient) => WorkerClient;
 
 export interface WorkerSession {
   pid?: number;
@@ -26,27 +23,14 @@ export interface WorkerSession {
   send: WorkerClient;
   stop(): Promise<void>;
   startupMs: number;
-}
-
-const startupTimeoutMs = 10_000;
-const callTimeoutMs = 10_000;
-const disconnectCodes = new Set(["ECONNREFUSED", "ECONNRESET", "EPIPE", "ERR_STREAM_PREMATURE_CLOSE"]);
-
-function disconnected(error: unknown): boolean {
-  for (let cause = error; cause instanceof Error; cause = cause.cause) {
-    if ("code" in cause && typeof cause.code === "string" && disconnectCodes.has(cause.code)) {
-      return true;
-    }
-  }
-
-  return false;
+  callTimeoutMs: number;
 }
 
 function monitor(
   child: ChildProcessByStdio<Writable, null, null>,
   controller: AbortController,
-  agent: Agent,
   onExit: () => void,
+  shutdownMs: number,
 ) {
   child.stdin.on("error", () => {});
   let failure: Error | undefined;
@@ -57,7 +41,6 @@ function monitor(
     child.once("close", (code, signal) => {
       failure ??= new Error("Go worker stopped (" + (signal ?? code) + ")");
       controller.abort(failure);
-      agent.destroy();
       onExit();
       done();
     });
@@ -65,12 +48,15 @@ function monitor(
   const shutdown = async () => {
     child.ref();
     child.stdin.end();
-    const watchdog = setTimeout(() => child.kill(), 2_000);
+    // Go package init can block before the stdin watcher starts and ignore SIGTERM.
+    const terminate = setTimeout(() => child.kill("SIGTERM"), Math.max(1, Math.floor(shutdownMs / 2)));
+    const force = setTimeout(() => child.kill("SIGKILL"), shutdownMs);
 
     try {
       await closed;
     } finally {
-      clearTimeout(watchdog);
+      clearTimeout(terminate);
+      clearTimeout(force);
     }
   };
   let stopping: Promise<void> | undefined;
@@ -85,25 +71,32 @@ function monitor(
   return { stop, checkFailure };
 }
 
-async function waitForAddress(ready: string, started: number, checkFailure: () => void) {
+async function waitForReady(
+  ready: string,
+  started: number,
+  checkFailure: () => void,
+  startupTimeoutMs: number,
+) {
   while (true) {
     checkFailure();
     try {
-      const address = readFileSync(ready, "utf8");
-      if (address) {
-        return address;
+      await access(ready);
+      if (performance.now() - started >= startupTimeoutMs) {
+        throw new Error("Go worker startup timed out");
       }
+      return;
     } catch (error) {
       if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) {
         throw error;
       }
     }
 
-    if (performance.now() - started > startupTimeoutMs) {
+    const remaining = startupTimeoutMs - (performance.now() - started);
+    if (remaining <= 0) {
       throw new Error("Go worker startup timed out");
     }
 
-    await delay(5);
+    await delay(Math.min(5, remaining));
   }
 }
 
@@ -111,36 +104,37 @@ export async function startWorker(
   binary: string,
   createClient: ClientFactory,
   onExit: () => void,
+  native = nativeDirectory(),
+  defaults?: TimeoutDefaults,
 ): Promise<WorkerSession> {
+  const timeouts = resolveTimeouts(defaults);
   const directory = await mkdtemp(join(tmpdir(), "go-mapper-session-"));
   const ready = join(directory, "ready");
-  const token = randomBytes(24).toString("hex");
-  const agent = new Agent({ keepAlive: true });
+  const service = "gomapper-" + randomBytes(24).toString("hex");
   const controller = new AbortController();
   const started = performance.now();
   const child = spawn(binary, [], {
     cwd: process.cwd(),
     windowsHide: true,
-    env: { ...process.env, GO_MAPPER_READY: ready, GO_MAPPER_TOKEN: token },
+    env: { ...workerEnvironment(native), GO_MAPPER_READY: ready, GO_MAPPER_SHM_NAME: service },
     stdio: ["pipe", "inherit", "inherit"],
   });
-  const { stop, checkFailure } = monitor(child, controller, agent, onExit);
+  const { stop, checkFailure } = monitor(child, controller, onExit, timeouts.shutdown);
 
   const removeReadiness = async () => {
     await rm(ready, { force: true });
-    await rm(ready + ".tmp", { force: true });
     await rmdir(directory);
   };
 
   let cleanupStarted = false;
 
   try {
-    const address = await waitForAddress(ready, started, checkFailure);
-    const startupMs = performance.now() - started;
-    const baseUrl = "http://" + address;
-    const authorization = "Bearer " + token;
-    const send = await createClient(baseUrl, agent, authorization);
+    await waitForReady(ready, started, checkFailure, timeouts.startup);
     checkFailure();
+    const startupMs = performance.now() - started;
+    const client = openClient(native, service);
+    controller.signal.addEventListener("abort", () => client.close(), { once: true });
+    const send = createClient(client);
     // Keep ownership until cleanup succeeds so a rejected startup cannot orphan the child.
     cleanupStarted = true;
     await removeReadiness();
@@ -150,7 +144,7 @@ export async function startWorker(
       child.stdin.unref();
     }
 
-    return { pid: child.pid, signal: controller.signal, send, stop, startupMs };
+    return { pid: child.pid, signal: controller.signal, send, stop, startupMs, callTimeoutMs: timeouts.call };
   } catch (error) {
     await stop();
     if (!cleanupStarted) {
@@ -171,15 +165,18 @@ export async function invokeWorker(
   const signal = AbortSignal.any([session.signal, deadline.signal]);
   const timer = setTimeout(() => {
     deadline.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError"));
-  }, callTimeoutMs).unref();
+  }, session.callTimeoutMs).unref();
 
   try {
     return await session.send(name, args, signal);
   } catch (error) {
-    // A deadline cancels this request only. Preserve the abort reason before classifying socket errors.
     signal.throwIfAborted();
-    // Invalidate a broken socket before the next call can reuse it.
-    if (disconnected(error)) {
+    // A failed event listener can close an idle client before its next call.
+    if (
+      error instanceof Error &&
+      "code" in error &&
+      (error.code === "GM_DISCONNECTED" || error.code === "GM_CLOSED")
+    ) {
       await session.stop();
     }
 

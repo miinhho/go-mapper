@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { analyzeRevision } from "../compiler/analyze.js";
+import { projectSettings } from "./settings.js";
 import { moduleSource } from "../compiler/module-source.js";
 import { executable } from "../compiler/workspace.js";
 import { WorkerBuild, prebuiltSource } from "./workers.js";
@@ -11,7 +11,10 @@ import { publishProject } from "./output.js";
 
 async function compile(bindings: Map<string, string>, root: string) {
   const assets = new Map<string, Buffer>();
-  const workers = new WorkerBuild();
+  const workers = new WorkerBuild(
+    projectSettings(root),
+    Array.from(bindings.values(), (path) => resolve(root, path)),
+  );
   const binaries = new Map<string, string>();
 
   async function binaryFor(id: string) {
@@ -28,18 +31,20 @@ async function compile(bindings: Map<string, string>, root: string) {
   }
 
   for (const [name, path] of bindings) {
-    const revision = analyzeRevision(resolve(root, path));
+    const { revision, id, offset } = workers.binding(resolve(root, path));
     const { module } = revision;
     if (!module.names.length) {
       assets.set(name, Buffer.from(moduleSource(module)));
       continue;
     }
 
-    const binary = await binaryFor(workers.register(revision));
+    const binary = await binaryFor(id);
     const source = prebuiltSource(
       revision,
       'import { bindPrebuilt } from "go-content-mapper/runtime";',
       JSON.stringify("./" + binary),
+      offset,
+      workers.settings.timeout,
     );
     assets.set(name, Buffer.from(source));
   }

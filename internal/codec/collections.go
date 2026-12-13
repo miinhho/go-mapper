@@ -21,8 +21,13 @@ func (p compiler) compileCollection(typ contract.Value, target reflect.Type, des
 		return p.compileMap(*typ.Element, target, desc, items)
 	}
 	array := typ.Kind == "array"
-	if array && typ.Length != nil && int64(target.Len()) != *typ.Length {
-		return conversion{}, fmt.Errorf("conflicting array length for %v", target)
+	if array {
+		if typ.Length == nil {
+			return conversion{}, fmt.Errorf("missing array length for %v", target)
+		}
+		if int64(target.Len()) != *typ.Length {
+			return conversion{}, fmt.Errorf("conflicting array length %d for %v", *typ.Length, target)
+		}
 	}
 	child, err := p.compileItem(*typ.Element, target.Elem(), items)
 	if err != nil {

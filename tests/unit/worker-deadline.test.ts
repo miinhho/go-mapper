@@ -12,6 +12,9 @@ function fixture() {
   const session = new AbortController();
   const stop = vi.fn(async () => {});
   const send: WorkerSession["send"] = async (name, _, signal) => {
+    if (name.startsWith("GM_")) {
+      throw Object.assign(new Error(name), { code: name });
+    }
     if (name === "Fail") {
       throw new Error("Go error");
     }
@@ -22,7 +25,7 @@ function fixture() {
     }
     return 30;
   };
-  const worker: WorkerSession = { signal: session.signal, send, stop, startupMs: 0 };
+  const worker: WorkerSession = { signal: session.signal, send, stop, startupMs: 0, callTimeoutMs: 10_000 };
   return { call: (name: string) => invokeWorker(worker, name, {}), session, stop };
 }
 
@@ -55,4 +58,16 @@ test("a deadline aborts only its pending call and worker shutdown releases other
   session.abort(reason);
   await later;
   expect(vi.getTimerCount()).toBe(0);
+});
+
+test.each([
+  ["GM_CLOSED", 1],
+  ["GM_DISCONNECTED", 1],
+  ["GM_CANCELED", 0],
+  ["GM_ERROR", 0],
+  ["GM_BUSY", 0],
+] as const)("retires the session only for terminal client failures (%s)", async (code, count) => {
+  const { call, stop } = fixture();
+  await expect(call(code)).rejects.toMatchObject({ code });
+  expect(stop).toHaveBeenCalledTimes(count);
 });

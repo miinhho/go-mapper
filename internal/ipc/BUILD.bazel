@@ -1,0 +1,19 @@
+load("@rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "ipc",
+    srcs = ["server.go"],
+    cdeps = ["//native:ipc"],
+    cgo = True,
+    importpath = "github.com/miinhho/go-mapper/internal/ipc",
+    visibility = ["//:__subpackages__"],
+)
+
+filegroup(
+    name = "sources",
+    srcs = glob(
+        ["*.go"],
+        exclude = ["*_test.go"],
+    ),
+    visibility = ["//visibility:public"],
+)

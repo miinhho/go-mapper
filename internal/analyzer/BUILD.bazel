@@ -1,0 +1,43 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "analyzer",
+    srcs = [
+        "dependencies.go",
+        "embed.go",
+        "exports.go",
+        "fields.go",
+        "loader.go",
+        "text.go",
+        "types.go",
+    ],
+    importpath = "github.com/miinhho/go-mapper/internal/analyzer",
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//internal/contract",
+        "@org_golang_x_tools//go/packages:go_default_library",
+    ],
+)
+
+go_test(
+    name = "analyzer_test",
+    srcs = [
+        "expansion_test.go",
+        "exports_test.go",
+        "fields_test.go",
+        "loader_test.go",
+        "text_test.go",
+        "types_test.go",
+    ],
+    embed = [":analyzer"],
+    deps = [
+        "//internal/contract",
+        "@org_golang_x_tools//go/packages:go_default_library",
+    ],
+)
+
+filegroup(
+    name = "sources",
+    srcs = glob(["*.go"], exclude = ["*_test.go"]),
+    visibility = ["//visibility:public"],
+)

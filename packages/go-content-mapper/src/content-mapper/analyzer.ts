@@ -4,8 +4,8 @@ import { readFileSync, realpathSync } from "node:fs";
 import { dirname } from "node:path";
 import { createInterface } from "node:readline";
 import type { MappedModule } from "../contract.js";
-import { packageStamp } from "../compiler/sources.js";
-import { analyzer } from "../compiler/workspace.js";
+import { buildSelection, packageStamp } from "../compiler/sources.js";
+import { analyzer, goEnvironment } from "../compiler/workspace.js";
 
 function editorRequest(path: string, content: string) {
   const file = realpathSync(path);
@@ -19,9 +19,12 @@ function editorRequest(path: string, content: string) {
   return { file, revision };
 }
 
-// The mapper serializes transforms, so there is only one outstanding response.
-export function startAnalyzer() {
-  const child = spawn(analyzer(), ["--editor"], { windowsHide: true, stdio: ["pipe", "pipe", "inherit"] });
+function openAnalyzer() {
+  const child = spawn(analyzer(), ["--editor"], {
+    env: goEnvironment(),
+    windowsHide: true,
+    stdio: ["pipe", "pipe", "inherit"],
+  });
   let failure: Error | undefined;
   const fail = (error: Error) => {
     failure ??= error;
@@ -47,19 +50,35 @@ export function startAnalyzer() {
     return JSON.parse(line.value) as MappedModule | { error: string };
   }
 
+  return { send, close: () => child.stdin.end() };
+}
+
+// The mapper serializes transforms. A child inherits its build flags at
+// spawn, so invalidating its cached declarations alone cannot change tags.
+export function startAnalyzer() {
+  let selection = buildSelection();
+  let session = openAnalyzer();
+
   return {
     async transform(file: string, content: string) {
+      const current = buildSelection();
+      if (current !== selection) {
+        session.close();
+        session = openAnalyzer();
+        selection = current;
+      }
+
       const input = editorRequest(file, content);
-      const result = await send(input);
+      const result = await session.send(input);
       // A save during packages.Load must not replace the requested editor snapshot.
       if (input.revision && readFileSync(input.file, "utf8") !== content) {
-        return send({ file: input.file, content });
+        return session.send({ file: input.file, content });
       }
 
       return result;
     },
     close() {
-      child.stdin.end();
+      session.close();
     },
   };
 }

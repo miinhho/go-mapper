@@ -2,36 +2,14 @@
   "name": "go-mapper",
   "private": true,
   "license": "MIT",
-  "workspaces": [
-    "packages/go-content-mapper"
-  ],
   "type": "module",
-  "scripts": {
-    "build": "npm run build --workspace go-content-mapper",
-    "build:release": "npm run build && node tools/pack.ts",
-    "pack:verify": "node tools/verify-pack.ts",
-    "bundle": "node packages/go-content-mapper/dist/cli/bundle.js build",
-    "check": "tsc --noEmit --runExternalCode",
-    "test": "npm run build && npm run test:built",
-    "test:built": "npm run test:unit && npm run test:e2e",
-    "test:unit": "vitest run tests/unit && npm run test:go",
-    "test:e2e": "vitest run tests/integration",
-    "test:types": "vitest run --typecheck.only",
-    "test:go": "go test ./internal/... ./cmd/... ./tests/...",
-    "bench": "npm run build && node bench/run.ts",
-    "format": "oxfmt && golangci-lint fmt",
-    "format:check": "oxfmt --check",
-    "lint": "npm run lint:code && npm run lint:arch",
-    "lint:code": "oxlint --deny-warnings && golangci-lint run",
-    "lint:arch": "go run github.com/fe3dback/go-arch-lint@v1.19.3 check",
-    "verify": "npm run lint:arch && npm run verify:code",
-    "verify:code": "npm run format:check && npm run lint:code && npm run build && npm run check && npm run test:types && npm run test:built"
-  },
   "devDependencies": {
+    "@bufbuild/protobuf": "2.17.0",
     "@swc/cli": "0.8.2",
     "@swc/core": "1.16.30",
     "@types/node": "24.19.5",
     "esbuild": "0.28.2",
+    "go-content-mapper": "workspace:*",
     "oxfmt": "0.82.0",
     "oxlint": "1.97.0",
     "typescript": "7.1.1-rc",
@@ -39,5 +17,6 @@
   },
   "engines": {
     "node": ">=24.13.1"
-  }
+  },
+  "packageManager": "pnpm@10.34.10"
 }

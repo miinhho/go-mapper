@@ -1,6 +1,8 @@
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
+// Deployment tests run with an empty PATH. Bazel's Node wrapper needs a shell.
+export const node = process.env.JS_BINARY__NODE_BINARY ?? process.execPath;
 export const root = fileURLToPath(new URL("../../", import.meta.url));
 export const compiler = fileURLToPath(new URL("../../node_modules/typescript/bin/tsc", import.meta.url));
 export const bundleCli = fileURLToPath(
@@ -15,7 +17,7 @@ export function runNode(
     timeout = 120_000,
   }: { cwd?: string; env?: NodeJS.ProcessEnv; timeout?: number } = {},
 ) {
-  const result = spawnSync(process.execPath, args, {
+  const result = spawnSync(node, args, {
     cwd,
     env,
     encoding: "utf8",

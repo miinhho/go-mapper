@@ -9,48 +9,11 @@ permissions:
   contents: read
 
 jobs:
-  architecture:
-    name: Go architecture
+  lint:
+    name: Format and lint
+    env:
+      CGO_CPPFLAGS: -I${{ github.workspace }}/native/include
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@v6
-        with:
-          go-version: "1.27.x"
-      - run: make lint-arch
-
-  race:
-    name: Go race detector
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@v6
-        with:
-          go-version: "1.27.x"
-      - run: make race
-
-  checks:
-    name: ${{ matrix.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: Format & lint
-            target: lint
-          - name: Unit tests
-            target: test-unit
-          - name: Type tests
-            target: test-types
-          - name: E2E tests
-            target: test-e2e
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
         with:
@@ -58,17 +21,54 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: "24"
-          cache: npm
+          package-manager-cache: false
       - uses: actions/setup-go@v6
         with:
           go-version: "1.27.x"
       - uses: golangci/golangci-lint-action@v9
-        if: matrix.target == 'lint'
         with:
           version: v2.16.0
           install-only: true
-      - run: npm ci
-      - if: matrix.target == 'lint'
-        run: npm run format:check && npm run lint:code
-      - if: matrix.target != 'lint'
-        run: make ${{ matrix.target }}
+      - uses: pnpm/action-setup@v4
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec oxfmt --check
+      - run: pnpm exec oxlint --deny-warnings
+      - run: golangci-lint run
+      - run: go run github.com/fe3dback/go-arch-lint@v1.19.3 check
+
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Unit tests
+            targets: //:unit //native/tests:unit //internal/...
+          - name: Type tests
+            targets: //:check //:types
+          - name: E2E tests
+            targets: -c opt //:e2e //tools/release:verify
+          - name: Go race detector
+            targets: --@rules_go//go/config:race //internal/binding:binding_test //internal/codec:codec_test //internal/worker:worker_test
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.27.x"
+      - uses: bazel-contrib/setup-bazel@0.19.2
+        with:
+          bazelisk-cache: true
+          repository-cache: true
+          disk-cache: ${{ matrix.name }}
+      - run: |
+          export GOROOT="$(go env GOROOT)"
+          export npm_execpath="$(npm root -g)/npm/bin/npm-cli.js"
+          bazel test ${{ matrix.targets }}

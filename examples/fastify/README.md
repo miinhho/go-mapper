@@ -8,8 +8,7 @@ records containing quoted newlines.
 From the repository root, build the local package and install the example.
 
 ```sh
-npm ci
-npm run build
+bazel build //packages/go-content-mapper:pkg
 cd examples/fastify
 npm ci
 npm run dev

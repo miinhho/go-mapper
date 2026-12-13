@@ -1,0 +1,6 @@
+packages:
+  - packages/go-content-mapper
+
+allowBuilds:
+  "@swc/core": true
+  esbuild: true

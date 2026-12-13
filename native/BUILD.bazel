@@ -1,0 +1,48 @@
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_shared_library.bzl", "cc_shared_library")
+
+cc_library(
+    name = "ipc",
+    srcs = [
+        "src/client.cpp",
+        "src/events.cpp",
+        "src/events.hpp",
+        "src/server.cpp",
+        "src/service.hpp",
+    ],
+    hdrs = [
+        "include/go_mapper/ipc.h",
+        "include/go_mapper/trace.hpp",
+    ],
+    implementation_deps = ["@iceoryx2//:iceoryx2-cxx-static"],
+    # System libraries for iceoryx2's static Rust FFI (iceoryx2-c/CMakeLists.txt).
+    linkopts = select({
+        "@platforms//os:linux": [
+            "-ldl",
+            "-lm",
+            "-pthread",
+            "-lrt",
+        ],
+        "@platforms//os:windows": [
+            "-DEFAULTLIB:bcrypt",
+            "-DEFAULTLIB:ntdll",
+            "-DEFAULTLIB:psapi",
+            "-DEFAULTLIB:synchronization",
+            "-DEFAULTLIB:userenv",
+            "-DEFAULTLIB:ws2_32",
+            "-DEFAULTLIB:wsock32",
+        ],
+        "//conditions:default": [],
+    }),
+    local_defines = ["GM_IPC_EXPORTS"],
+    strip_include_prefix = "include",
+    visibility = ["//visibility:public"],
+)
+
+cc_shared_library(
+    name = "gomapper_ipc",
+    visibility = ["//visibility:public"],
+    deps = [":ipc"],
+)
+
+exports_files(["include/go_mapper/ipc.h"])

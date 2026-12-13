@@ -37,8 +37,10 @@ func TestSharedCodec(t *testing.T) {
 	pointer := contract.Value{Kind: "pointer", Element: &contract.Value{Kind: "uint8"}}
 	rows := contract.Value{Kind: "slice", Element: &pointer}
 	typ := contract.Value{Kind: "struct", Fields: []contract.Field{
-		{Name: "rows", GoName: "Rows", Value: contract.Value{Kind: "map", Element: &rows}},
-		{Name: "data", GoName: "Data", Value: contract.Value{Kind: "array", Element: &contract.Value{Kind: "bytes"}}},
+		{Name: "Rows", GoName: "Rows", Index: []int{1}, Value: contract.Value{Kind: "map", Element: &rows}},
+		{Name: "Data", GoName: "Data", Index: []int{2}, Value: contract.Value{
+			Kind: "array", Length: new(int64(2)), Element: &contract.Value{Kind: "bytes"},
+		}},
 	}}
 	field := fieldFor(t, typ)
 	c, err := Compile(typ, reflect.TypeFor[record](), field)
@@ -86,7 +88,9 @@ func TestSharedCodec(t *testing.T) {
 func TestRejectMismatchedContract(t *testing.T) {
 	type input struct{ Count int32 }
 	scalar := contract.Value{Kind: "int32"}
-	record := contract.Value{Kind: "struct", Fields: []contract.Field{{Name: "count", GoName: "Count", Value: scalar}}}
+	record := contract.Value{Kind: "struct", Fields: []contract.Field{
+		{Name: "Count", GoName: "Count", Index: []int{0}, Value: scalar},
+	}}
 	plain := fieldFor(t, scalar)
 	wrapped := fieldFor(t, record)
 	for _, tc := range []struct {
@@ -138,8 +142,35 @@ func TestRejectInvalidInput(t *testing.T) {
 	}
 }
 
-func TestFixedLength(t *testing.T) {
+func TestFixedArrayMetadata(t *testing.T) {
 	typ := contract.Value{Kind: "array", Element: &contract.Value{Kind: "int32"}}
+	target := reflect.TypeFor[[0]int32]()
+	field := fieldFor(t, typ)
+	if _, err := Compile(typ, target, field); err == nil || !strings.Contains(err.Error(), "missing array length") {
+		t.Fatalf("missing length on a zero-length array: %v", err)
+	}
+
+	typ.Length = new(int64(1))
+	if _, err := Compile(typ, target, field); err == nil || !strings.Contains(err.Error(), "conflicting array length") {
+		t.Fatalf("incorrect length on a zero-length array: %v", err)
+	}
+
+	typ.Length = new(int64(0))
+	c, err := Compile(typ, target, field)
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := dynamicpb.NewMessage(field.ContainingMessage())
+	if err := c.Encode(msg, reflect.ValueOf([0]int32{})); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := c.Decode(msg); err != nil || got.Interface() != [0]int32{} {
+		t.Fatalf("zero-length round trip = %v, %v", got, err)
+	}
+}
+
+func TestFixedLength(t *testing.T) {
+	typ := contract.Value{Kind: "array", Length: new(int64(2)), Element: &contract.Value{Kind: "int32"}}
 	field := fieldFor(t, typ)
 	c, err := Compile(typ, reflect.TypeFor[[2]int32](), field)
 	if err != nil {

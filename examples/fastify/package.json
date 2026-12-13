@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "fastify": "^5.0.0",
-    "go-content-mapper": "file:../../packages/go-content-mapper"
+    "go-content-mapper": "file:../../bazel-bin/packages/go-content-mapper/pkg"
   },
   "devDependencies": {
     "@types/node": "24.19.5",

@@ -1,0 +1,97 @@
+module(name = "go_mapper")
+
+bazel_dep(name = "rules_cc", version = "0.2.26")
+bazel_dep(name = "rules_go", version = "0.66.0")
+bazel_dep(name = "gazelle", version = "0.55.0")
+
+go_sdk = use_extension("@rules_go//go:extensions.bzl", "go_sdk")
+go_sdk.download(version = "1.27.1")
+
+go_deps = use_extension("@gazelle//:extensions.bzl", "go_deps")
+go_deps.from_file(go_mod = "//:go.mod")
+use_repo(go_deps, "org_golang_google_protobuf", "org_golang_x_mod", "org_golang_x_tools")
+
+bazel_dep(name = "aspect_rules_js", version = "3.6.1")
+bazel_dep(name = "aspect_rules_ts", version = "3.10.1")
+bazel_dep(name = "rules_nodejs", version = "6.7.7")
+bazel_dep(name = "bazel_lib", version = "3.7.0")
+
+node = use_extension("@rules_nodejs//nodejs:extensions.bzl", "node")
+node.toolchain(
+    include_headers = True,
+    node_version = "24.22.1",
+)
+use_repo(node, "nodejs_toolchains")
+
+pnpm = use_extension("@aspect_rules_js//npm:extensions.bzl", "pnpm")
+pnpm.pnpm(
+    name = "pnpm",
+    pnpm_version = "10.34.10",
+    pnpm_version_integrity = "sha512-0/VP2B0ZRYbSINWus5ieYnqjzQrYomFiuuKkpuCkF41emQVtjTP2MDSwYz2pQsf1n4Q7q6Nxapg3qCbJqqAeSg==",
+)
+use_repo(pnpm, "pnpm", "pnpm__links")
+
+npm = use_extension("@aspect_rules_js//npm:extensions.bzl", "npm")
+npm.npm_translate_lock(
+    name = "npm",
+    data = [
+        "//:package.json",
+        "//:pnpm-workspace.yaml",
+        "//packages/go-content-mapper:package.json",
+    ],
+    pnpm_lock = "//:pnpm-lock.yaml",
+    verify_node_modules_ignored = "//:.bazelignore",
+)
+use_repo(npm, "npm")
+
+bazel_dep(name = "platforms", version = "1.1.0")
+bazel_dep(name = "iceoryx2", version = "0.9.2")
+bazel_dep(name = "googletest", version = "1.17.0.bcr.2")
+bazel_dep(name = "bazel_skylib", version = "1.9.2")
+bazel_dep(name = "rules_rust", version = "0.68.1")
+bazel_dep(name = "rules_rust_bindgen", version = "0.68.1")
+bazel_dep(name = "toolchains_llvm", version = "1.5.0")
+
+llvm = use_extension("@toolchains_llvm//toolchain/extensions:llvm.bzl", "llvm")
+llvm.toolchain(llvm_version = "17.0.6")
+use_repo(llvm, "llvm_toolchain_llvm")
+
+rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
+rust.toolchain(
+    edition = "2024",
+    versions = ["1.85.0"],
+)
+use_repo(rust, "rust_toolchains")
+
+register_toolchains("@rust_toolchains//:all", "//tools/bindgen:bindgen_toolchain")
+
+bazel_dep(name = "node_addon_api", version = "8.9.0")
+
+# Node's Windows distribution omits C headers and its import library.
+http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
+
+http_archive(
+    name = "node_win_headers",
+    build_file = "//native/bindings/node:headers.BUILD.bazel",
+    sha256 = "322e0a27db9088093ab8347bdc8c7e0aaa21dc9ed548390bf06b394494c09267",
+    strip_prefix = "node-v24.22.1",
+    urls = ["https://nodejs.org/dist/v24.22.1/node-v24.22.1-headers.tar.gz"],
+)
+
+http_file(
+    name = "node_win_x64",
+    downloaded_file_path = "node.lib",
+    sha256 = "a0a84aa03917b578d286010b7521837e9ff1136ffb2e4a406c14316c33fd06f7",
+    urls = ["https://nodejs.org/dist/v24.22.1/win-x64/node.lib"],
+)
+
+http_file(
+    name = "node_win_arm64",
+    downloaded_file_path = "node.lib",
+    sha256 = "2c0c3215d59c09d7c136da4949696dae121a299e9bdfc64cd9130a58610af63d",
+    urls = ["https://nodejs.org/dist/v24.22.1/win-arm64/node.lib"],
+)
+
+bazel_dep(name = "jq.bzl", version = "0.8.0")

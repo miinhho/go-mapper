@@ -1,0 +1,79 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@aspect_rules_js//npm:defs.bzl", "npm_package")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
+load("@bazel_lib//lib:copy_to_directory.bzl", "copy_to_directory")
+load("@npm//:defs.bzl", "npm_link_all_packages")
+
+npm_link_all_packages(name = "node_modules")
+
+ts_project(
+    name = "compile",
+    srcs = glob(["src/**/*.ts"]) + ["package.json"],
+    declaration = True,
+    extends = "//:tsconfig",
+    out_dir = "dist",
+    root_dir = "src",
+    # The pinned TypeScript 7 compiler runs natively, without the JS compiler API.
+    supports_workers = 0,
+    transpiler = "tsc",
+    tsc = "//:tsc",
+    tsc_worker = "//:tsc",
+    tsconfig = "tsconfig.json",
+    validate = False,
+    validator = "//:tsc",
+    visibility = ["//visibility:public"],
+    deps = [
+        ":node_modules/@bufbuild/protobuf",
+        ":node_modules/es-module-lexer",
+        ":node_modules/get-tsconfig",
+        "//:node_modules/@types/node",
+        "//:node_modules/esbuild",
+        "//:node_modules/typescript",
+    ],
+)
+
+copy_to_directory(
+    name = "go_sources",
+    srcs = [
+        "//:go_sources",
+        "//cmd/analyze",
+    ],
+    out = "dist/go",
+    replace_prefixes = {"cmd/analyze/analyze_/analyze": "bin/analyzer"},
+    root_paths = [""],
+    visibility = ["//visibility:public"],
+)
+
+npm_package(
+    name = "pkg",
+    srcs = [
+        "package.json",
+        ":compile",
+        ":go_sources",
+        ":runtime_files",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+js_library(
+    name = "manifest",
+    srcs = ["package.json"],
+    visibility = ["//:__pkg__"],
+)
+
+exports_files(["package.json"])
+
+copy_to_directory(
+    name = "runtime_files",
+    srcs = [
+        "//native:gomapper_ipc",
+        "//native:include/go_mapper/ipc.h",
+        "//native/bindings/node:mapper",
+    ],
+    out = "dist/native",
+    root_paths = [
+        "native",
+        "native/bindings/node",
+    ],
+    visibility = ["//visibility:public"],
+)

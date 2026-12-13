@@ -2,12 +2,13 @@ import { spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, rmdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, expect, onTestFinished, test, vi } from "vitest";
+import { afterEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { publishBundle } from "../../packages/go-content-mapper/dist/build/publish-bundle.js";
+import { publishProject } from "../../packages/go-content-mapper/dist/build/output.js";
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const fs = await importOriginal<typeof import("node:fs/promises")>();
-  return { ...fs, rename: vi.fn(fs.rename), rmdir: vi.fn(fs.rmdir) };
+  return { ...fs, rename: vi.fn(fs.rename), rmdir: vi.fn(fs.rmdir), rm: vi.fn(fs.rm) };
 });
 
 const fs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
@@ -24,112 +25,165 @@ async function simulateExitedOwner(lock: string) {
   await rename(join(lock, token), join(lock, token.replace(`-${process.pid}-`, `-${child.pid}-`)));
 }
 
-async function fixture() {
-  const parent = await realpath(tmpdir());
-  const root = await mkdtemp(join(parent, "go-mapper-publish-"));
-  onTestFinished(async () => {
-    expect(dirname(await realpath(root))).toBe(parent);
-    await rm(root, { recursive: true, force: true });
+describe.each(["standalone", "bundle"])("%s publication", (kind) => {
+  async function fixture() {
+    const parent = await realpath(tmpdir());
+    const root = await mkdtemp(join(parent, "go-mapper-publish-"));
+    const standalone = kind === "standalone";
+    const main = join(root, "main.js");
+    if (standalone) {
+      await writeFile(main, "app code");
+    }
+    onTestFinished(async () => {
+      expect(dirname(await realpath(root))).toBe(parent);
+      try {
+        if (standalone) {
+          expect(await readFile(main, "utf8")).toBe("app code");
+        }
+      } finally {
+        await fs.rm(root, { recursive: true, force: true });
+      }
+    });
+    const out = join(root, standalone ? ".go" : "app");
+    const lock = standalone ? join(root, ".go-mapper-lock") : out + ".go-mapper-lock";
+    const previous = join(lock, "previous");
+    const entry = standalone ? "register.mjs" : "app.mjs";
+    const publish = (text: string) =>
+      standalone
+        ? publishProject(root, new Map([[entry, Buffer.from(text)]]))
+        : publishBundle(out, [{ path: join(out, entry), contents: Buffer.from(text), text, hash: "" }]);
+    const app = (directory = out) => readFile(join(directory, entry), "utf8");
+    await publish("original");
+    return { root, out, lock, previous, publish, app, entry };
+  }
+
+  const clean = kind === "standalone" ? [".go", "main.js"] : ["app"];
+  test("replaces a current-format output and removes temporary directories", async () => {
+    const { root, publish, app } = await fixture();
+    await publish("replacement");
+    expect(await app()).toBe("replacement");
+    expect((await readdir(root)).sort()).toEqual(clean);
   });
-  const out = join(root, "app");
-  const lock = out + ".go-mapper-lock";
-  const previous = join(lock, "previous");
-  const publish = (text: string) =>
-    publishBundle(out, [{ path: join(out, "app.mjs"), contents: Buffer.from(text), text, hash: "" }]);
-  const app = (directory = out) => readFile(join(directory, "app.mjs"), "utf8");
-  await publish("original");
-  return { root, out, lock, previous, publish, app };
-}
 
-test("replaces a current-format bundle and removes temporary directories", async () => {
-  const { root, publish, app } = await fixture();
-  await publish("replacement");
-  expect(await app()).toBe("replacement");
-  expect(await readdir(root)).toEqual(["app"]);
-});
-
-test("restores the previous bundle when installation fails", async () => {
-  const { root, publish, app } = await fixture();
-  vi.mocked(rename).mockImplementationOnce(fs.rename).mockRejectedValueOnce(new Error("install failed"));
-  await expect(publish("replacement")).rejects.toThrow("install failed");
-  expect(await app()).toBe("original");
-  expect(await readdir(root)).toEqual(["app"]);
-});
-
-test("reports the retained bundle after failed rollback and recovers a dead publisher", async () => {
-  const { out, lock, previous, publish, app } = await fixture();
-  vi.mocked(rename)
-    .mockImplementationOnce(fs.rename)
-    .mockRejectedValueOnce(new Error("install failed"))
-    .mockRejectedValueOnce(new Error("rollback failed"));
-  await expect(publish("replacement")).rejects.toThrow("Previous bundle retained at " + previous);
-  expect(await app(previous)).toBe("original");
-  await expect(readdir(out)).rejects.toMatchObject({ code: "ENOENT" });
-
-  await simulateExitedOwner(lock);
-  vi.mocked(rename).mockClear();
-  await publish("recovered");
-  expect(rename).toHaveBeenCalledWith(previous, out);
-  expect(await app()).toBe("recovered");
-});
-
-test("warns without rejecting a committed bundle when lock cleanup fails", async () => {
-  const { app, publish, lock } = await fixture();
-  const warning = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
-  vi.mocked(rmdir).mockRejectedValueOnce(new Error("busy lock"));
-  await publish("replacement");
-  expect(await app()).toBe("replacement");
-  expect(warning).toHaveBeenCalledWith(expect.stringContaining(lock));
-});
-
-test("preserves the installed bundle when backup cleanup fails", async () => {
-  const { app, publish, previous, lock, out } = await fixture();
-  const warning = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
-  vi.mocked(rename)
-    .mockImplementationOnce(fs.rename)
-    .mockImplementationOnce(fs.rename)
-    .mockRejectedValueOnce(new Error("busy backup"));
-  await publish("replacement");
-  expect(await app()).toBe("replacement");
-  expect(await app(previous)).toBe("original");
-  expect(warning).toHaveBeenCalledWith(expect.stringContaining(previous));
-
-  await simulateExitedOwner(lock);
-  await rename(out, out + "-saved");
-  await mkdir(out);
-  await expect(publish("ambiguous")).rejects.toThrow("manual recovery");
-  expect(await app(previous)).toBe("original");
-  await simulateExitedOwner(lock);
-  await rmdir(out);
-  await rename(out + "-saved", out);
-  await publish("final");
-  expect(await app()).toBe("final");
-});
-
-test("refuses a concurrent publisher and never steals an unrecognized lock", async () => {
-  const { lock, publish, app } = await fixture();
-  vi.mocked(rename).mockImplementationOnce(async (from, to) => {
-    await expect(publish("concurrent")).rejects.toThrow("Another Go bundle");
-    await fs.rename(from, to);
+  test("keeps the original output when backup fails", async () => {
+    const { root, publish, app } = await fixture();
+    vi.mocked(rename).mockRejectedValueOnce(new Error("backup failed"));
+    await expect(publish("replacement")).rejects.toThrow("backup failed");
+    expect(await app()).toBe("original");
+    expect((await readdir(root)).sort()).toEqual(clean);
   });
-  await publish("winner");
-  expect(await app()).toBe("winner");
-  await mkdir(lock);
-  await expect(publish("unknown")).rejects.toThrow("manual recovery");
-  expect(await app()).toBe("winner");
-});
 
-test("preserves modified app code and untracked worker-shaped files", async () => {
-  const { out, publish, app } = await fixture();
-  const extra = join(out, "worker-1234ABCD");
-  await writeFile(extra, "user data");
+  test("restores the previous output when installation fails", async () => {
+    const { root, publish, app } = await fixture();
+    vi.mocked(rename).mockImplementationOnce(fs.rename).mockRejectedValueOnce(new Error("install failed"));
+    await expect(publish("replacement")).rejects.toThrow("install failed");
+    expect(await app()).toBe("original");
+    expect((await readdir(root)).sort()).toEqual(clean);
+  });
 
-  await expect(publish("replacement")).rejects.toThrow(/does not manage/);
-  expect(await readFile(extra, "utf8")).toBe("user data");
-  expect(await app()).toBe("original");
+  test("reports retained output after failed rollback and recovers a dead publisher", async () => {
+    const { out, lock, previous, publish, app } = await fixture();
+    vi.mocked(rename)
+      .mockImplementationOnce(fs.rename)
+      .mockRejectedValueOnce(new Error("install failed"))
+      .mockRejectedValueOnce(new Error("rollback failed"));
+    await expect(publish("replacement")).rejects.toThrow("Previous Go output retained at " + previous);
+    expect(await app(previous)).toBe("original");
+    await expect(readdir(out)).rejects.toMatchObject({ code: "ENOENT" });
 
-  await rm(extra);
-  await writeFile(join(out, "app.mjs"), "local edit");
-  await expect(publish("replacement")).rejects.toThrow(/does not manage/);
-  expect(await app()).toBe("local edit");
+    await simulateExitedOwner(lock);
+    vi.mocked(rename).mockClear();
+    await publish("recovered");
+    expect(rename).toHaveBeenCalledWith(previous, out);
+    expect(await app()).toBe("recovered");
+  });
+
+  test("warns without rejecting committed output when lock cleanup fails", async () => {
+    const { app, publish, lock } = await fixture();
+    const warning = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
+    vi.mocked(rmdir).mockRejectedValueOnce(new Error("busy lock"));
+    await publish("replacement");
+    expect(await app()).toBe("replacement");
+    expect(warning).toHaveBeenCalledWith(expect.stringContaining(lock));
+  });
+
+  test("warns when recursive staging cleanup fails after commit", async () => {
+    const { app, publish } = await fixture();
+    const warning = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
+    vi.mocked(rm).mockImplementationOnce(fs.rm).mockRejectedValueOnce(new Error("busy staging"));
+    await publish("replacement");
+    expect(await app()).toBe("replacement");
+    expect(warning).toHaveBeenCalledWith(expect.stringContaining("busy staging"));
+  });
+
+  test("preserves installed output when backup cleanup fails", async () => {
+    const { app, publish, previous, lock, out, entry } = await fixture();
+    const warning = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
+    vi.mocked(rename)
+      .mockImplementationOnce(fs.rename)
+      .mockImplementationOnce(fs.rename)
+      .mockRejectedValueOnce(new Error("busy backup"));
+    await publish("replacement");
+    expect(await app()).toBe("replacement");
+    expect(await app(previous)).toBe("original");
+    expect(warning).toHaveBeenCalledWith(expect.stringContaining(previous));
+
+    await simulateExitedOwner(lock);
+    await rename(out, out + "-saved");
+    await mkdir(out);
+    await expect(publish("ambiguous")).rejects.toThrow("manual recovery");
+    expect(await app(previous)).toBe("original");
+    await simulateExitedOwner(lock);
+    await rmdir(out);
+    await rename(out + "-saved", out);
+    await writeFile(join(previous, entry), "modified backup");
+    await expect(publish("ambiguous")).rejects.toThrow(previous);
+    expect(await app(previous)).toBe("modified backup");
+    expect(await app()).toBe("replacement");
+
+    await simulateExitedOwner(lock);
+    await writeFile(join(previous, entry), "original");
+    await publish("final");
+    expect(await app()).toBe("final");
+  });
+
+  test("refuses a concurrent publisher and never steals an unrecognized lock", async () => {
+    const { lock, publish, app } = await fixture();
+    vi.mocked(rename).mockImplementationOnce(async (from, to) => {
+      await expect(publish("concurrent")).rejects.toThrow("Another Go publisher");
+      await fs.rename(from, to);
+    });
+    await publish("winner");
+    expect(await app()).toBe("winner");
+    await mkdir(lock);
+    await expect(publish("unknown")).rejects.toThrow("manual recovery");
+    expect(await app()).toBe("winner");
+  });
+
+  test("preserves modified assets and untracked worker-shaped files", async () => {
+    const { out, publish, app, entry } = await fixture();
+    const extra = join(out, kind === "standalone" ? "worker-" + "a".repeat(64) : "worker-1234ABCD");
+    await writeFile(extra, "user data");
+
+    await expect(publish("replacement")).rejects.toThrow(/does not manage|unmanaged/);
+    expect(await readFile(extra, "utf8")).toBe("user data");
+    expect(await app()).toBe("original");
+
+    await rm(extra);
+    await writeFile(join(out, entry), "local edit");
+    await expect(publish("replacement")).rejects.toThrow(/does not manage|unmanaged/);
+    expect(await app()).toBe("local edit");
+  });
+
+  if (kind === "standalone") {
+    test("removes only owned Go assets after the last Go import disappears", async () => {
+      const { root, out } = await fixture();
+      await publishProject(root, new Map());
+      expect(await readdir(root)).toEqual(["main.js"]);
+      await mkdir(out);
+      await writeFile(join(out, "mine"), "keep");
+      await expect(publishProject(root, new Map())).rejects.toThrow("unmanaged");
+      expect(await readFile(join(out, "mine"), "utf8")).toBe("keep");
+    });
+  }
 });

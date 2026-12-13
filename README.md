@@ -116,41 +116,19 @@ Keep the registration and its importers within the same package boundary.
 
 ## Development
 
-Use Node.js 24.13.1 or newer, Go 1.26 or newer, and golangci-lint v2.16.0.
-The workspace pins the TypeScript version used by the Content Mapper integration.
+Use Bazelisk with the pinned Bazel version, Node.js 24 and Go 1.27.
+Install the pinned pnpm version from `package.json` for editor tooling.
 
 ```sh
-npm ci
-npm run verify
+pnpm install --frozen-lockfile
+export GOROOT="$(go env GOROOT)"
+export npm_execpath="$(npm root -g)/npm/bin/npm-cli.js"
+bazel build //packages/go-content-mapper:pkg
+bazel test //internal/... //:unit //:types //:check //:e2e
 ```
 
-`npm run verify` runs the same format, lint, build, type-check, and test
-steps as CI. Use `npm run format` to apply formatting.
-
-`npm run build` stages a host analyzer alongside the portable Go sources.
-Use `npm pack --workspace go-content-mapper` for local development.
-For release archives, `make pack` stages and verifies the main package and
-six version-matched optional packages under `dist/npm/archives`. npm selects
-the analyzer for Linux, macOS or Windows on x64 or arm64. Missing optional
-binaries are built from source on demand. Go is required for analysis and
-worker builds. Create release archives on Ubuntu to preserve executable bits.
-
-`make bench` saves raw Go, TypeScript and worker samples to `.go-mapper/bench`.
-Run a single suite with `make bench-go`, `make bench-ts` or `make bench-integration`.
-Compare matching reports with `make bench-compare BASE=before.json CURRENT=after.json`.
-
-For Go worker changes, run `make bench-snapshot` on each clean commit. Use both printed hashes in
-`make bench-pair BASE=<first> CURRENT=<second>` on the same host. This alternates the two Go test
-binaries and prebuilt workers for six rounds, saving JSON and raw Go output for benchstat. Keep the
-benchmark, schema and TS client identical. Request percentiles measure individual calls. Go samples
-are run averages. The in-memory Connect handler includes a response recorder. Raw Node HTTP replay, Connect adapter
-replay and the full client all use the same Worker and include per-call deadline setup. Their timings overlap.
-
-Run `make stress` manually or choose `stress-concurrency`, `stress-memory`,
-`stress-lifecycle`, `stress-recovery` or `stress-deadlines`. The deadline probe counts live Node
-timeout resources after warmed-up sequential calls settle. Tune the load with `STRESS_ROUNDS`,
-`STRESS_CONCURRENCY`, `STRESS_CYCLES` and `STRESS_BYTES`. Memory samples
-describe the run and do not establish a leak threshold.
+The package is assembled in `bazel-bin/packages/go-content-mapper/pkg`.
+The consumer fixtures use npm to install the package in temporary projects.
 
 ## Call deadlines
 

@@ -1,0 +1,47 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "codec",
+    srcs = [
+        "codec.go",
+        "collections.go",
+        "record.go",
+        "scalar.go",
+        "text.go",
+        "time.go",
+    ],
+    importpath = "github.com/miinhho/go-mapper/internal/codec",
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//internal/contract",
+        "//internal/protobuf",
+        "@org_golang_google_protobuf//reflect/protoreflect:go_default_library",
+        "@org_golang_google_protobuf//types/dynamicpb:go_default_library",
+    ],
+)
+
+go_test(
+    name = "codec_test",
+    srcs = [
+        "bytes_test.go",
+        "codec_test.go",
+        "fields_test.go",
+        "record_test.go",
+        "text_test.go",
+        "time_test.go",
+    ],
+    embed = [":codec"],
+    deps = [
+        "//internal/contract",
+        "//internal/protobuf",
+        "@org_golang_google_protobuf//proto:go_default_library",
+        "@org_golang_google_protobuf//reflect/protoreflect:go_default_library",
+        "@org_golang_google_protobuf//types/dynamicpb:go_default_library",
+    ],
+)
+
+filegroup(
+    name = "sources",
+    srcs = glob(["*.go"], exclude = ["*_test.go"]),
+    visibility = ["//visibility:public"],
+)

@@ -5,13 +5,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { expect, onTestFinished, test } from "vitest";
-import { root, runNode } from "../support/process.js";
+import { node, root, runNode } from "../support/process.js";
 
 async function exercise(cwd: string, production: boolean) {
   const entry = production
     ? ["go-content-mapper/prebuilt", "dist/main.js"]
     : ["go-content-mapper/register", "src/main.ts"];
-  const child = spawn(process.execPath, ["--import", ...entry], {
+  const child = spawn(node, ["--import", ...entry], {
     cwd,
     windowsHide: true,
     env: { ...process.env, PORT: "0", ...(production ? { PATH: "" } : {}) },

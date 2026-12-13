@@ -1,0 +1,39 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "worker",
+    srcs = [
+        "connect.go",
+        "worker.go",
+    ],
+    importpath = "github.com/miinhho/go-mapper/internal/worker",
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//internal/binding",
+        "//internal/protobuf",
+        "@com_connectrpc_connect_v2//:go_default_library",
+        "@com_connectrpc_connect_v2//connecthttp:go_default_library",
+        "@com_connectrpc_connect_v2//connectproto:go_default_library",
+    ],
+)
+
+go_test(
+    name = "worker_test",
+    srcs = ["connect_test.go"],
+    embed = [":worker"],
+    deps = [
+        "//internal/binding",
+        "//internal/contract",
+        "//internal/protobuf",
+        "@org_golang_google_protobuf//proto:go_default_library",
+        "@org_golang_google_protobuf//reflect/protodesc:go_default_library",
+        "@org_golang_google_protobuf//types/descriptorpb:go_default_library",
+        "@org_golang_google_protobuf//types/dynamicpb:go_default_library",
+    ],
+)
+
+filegroup(
+    name = "sources",
+    srcs = glob(["*.go"], exclude = ["*_test.go"]),
+    visibility = ["//visibility:public"],
+)

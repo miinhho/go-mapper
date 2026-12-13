@@ -34,7 +34,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: "24"
-          cache: npm
+          package-manager-cache: false
       - uses: actions/setup-go@v6
         with:
           go-version: "1.27.x"
@@ -49,8 +49,12 @@ jobs:
             test "$version" = "$EXPECTED"
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      - run: npm ci
-      - run: make pack
+      - uses: bazel-contrib/setup-bazel@0.19.2
+      - run: bazel build //packages/go-content-mapper:pkg
+      - run: |
+          cp -r bazel-bin/packages/go-content-mapper/pkg/dist packages/go-content-mapper/
+          node tools/pack.ts
+          node tools/verify-pack.ts
       - uses: actions/upload-artifact@v4
         with:
           name: npm-archives

@@ -1,0 +1,37 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "binding",
+    srcs = ["binding.go"],
+    importpath = "github.com/miinhho/go-mapper/internal/binding",
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//internal/codec",
+        "//internal/contract",
+        "@org_golang_google_protobuf//reflect/protoreflect:go_default_library",
+        "@org_golang_google_protobuf//types/dynamicpb:go_default_library",
+    ],
+)
+
+go_test(
+    name = "binding_test",
+    srcs = [
+        "binding_test.go",
+        "bytes_test.go",
+        "results_test.go",
+    ],
+    embed = [":binding"],
+    deps = [
+        "//internal/contract",
+        "//internal/protobuf",
+        "@org_golang_google_protobuf//proto:go_default_library",
+        "@org_golang_google_protobuf//reflect/protoreflect:go_default_library",
+        "@org_golang_google_protobuf//types/dynamicpb:go_default_library",
+    ],
+)
+
+filegroup(
+    name = "sources",
+    srcs = glob(["*.go"], exclude = ["*_test.go"]),
+    visibility = ["//visibility:public"],
+)

@@ -48,7 +48,7 @@ export function analyzer() {
     return binary;
   }
 
-  const staged = join(tools, process.platform + "-" + process.arch, "analyzer" + executable);
+  const staged = join(tools, "bin", "analyzer" + executable);
   if (existsSync(staged)) {
     binary = staged;
     return binary;

@@ -100,7 +100,7 @@ test("a packaged worker reads and hashes files without a Go toolchain or node_mo
 });
 
 test("packaged calls preserve native integers and structure arguments", async () => {
-  const { app } = await packagedApp("tests/fixtures/native.ts", 2);
+  const { app } = await packagedApp("tests/fixtures/native.ts", 1);
   const result = app();
   expect(result.status, result.stderr).toBe(0);
   const [, nativeMax, roundTrip, rejected] = (

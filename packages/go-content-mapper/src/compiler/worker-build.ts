@@ -1,12 +1,12 @@
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { nativeDirectory } from "../platform/platform.js";
 import type { RuntimeRevision } from "./analyze.js";
 import { packageStamp } from "./sources.js";
-import { tools, executable, goEnvironment } from "./workspace.js";
+import { analyzer, tools, executable, goEnvironment } from "./workspace.js";
 
 const run = promisify(execFile);
 
@@ -49,8 +49,54 @@ export interface WorkerArtifact {
   remove(): Promise<void>;
 }
 
-export async function buildWorker(
-  { file, module, stamp }: RuntimeRevision,
+interface Program {
+  prefix: string;
+  workspace: string;
+  worker: string;
+}
+
+function program(packages: readonly RuntimeRevision[]): Program {
+  const [first] = packages;
+  if (!first) {
+    throw new Error("Cannot build an empty Go worker");
+  }
+  if (packages.length === 1) {
+    const { package: prefix, workspace, worker } = first.module;
+    return { prefix, workspace, worker };
+  }
+
+  const inputs = packages.map(({ file, module }) => ({
+    file,
+    package: module.package,
+    schema: module.schema,
+    signatures: module.signatures,
+  }));
+  const output = execFileSync(analyzer(), ["--worker-group"], {
+    input: JSON.stringify(inputs),
+    cwd: dirname(first.file),
+    env: goEnvironment(),
+    encoding: "utf8",
+    stdio: ["pipe", "pipe", "pipe"],
+    maxBuffer: packages.length * 8 * 1024 * 1024,
+    windowsHide: true,
+  });
+  return JSON.parse(output) as Program;
+}
+
+function checkInputs(packages: readonly RuntimeRevision[]) {
+  for (const { file, module, stamp } of packages) {
+    if (packageStamp(file, module.dependencies) !== stamp) {
+      throw new Error("Go sources changed while building " + file);
+    }
+  }
+}
+
+export function buildWorker(revision: RuntimeRevision, options?: { trimpath?: boolean }) {
+  return buildGroup([revision], options);
+}
+
+export async function buildGroup(
+  packages: readonly RuntimeRevision[],
   { trimpath = false } = {},
 ): Promise<WorkerArtifact> {
   const directory = await mkdtemp(join(tmpdir(), "go-mapper-worker-"));
@@ -59,38 +105,25 @@ export async function buildWorker(
   const remove = () => rm(directory, { recursive: true, force: true, maxRetries: 3 });
 
   try {
-    await prepareModule(directory, module.package);
+    const module = program(packages);
+    await prepareModule(directory, module.prefix);
     await writeFile(join(directory, "go.work"), module.workspace);
     await writeFile(source, module.worker);
 
     const flags = trimpath ? ["-trimpath"] : [];
 
-    const native = nativeDirectory();
     // Preparation yielded to the caller. Verify its current build selection
     // before capturing the child's environment, even if flags change back later.
-    if (packageStamp(file, module.dependencies) !== stamp) {
-      throw new Error("Go sources changed while building " + file);
-    }
+    checkInputs(packages);
     const started = performance.now();
     await run("go", ["build", ...flags, "-o", binary, "."], {
       cwd: directory,
-      env: {
-        ...goEnvironment(),
-        GOWORK: join(directory, "go.work"),
-        CGO_CPPFLAGS: [process.env.CGO_CPPFLAGS, JSON.stringify("-I" + join(native, "include"))]
-          .filter(Boolean)
-          .join(" "),
-        CGO_LDFLAGS: [process.env.CGO_LDFLAGS, JSON.stringify("-L" + native), "-lgomapper_ipc"]
-          .filter(Boolean)
-          .join(" "),
-      },
+      env: { ...goEnvironment(), ...workerBuildFlags(), GOWORK: join(directory, "go.work") },
       windowsHide: true,
     });
 
     // Go compiles the live package, while the generated wrapper embeds the analyzed schema.
-    if (packageStamp(file, module.dependencies) !== stamp) {
-      throw new Error("Go sources changed while building " + file);
-    }
+    checkInputs(packages);
 
     return { binary, remove, buildMs: performance.now() - started, binaryBytes: (await stat(binary)).size };
   } catch (error) {
@@ -98,4 +131,15 @@ export async function buildWorker(
     const stderr = error instanceof Error && "stderr" in error ? String(error.stderr) : "";
     throw new Error(stderr.trim() || String(error), { cause: error });
   }
+}
+
+export function workerBuildFlags(native = nativeDirectory()) {
+  return {
+    CGO_CPPFLAGS: [process.env.CGO_CPPFLAGS, JSON.stringify("-I" + join(native, "include"))]
+      .filter(Boolean)
+      .join(" "),
+    CGO_LDFLAGS: [process.env.CGO_LDFLAGS, JSON.stringify("-L" + native), "-lgomapper_ipc"]
+      .filter(Boolean)
+      .join(" "),
+  };
 }

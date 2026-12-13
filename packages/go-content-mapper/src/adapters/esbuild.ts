@@ -1,9 +1,9 @@
 import { chmod, readFile, writeFile } from "node:fs/promises";
-import { join, posix, resolve } from "node:path";
+import { dirname, join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Metafile, Plugin, PluginBuild } from "esbuild";
 import { WorkerBuild, prebuiltSource } from "../build/workers.js";
-import { analyzeRevision } from "../compiler/analyze.js";
+import { projectSettings } from "../build/settings.js";
 import { moduleSource } from "../compiler/module-source.js";
 import { buildWatchInputs } from "../compiler/sources.js";
 import { executable } from "../compiler/workspace.js";
@@ -91,10 +91,40 @@ function configureExecutableAssets(plugin: PluginBuild) {
   });
 }
 
+// The file loader needs the final executable before esbuild hashes assets.
+// Collect Go imports without running the user's plugins a second time.
+async function plan(plugin: PluginBuild) {
+  const options = plugin.initialOptions;
+  const cwd = options.absWorkingDir ?? process.cwd();
+  const settings = projectSettings(options.tsconfig ? dirname(resolve(cwd, options.tsconfig)) : cwd);
+  const paths = new Set<string>();
+  await plugin.esbuild.build({
+    ...options,
+    write: false,
+    logLevel: "silent",
+    metafile: false,
+    plugins: [
+      {
+        name: "go-imports",
+        setup(scan) {
+          scan.onLoad({ filter: /\.go$/, namespace: "file" }, ({ path }) => {
+            paths.add(path);
+            return { contents: "", loader: "empty" };
+          });
+        },
+      },
+    ],
+  });
+  return new WorkerBuild(settings, paths);
+}
+
 function loadGo(path: string, workers: WorkerBuild) {
-  const revision = analyzeRevision(path);
+  const { revision, id, offset } = workers.binding(path);
   const { module } = revision;
   const watched = buildWatchInputs(revision.file, module.dependencies);
+  if (workers.settings.manifest) {
+    watched.watchFiles.push(workers.settings.manifest);
+  }
   if (revision.file !== path) {
     watched.watchFiles.push(path);
   }
@@ -103,12 +133,13 @@ function loadGo(path: string, workers: WorkerBuild) {
     return { contents: moduleSource(module), ...watched };
   }
 
-  const id = workers.register(revision);
   const specifier = JSON.stringify(workerNamespace + ":" + id + "/worker" + executable);
   const contents = prebuiltSource(
     revision,
     `import { bindBundled as bindPrebuilt } from "./prebuilt.js";\nimport binary from ${specifier};`,
     "binary",
+    offset,
+    workers.settings.timeout,
   );
 
   return { contents, resolveDir: runtimeDirectory, ...watched };
@@ -121,12 +152,15 @@ export function goModulePlugin(): Plugin {
     setup(plugin) {
       configureExecutableAssets(plugin);
 
-      let workers: WorkerBuild;
+      let pending: Promise<WorkerBuild> | undefined;
+      const workers = () => (pending ??= plan(plugin));
       plugin.onStart(() => {
-        workers = new WorkerBuild();
+        pending = undefined;
       });
 
-      plugin.onLoad({ filter: /\.go$/, namespace: "file" }, ({ path }) => loadGo(path, workers));
+      plugin.onLoad({ filter: /\.go$/, namespace: "file" }, async ({ path }) =>
+        loadGo(path, await workers()),
+      );
 
       plugin.onResolve({ filter: /^go-mapper-worker:/ }, ({ path }) => ({
         path: path.slice(workerNamespace.length + 1),
@@ -135,7 +169,7 @@ export function goModulePlugin(): Plugin {
 
       plugin.onLoad({ filter: /.*/, namespace: workerNamespace }, async ({ path }) => {
         const [id] = path.split("/");
-        return { contents: await workers.compile(id), loader: "file" };
+        return { contents: await (await workers()).compile(id), loader: "file" };
       });
     },
   };

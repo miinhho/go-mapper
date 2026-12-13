@@ -143,11 +143,12 @@ For Go worker changes, run `make bench-snapshot` on each clean commit. Use both 
 `make bench-pair BASE=<first> CURRENT=<second>` on the same host. This alternates the two Go test
 binaries and prebuilt workers for six rounds, saving JSON and raw Go output for benchstat. Keep the
 benchmark, schema and TS client identical. Request percentiles measure individual calls. Go samples
-are run averages. The in-memory Connect handler includes a response recorder. HTTP replay and the
-Connect client both include the real server, so the stage timings overlap.
+are run averages. The in-memory Connect handler includes a response recorder. Raw Node HTTP replay, Connect adapter
+replay and the full client all use the same Worker and include per-call deadline setup. Their timings overlap.
 
 Run `make stress` manually or choose `stress-concurrency`, `stress-memory`,
-`stress-lifecycle` or `stress-recovery`. Tune the load with `STRESS_ROUNDS`,
+`stress-lifecycle`, `stress-recovery` or `stress-deadlines`. The deadline probe counts live Node
+timeout resources after warmed-up sequential calls settle. Tune the load with `STRESS_ROUNDS`,
 `STRESS_CONCURRENCY`, `STRESS_CYCLES` and `STRESS_BYTES`. Memory samples
 describe the run and do not establish a leak threshold.
 

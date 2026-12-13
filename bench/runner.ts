@@ -31,7 +31,7 @@ export const goCount = 6;
 export const goDurationMs = 250;
 export function makeReport(suite: string): Report {
   return {
-    version: 2,
+    version: 3,
     revision: command("git", "rev-parse", "HEAD") + (command("git", "status", "--porcelain") ? "-dirty" : ""),
     date: new Date().toISOString(),
     environment: {

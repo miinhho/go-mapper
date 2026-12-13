@@ -26,6 +26,10 @@ native_binary(
 # Expose libclang shared library
 cc_import(
     name = "libclang",
+    hdrs = select({
+        "@platforms//os:macos": ["@llvm_toolchain_llvm//:include"],
+        "//conditions:default": [],
+    }),
     shared_library = select({
         "@platforms//os:windows": "@windows_llvm//:bin/libclang.dll",
         "//conditions:default": "@llvm_toolchain_llvm//:libclang",

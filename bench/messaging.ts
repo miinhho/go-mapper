@@ -13,11 +13,13 @@ const options = { rounds: 120, warmup: 40 };
 const repeats = 6;
 report.options = { suite: "messaging", ...options, repeats };
 const revision = analyzeRevision(source);
+const addon = resolve(".go-mapper/native/shm.node");
+process.env.GO_MAPPER_SHM_ADDON = addon;
 const artifact = await buildWorker(revision, { trimpath: true });
 const open = () => artifact.binary;
 const workers = [
   { name: "connect", session: createWorker(open, revision.module, "") },
-  { name: "shared", session: createWorker(open, revision.module, resolve(".go-mapper/native/shm.node")) },
+  { name: "shared", session: createWorker(open, revision.module, addon) },
 ];
 
 try {

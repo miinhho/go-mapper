@@ -14,8 +14,8 @@ import (
 const maxPayload = 1 << 20
 
 func Serve(functions []binding.Function, schema string) error {
-	if dir := os.Getenv("GO_MAPPER_SHM_DIR"); dir != "" {
-		return serveShared(dir, functions, schema)
+	if name := os.Getenv("GO_MAPPER_SHM_NAME"); name != "" {
+		return serveShared(name, functions, schema)
 	}
 	router := http.NewServeMux()
 	if err := MountConnect(router, functions, schema); err != nil {

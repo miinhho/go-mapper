@@ -69,6 +69,11 @@ jobs:
         with:
           version: v2.16.0
           install-only: true
+      - if: matrix.target == 'test-shm'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libboost-dev
+          go test -race -tags gomapper_shm ./internal/worker
       - run: npm ci
       - if: matrix.target == 'lint'
         run: npm run format:check && npm run lint:code

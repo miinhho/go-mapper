@@ -146,7 +146,8 @@ export async function startWorker(
       channel = await prepareShared(shared, sharedDir, token);
     }
     const env: NodeJS.ProcessEnv = { ...process.env, GO_MAPPER_READY: ready, GO_MAPPER_TOKEN: token };
-    delete env.GO_MAPPER_SHM_DIR;
+    delete env.GO_MAPPER_SHM_NAME;
+    delete env.GO_MAPPER_SHM_LIB;
     delete env.GO_MAPPER_SHM_NOTIFY;
     delete env.GO_MAPPER_SHM_ADDON;
     Object.assign(env, channel?.env);

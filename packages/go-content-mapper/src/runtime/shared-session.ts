@@ -1,15 +1,14 @@
 import { randomBytes } from "node:crypto";
-import { open, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { createServer, type Socket } from "node:net";
-import { isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import type { WorkerModule } from "../contract.js";
 import { sharedClient } from "./shared-client.js";
 
-interface Mapping {
-  open(path: string): unknown;
-  read(handle: unknown, offset: number, length: number): Buffer;
-  write(handle: unknown, offset: number, data: Uint8Array): void;
+interface NativeQueue {
+  open(name: string): unknown;
+  send(handle: unknown, id: number, code: number, data: Uint8Array): void;
+  receive(handle: unknown): { id: number; code: number; data: Buffer };
   close(handle: unknown): void;
 }
 
@@ -22,8 +21,14 @@ export async function prepareShared({ addon, module }: SharedOptions, directory:
   if (!isAbsolute(addon)) {
     throw new Error("GO_MAPPER_SHM_ADDON must be an absolute path");
   }
-  const api: Mapping = createRequire(import.meta.url)(addon);
-  const path = join(directory, "session.bin");
+  const api: NativeQueue = createRequire(import.meta.url)(addon);
+  const name = "gomapper-" + randomBytes(24).toString("hex");
+  const lib =
+    process.platform === "win32"
+      ? "gm_queue.dll"
+      : process.platform === "darwin"
+        ? "libgm_queue.dylib"
+        : "libgm_queue.so";
   const pipe =
     process.platform === "win32"
       ? "\\\\.\\pipe\\gomapper-" + randomBytes(18).toString("hex")
@@ -33,16 +38,10 @@ export async function prepareShared({ addon, module }: SharedOptions, directory:
     throw new Error("Shared worker socket path too long. Use a shorter TMPDIR");
   }
 
-  const file = await open(path, "wx", 0o600);
-  try {
-    await file.truncate(16 * (16 + 1024 * 1024));
-  } finally {
-    await file.close();
-  }
-  const handle = api.open(path);
-  const memory = {
-    read: (offset: number, length: number) => api.read(handle, offset, length),
-    write: (offset: number, data: Uint8Array) => api.write(handle, offset, data),
+  const handle = api.open(name);
+  const queue = {
+    send: (id: number, code: number, data: Uint8Array) => api.send(handle, id, code, data),
+    receive: () => api.receive(handle),
   };
   const connected = Promise.withResolvers<Socket>();
   // The child can fail before readiness polling finishes.
@@ -108,20 +107,19 @@ export async function prepareShared({ addon, module }: SharedOptions, directory:
       if (socket.destroyed || disposed) {
         throw new Error("Shared worker closed during startup");
       }
-      // Both processes hold a mapping. Remove its directory entry when the OS permits.
-      await rm(path, { force: true }).catch((error: NodeJS.ErrnoException) => {
-        if (process.platform !== "win32" || !["EPERM", "EBUSY", "EACCES"].includes(error.code ?? "")) {
-          throw error;
-        }
-      });
-      if (socket.destroyed || disposed) {
-        throw new Error("Shared worker closed during startup");
-      }
-      return sharedClient(module, memory, socket, onFailure);
+      return sharedClient(module, queue, socket, onFailure);
     } finally {
       clearTimeout(timer);
     }
   }
 
-  return { env: { GO_MAPPER_SHM_DIR: directory, GO_MAPPER_SHM_NOTIFY: pipe }, attach, dispose };
+  return {
+    env: {
+      GO_MAPPER_SHM_NAME: name,
+      GO_MAPPER_SHM_LIB: join(dirname(addon), lib),
+      GO_MAPPER_SHM_NOTIFY: pipe,
+    },
+    attach,
+    dispose,
+  };
 }

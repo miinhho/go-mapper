@@ -195,3 +195,24 @@ architecture.
 ## License
 
 [MIT](LICENSE)
+
+### Shared memory experiment
+
+`make build-shm` builds the Boost.Interprocess queue library and its Node-API client.
+Install Boost headers, Python, node-gyp's platform C++ build tools and a C compiler for cgo.
+Set `BOOST_ROOT` to the directory containing `boost/` if it is outside the default include path.
+Windows development uses MSVC for the addon and MinGW-w64 GCC on PATH for Go.
+
+Set `GO_MAPPER_SHM_ADDON` to the absolute path of `.go-mapper/native/shm.node` during both
+worker build and execution. Keep the matching queue library beside it. Unset the variable to use
+Connect. Rebuild prebuilt workers when switching to shared memory. These local binaries are not
+included in the npm package.
+
+The worker and Node load the same queue library. Each session has two private queues of 16 messages
+each, with a 1 MiB encoded limit in either direction. The client admits 16 active calls and up to
+256 waiting calls or 16 MiB of queued payloads, whichever fills first. Calls exceeding those limits
+reject. A cancelled call occupies capacity until Go finishes it. A local pipe or Unix socket carries
+notifications and cancellation only. Payloads are copied into process-owned memory.
+
+Use `make test-shm` for integration tests, `make stress-shm` for manual stress runs and
+`make bench-shm` to compare both transports on the same worker executable.

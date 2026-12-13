@@ -63,10 +63,15 @@ export async function buildWorker(
 
     const flags = trimpath ? ["-trimpath"] : [];
 
+    const shared = !!process.env.GO_MAPPER_SHM_ADDON;
+    if (shared) {
+      flags.push("-tags", "gomapper_shm");
+    }
+
     const started = performance.now();
     await run("go", ["build", ...flags, "-o", binary, "."], {
       cwd: directory,
-      env: { ...process.env, GOWORK: join(directory, "go.work") },
+      env: { ...process.env, ...(shared ? { CGO_ENABLED: "1" } : {}), GOWORK: join(directory, "go.work") },
       windowsHide: true,
     });
 

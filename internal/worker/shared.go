@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"sync"
 
 	"connectrpc.com/connect/v2/connectproto"
@@ -18,22 +17,19 @@ import (
 )
 
 const (
-	slots      = 16
-	headerSize = 16
-	slotSize   = headerSize + maxPayload
-	regionSize = slots * slotSize
-	cancelBit  = 0x80
+	maxActive   = 16
+	cancelEvent = 0x80
 )
 
-func checkSize(file *os.File) error {
-	info, err := file.Stat()
-	if err != nil {
-		return err
-	}
-	if !info.Mode().IsRegular() || info.Size() != regionSize {
-		return errors.New("invalid shared memory region")
-	}
-	return nil
+type message struct {
+	id, code uint32
+	data     []byte
+}
+
+type messageQueue interface {
+	receive() (message, error)
+	send(message) error
+	close()
 }
 
 type sharedService struct {
@@ -60,7 +56,7 @@ func compileShared(functions []binding.Function, schema string) (*sharedService,
 	return s, nil
 }
 
-func serveShared(dir string, functions []binding.Function, schema string) error {
+func serveShared(name string, functions []binding.Function, schema string) error {
 	service, err := compileShared(functions, schema)
 	if err != nil {
 		return err
@@ -69,19 +65,11 @@ func serveShared(dir string, functions []binding.Function, schema string) error 
 	if len(token) != 48 {
 		return errors.New("invalid worker session")
 	}
-	region, release, err := mapSession(filepath.Join(dir, "session.bin"))
+	queue, err := openQueue(os.Getenv("GO_MAPPER_SHM_LIB"), name)
 	if err != nil {
 		return err
 	}
-	var calls sync.WaitGroup
-	// Parent exit must not be held up by user functions ignoring their contexts.
-	// Keep the view mapped until their last access or process exit.
-	defer func() {
-		go func() {
-			calls.Wait()
-			release()
-		}()
-	}()
+	defer queue.close()
 	pipe, err := dialNotifications(os.Getenv("GO_MAPPER_SHM_NOTIFY"))
 	if err != nil {
 		return err
@@ -93,26 +81,27 @@ func serveShared(dir string, functions []binding.Function, schema string) error 
 	if err := publishReady("shm"); err != nil {
 		return err
 	}
-
 	go func() {
 		_, _ = io.Copy(io.Discard, os.Stdin)
 		_ = pipe.Close()
 	}()
-	return service.run(pipe, region, &calls)
+	return service.run(pipe, queue)
 }
 
-type activeCall struct {
-	id     uint32
-	cancel context.CancelFunc
-}
-
-// Ownership of one slot moves with its notification. Cancellation signals the
-// context, but the sender still waits for the response before reusing the slot.
-func (s *sharedService) run(pipe io.ReadWriteCloser, region []byte, calls *sync.WaitGroup) error {
-	ctx, stop := context.WithCancel(context.Background())
-	defer stop()
+// Only the dispatcher receives. Each concurrent call owns its request bytes.
+// Serialize sends and notifications, then detach the queue before unloading
+// the library, even if a user function ignores context cancellation.
+func (s *sharedService) run(pipe io.ReadWriteCloser, queue messageQueue) error {
 	var mu sync.Mutex
-	var active [slots]activeCall
+	active := make(map[uint32]context.CancelFunc, maxActive)
+	defer func() {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, cancel := range active {
+			cancel()
+		}
+		active = nil
+	}()
 	reader := bufio.NewReader(pipe)
 	for {
 		event, err := reader.ReadByte()
@@ -122,96 +111,90 @@ func (s *sharedService) run(pipe io.ReadWriteCloser, region []byte, calls *sync.
 		if err != nil {
 			return err
 		}
-		index := event &^ cancelBit
-		if index >= slots {
-			return errors.New("invalid shared slot index")
-		}
-		if event&cancelBit != 0 {
+		switch event {
+		case cancelEvent:
 			var id uint32
 			if err := binary.Read(reader, binary.LittleEndian, &id); err != nil {
 				return err
 			}
 			mu.Lock()
-			call := active[index]
+			cancel := active[id]
 			mu.Unlock()
-			if call.cancel != nil && call.id == id {
-				call.cancel()
+			if cancel != nil {
+				cancel()
 			}
 			continue
+		case 0:
+		default:
+			return errors.New("invalid shared worker notification")
 		}
 
-		start := int(index) * slotSize
-		slot := region[start : start+slotSize : start+slotSize]
-		mu.Lock()
-		if active[index].cancel != nil {
-			mu.Unlock()
-			return errors.New("shared slot already active")
+		input, err := queue.receive()
+		if err != nil {
+			return err
 		}
-		request, cancel := context.WithCancel(ctx)
-		active[index] = activeCall{binary.LittleEndian.Uint32(slot), cancel}
-		mu.Unlock()
-		calls.Go(func() {
-			defer cancel()
-			s.respond(request, slot)
-			mu.Lock()
-			active[index] = activeCall{}
-			_, err := pipe.Write([]byte{index})
+		mu.Lock()
+		if input.id == 0 || active[input.id] != nil || len(active) >= maxActive {
 			mu.Unlock()
+			return errors.New("invalid or excess shared worker call")
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		active[input.id] = cancel
+		mu.Unlock()
+		go func() {
+			defer cancel()
+			response := s.respond(ctx, input)
+			mu.Lock()
+			defer mu.Unlock()
+			if active == nil {
+				return
+			}
+			delete(active, input.id)
+			err := queue.send(response)
+			if err == nil {
+				_, err = pipe.Write([]byte{0})
+			}
 			if err != nil {
 				_ = pipe.Close()
 			}
-		})
+		}()
 	}
 }
 
-func (s *sharedService) respond(ctx context.Context, slot []byte) {
+func (s *sharedService) respond(ctx context.Context, input message) (response message) {
 	defer func() {
 		if recover() != nil {
-			writeFailure(slot, "Go function panicked")
+			response = message{input.id, 1, []byte("Go function panicked")}
 		}
 	}()
-	n, err := s.invoke(ctx, slot)
+	data, err := s.invoke(ctx, input)
 	if err != nil {
-		writeFailure(slot, err.Error())
-		return
+		reason := err.Error()
+		if len(reason) > maxPayload {
+			reason = "Go worker error exceeds 1 MiB"
+		}
+		return message{input.id, 1, []byte(reason)}
 	}
-	binary.LittleEndian.PutUint32(slot[4:], 0)
-	binary.LittleEndian.PutUint32(slot[8:], uint32(n))
+	return message{input.id, 0, data}
 }
 
-func writeFailure(slot []byte, reason string) {
-	if len(reason) > maxPayload {
-		reason = "Go worker error exceeds shared slot capacity"
+func (s *sharedService) invoke(ctx context.Context, request message) ([]byte, error) {
+	if uint64(request.code) >= uint64(len(s.methods)) || len(request.data) > maxPayload {
+		return nil, errors.New("invalid shared request")
 	}
-	n := copy(slot[headerSize:], reason)
-	binary.LittleEndian.PutUint32(slot[4:], 1)
-	binary.LittleEndian.PutUint32(slot[8:], uint32(n))
-	binary.LittleEndian.PutUint32(slot[12:], 0)
-}
-
-func (s *sharedService) invoke(ctx context.Context, slot []byte) (int, error) {
-	index := binary.LittleEndian.Uint32(slot[4:])
-	size := binary.LittleEndian.Uint32(slot[8:])
-	if uint64(index) >= uint64(len(s.methods)) || size > maxPayload || binary.LittleEndian.Uint32(slot[12:]) != 0 {
-		return 0, errors.New("invalid shared request header")
-	}
-	payload := slot[headerSize:]
-	method := s.methods[index]
+	method := s.methods[request.code]
 	input := method.NewRequest()
-	// The protobuf decoder owns its byte fields. Go targets can safely retain
-	// arguments even after the response overwrites this same slot.
-	if err := s.codec.UnmarshalOptions.Unmarshal(payload[:size], input); err != nil {
-		return 0, err
+	if err := s.codec.UnmarshalOptions.Unmarshal(request.data, input); err != nil {
+		return nil, err
 	}
 	output, err := method.Invoke(ctx, input)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	options := s.codec.MarshalOptions
 	if options.Size(output) > maxPayload {
-		return 0, errors.New("response exceeds shared slot capacity")
+		return nil, errors.New("response exceeds 1 MiB")
 	}
 	options.UseCachedSize = true
-	result, err := options.MarshalAppend(payload[:0], output)
-	return len(result), err
+	return options.Marshal(output)
 }

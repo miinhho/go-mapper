@@ -22,8 +22,27 @@ const descriptor = create(FileDescriptorProtoSchema, {
   ],
 });
 
+interface Message {
+  id: number;
+  code: number;
+  data: Buffer;
+}
+
 function fixture() {
-  const memory = Buffer.alloc(16 * (16 + (1 << 20)));
+  const requests: Message[] = [];
+  const responses: Message[] = [];
+  const queue = {
+    send: vi.fn((id: number, code: number, data: Uint8Array) => {
+      requests.push({ id, code, data: Buffer.from(data) });
+    }),
+    receive: vi.fn(() => {
+      const response = responses.shift();
+      if (!response) {
+        throw new Error("Empty queue");
+      }
+      return response;
+    }),
+  };
   const socket = new Socket();
   const sent: Buffer[] = [];
   vi.spyOn(socket, "write").mockImplementation((chunk) => {
@@ -37,28 +56,28 @@ function fixture() {
       signatures: [{ name: "Echo", params: [{ kind: "bytes" }], result: { kind: "bytes" } }],
       rules: { nullable: [], scalars: {} },
     },
-    {
-      write: (offset, data) => memory.set(data, offset),
-      read: (offset, size) => Buffer.from(memory.subarray(offset, offset + size)),
-    },
+    queue,
     socket,
     failure,
   );
-  // Method zero has the same wire header as a successful echo response.
+  // Method zero has the same code as a successful echo response.
   const echo = (value: Uint8Array, signal = new AbortController().signal) => send("Echo", { value }, signal);
-  const ack = (...slots: number[]) => socket.emit("data", Buffer.from(slots));
-  return { echo, ack, sent, memory, socket, failure };
+  const ack = (...messages: Message[]) => {
+    responses.push(...messages);
+    socket.emit("data", Buffer.alloc(messages.length));
+  };
+  return { echo, ack, sent, requests, queue, socket, failure };
 }
 
-test("shared slots are quarantined through cancellation and coalesced out-of-order replies", async () => {
-  const { echo, ack, sent, memory } = fixture();
+test("cancelled calls retain capacity through coalesced out-of-order replies", async () => {
+  const { echo, ack, sent, requests } = fixture();
   const first = new AbortController();
   const pending = echo(Buffer.of(0), first.signal);
   const others = Array.from({ length: 15 }, (_, i) => echo(Buffer.of(i + 1)));
   const queued = new AbortController();
   const skipped = echo(Buffer.of(16), queued.signal);
   const last = echo(Buffer.of(17));
-  const id = memory.readUInt32LE();
+  const id = requests[0].id;
   queued.abort();
   first.abort();
   await expect(pending).rejects.toMatchObject({ name: "AbortError" });
@@ -67,25 +86,40 @@ test("shared slots are quarantined through cancellation and coalesced out-of-ord
   expect(sent[16][0]).toBe(0x80);
   expect(sent[16].readUInt32LE(1)).toBe(id);
 
-  ack(2, 1);
-  expect(sent[17]).toEqual(Buffer.of(1));
-  ack(0, 1, ...Array.from({ length: 13 }, (_, i) => i + 3));
-  memory.fill(0);
+  ack(requests[2], requests[1]);
+  expect(sent[17]).toEqual(Buffer.of(0));
+  expect(requests).toHaveLength(17);
+  ack(requests[0], requests[16], ...requests.slice(3, 16));
   await expect(last).resolves.toEqual(Buffer.of(17));
   await expect(Promise.all(others)).resolves.toEqual(Array.from({ length: 15 }, (_, i) => Buffer.of(i + 1)));
 });
 
 test("malformed replies fail all callers without replaying queued work", async () => {
-  const { echo, ack, sent, memory, failure } = fixture();
+  const { echo, ack, sent, failure } = fixture();
   const pending = Array.from({ length: 272 }, () => echo(Buffer.of(1)));
   await expect(echo(Buffer.of(2))).rejects.toThrow("queue full");
-  memory.writeUInt32LE(0);
-  ack(0);
+  ack({ id: 0, code: 0, data: Buffer.alloc(0) });
   const results = await Promise.allSettled(pending);
   expect(results.every((result) => result.status === "rejected")).toBe(true);
   await expect(echo(Buffer.of(3))).rejects.toThrow("Invalid shared worker response");
   expect(failure).toHaveBeenCalledTimes(1);
   expect(sent).toHaveLength(16);
+});
+
+test("worker errors reject one request, native queue failures end the session", async () => {
+  const { echo, ack, requests, queue, failure } = fixture();
+  const first = echo(Buffer.of(1));
+  const second = echo(Buffer.of(2));
+  ack({ ...requests[0], code: 1, data: Buffer.from("Go error") }, requests[1]);
+  await expect(first).rejects.toThrow("Go error");
+  await expect(second).resolves.toEqual(Buffer.of(2));
+  expect(failure).not.toHaveBeenCalled();
+
+  queue.send.mockImplementationOnce(() => {
+    throw new Error("Queue closed");
+  });
+  await expect(echo(Buffer.of(3))).rejects.toThrow("Queue closed");
+  expect(failure).toHaveBeenCalledTimes(1);
 });
 
 test("shared payload and queue byte limits are independent of call count", async () => {

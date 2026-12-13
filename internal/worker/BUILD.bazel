@@ -19,11 +19,15 @@ go_library(
 
 go_test(
     name = "worker_test",
-    srcs = ["dispatch_test.go"],
+    srcs = [
+        "dispatch_test.go",
+        "worker_test.go",
+    ],
     embed = [":worker"],
     deps = [
         "//internal/binding",
         "//internal/contract",
+        "//internal/ipc",
         "//internal/protobuf",
         "@org_golang_google_protobuf//proto:go_default_library",
         "@org_golang_google_protobuf//types/descriptorpb:go_default_library",

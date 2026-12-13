@@ -31,6 +31,40 @@ func fixture(t *testing.T, target func(context.Context, []byte) ([]byte, error))
 	return d
 }
 
+type testRequest struct {
+	loan               []byte
+	disconnected       bool
+	loanErr, commitErr error
+	committed          bool
+	reason             string
+}
+
+func (r *testRequest) Loan(size int) ([]byte, bool, error) {
+	if r.disconnected || r.loanErr != nil {
+		return nil, false, r.loanErr
+	}
+	if size > 0 {
+		r.loan = make([]byte, size)
+	}
+	return r.loan, true, nil
+}
+
+func (r *testRequest) Commit(code uint32) error {
+	if code != 0 {
+		return errors.New("unexpected success code")
+	}
+	r.committed = true
+	return r.commitErr
+}
+
+func (r *testRequest) Respond(code uint32, data []byte) error {
+	if code != 1 {
+		return errors.New("unexpected failure code")
+	}
+	r.reason = string(data)
+	return nil
+}
+
 func TestArgumentOwnershipAndContext(t *testing.T) {
 	type key struct{}
 	ctx := context.WithValue(t.Context(), key{}, "request")
@@ -49,8 +83,64 @@ func TestArgumentOwnershipAndContext(t *testing.T) {
 	}
 	clear(wire)
 	result := d.invoke(ctx, call, 64)
-	if !bytes.Equal(retained, []byte{42}) || result.code != 0 || !bytes.Equal(result.data, []byte{0x0a, 1, 42}) {
+	req := new(testRequest)
+	if err := result.send(req, d.encode); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(retained, []byte{42}) || !req.committed || !bytes.Equal(req.loan, []byte{0x0a, 1, 42}) {
 		t.Fatalf("borrowed request escaped decoding: got %v, result %+v", retained, result)
+	}
+}
+
+func TestResponseLoanFailures(t *testing.T) {
+	d := fixture(t, func(_ context.Context, data []byte) ([]byte, error) { return data, nil })
+	call, err := d.prepare(0, []byte{0x0a, 1, 42})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := d.invoke(t.Context(), call, 64)
+	for _, req := range []*testRequest{
+		{disconnected: true},
+		{loanErr: errors.New("loan failed")},
+		{commitErr: errors.New("commit failed")},
+	} {
+		want := req.loanErr
+		if req.commitErr != nil {
+			want = req.commitErr
+		}
+		if err := result.send(req, d.encode); err != want || req.committed != (req.commitErr != nil) {
+			t.Fatalf("unexpected loan outcome: %+v, err %v", req, err)
+		}
+	}
+	// An undersized loan would make MarshalAppend allocate a replacement;
+	// an oversized one would expose unwritten bytes. Neither can be committed.
+	for _, size := range []int{result.size - 1, result.size + 1} {
+		req := new(testRequest)
+		changed := result
+		changed.size = size
+		if err := changed.send(req, d.encode); err != nil || req.reason == "" || req.committed {
+			t.Fatalf("published incomplete response: %+v, err %v", req, err)
+		}
+	}
+}
+
+func TestEmptyResponseCanCommitNilLoan(t *testing.T) {
+	sig := contract.Signature{Name: "Void", Result: contract.Value{Kind: "void"}}
+	schema, err := protobuf.Schema([]contract.Signature{sig})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := compile([]binding.Function{{Signature: sig, Target: func() {}}}, schema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call, err := d.prepare(0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := new(testRequest)
+	if err := d.invoke(t.Context(), call, 64).send(req, d.encode); err != nil || !req.committed || req.loan != nil {
+		t.Fatalf("empty response failed: %+v, err %v", req, err)
 	}
 }
 
@@ -73,7 +163,7 @@ func TestOptionalFieldsStillRequireArguments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result := d.invoke(t.Context(), missing, 64); result.code != 1 || !bytes.Contains(result.data, []byte("argument 1")) {
+	if result := d.invoke(t.Context(), missing, 64); !strings.Contains(result.reason, "argument 1") {
 		t.Fatalf("missing required argument: %+v", result)
 	}
 }
@@ -106,11 +196,15 @@ func TestWorkerIsolatesFailures(t *testing.T) {
 			t.Fatal(err)
 		}
 		result := d.invoke(t.Context(), call, 64)
+		req := new(testRequest)
+		if err := result.send(req, d.encode); err != nil {
+			t.Fatal(err)
+		}
 		if reason == "" {
-			if result.code != 0 || !bytes.Equal(result.data, wire) {
+			if !req.committed || !bytes.Equal(req.loan, wire) {
 				t.Fatal("failed to recover after invalid calls")
 			}
-		} else if result.code != 1 || string(result.data) != reason {
+		} else if req.committed || req.reason != reason {
 			t.Fatalf("argument %d: got %+v, wanted %q", arg+1, result, reason)
 		}
 	}

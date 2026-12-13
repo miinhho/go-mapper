@@ -41,7 +41,7 @@ export function summarize(report: Report, baseline?: Report) {
 
   return names.map((metric) => {
     const requests =
-      /^(?:(dev|prebuilt)\.(add|int32x1024|bytes64KiB|nested|addConcurrent8)|stage\.(nativeReplay|protobufClient))\.ns$/.test(
+      /^(?:(dev|prebuilt)\.(add|int32x1024|bytes64KiB|nested|addConcurrent8|addAfterIdle)|stage\.(nativeReplay|protobufClient))\.ns$/.test(
         metric,
       );
     const current = stats(report.samples[metric], requests);

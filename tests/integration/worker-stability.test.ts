@@ -1,5 +1,11 @@
+import { join } from "node:path";
+import { analyzeRevision } from "../../packages/go-content-mapper/dist/compiler/analyze.js";
+import { buildWorker } from "../../packages/go-content-mapper/dist/compiler/worker-build.js";
+import type { NativeClient } from "../../packages/go-content-mapper/dist/platform/binding.js";
+import { protobufClient } from "../../packages/go-content-mapper/dist/runtime/client.js";
+import { invokeWorker, startWorker } from "../../packages/go-content-mapper/dist/runtime/worker-process.js";
 import { expect, test } from "vitest";
-import { goProject } from "../support/go-project.js";
+import { goProject, waitUntil } from "../support/go-project.js";
 import { runNode } from "../support/process.js";
 
 test("panic and Goexit reject only their own call without replaying or restarting", async () => {
@@ -60,7 +66,9 @@ func RoundTrip(value []byte) []byte { return value }
     "entry.ts",
     `import assert from "node:assert/strict";
 import { RoundTrip } from "./bytes.go";
+import { Crash, PID } from "./api.go";
 
+const first = await PID();
 const bytes = new Uint8Array(2 * 1024 * 1024 + 1).fill(37);
 const expected = bytes.slice();
 const pending = RoundTrip(bytes);
@@ -68,10 +76,66 @@ bytes.fill(0);
 const [large, small] = await Promise.all([pending, RoundTrip(Uint8Array.of(1, 2, 3))]);
 assert.deepEqual(large, expected);
 assert.deepEqual(small, Uint8Array.of(1, 2, 3));
-await RoundTrip(bytes);
+const burst = Array.from({ length: 64 }, (_, i) => Uint8Array.of(i, 255 - i));
+const replies = await Promise.all(burst.map(value => RoundTrip(value)));
+assert.deepEqual(replies, burst);
+assert.deepEqual(await RoundTrip(new Uint8Array()), new Uint8Array());
+await assert.rejects(Crash());
+assert.notEqual(await PID(), first);
+assert.deepEqual(await RoundTrip(bytes), bytes);
+assert.deepEqual(replies, burst);
 assert.deepEqual(large, expected);
 `,
   );
   const result = runNode(["--import", "go-content-mapper/register", "entry.ts"], { cwd: directory });
   expect(result.status, result.stdout + result.stderr).toBe(0);
+});
+
+test("native replies remain readable after cancellation and session teardown", async () => {
+  const { directory } = await goProject();
+  const revision = analyzeRevision(join(directory, "api.go"));
+  const { module } = revision;
+  function method(name: string) {
+    const index = module.signatures.findIndex((signature) => signature.name === name);
+    expect(index).toBeGreaterThanOrEqual(0);
+    return index;
+  }
+
+  const artifact = await buildWorker(revision);
+  try {
+    let client!: NativeClient;
+    const session = await startWorker(
+      artifact.binary,
+      (native) => {
+        client = native;
+        return protobufClient(module, native);
+      },
+      () => {},
+    );
+    let retained: Buffer;
+    let snapshot: Buffer;
+    try {
+      // Keep the addon's Buffer itself, before decoding can copy it.
+      const response = await client.send(method("PID"), Buffer.alloc(0));
+      expect(response.code).toBe(0);
+      retained = response.data;
+      snapshot = Buffer.from(retained);
+      expect(snapshot.length).toBeGreaterThan(0);
+
+      const pending = client.send(method("Wait"), Buffer.alloc(0));
+      const canceled = expect(pending).rejects.toMatchObject({ code: "GM_CANCELED" });
+      await waitUntil(
+        async () => (await invokeWorker(session, "Waiting", {})) === true,
+        "Go function to start",
+      );
+      client.cancel(pending);
+      await canceled;
+      expect(await invokeWorker(session, "Value", {})).toBe(30);
+    } finally {
+      await session.stop();
+    }
+    expect(retained).toEqual(snapshot);
+  } finally {
+    await artifact.remove();
+  }
 });

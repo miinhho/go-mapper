@@ -41,6 +41,14 @@ GM_API int gm_client_open(const char* name, gm_client** client);
 GM_API void gm_server_close(gm_server* server);
 GM_API void gm_client_close(gm_client* client);
 
+// Events are coalesced hints. Recheck the queues after GM_OK (notified) or
+// GM_AGAIN (timeout or interruption). A zero timeout drains without blocking.
+// Only wake may run concurrently with other calls. Finish it before close.
+GM_API int gm_server_wait(gm_server* server, uint32_t timeout_ms);
+GM_API int gm_client_wait(gm_client* client, uint32_t timeout_ms);
+GM_API void gm_server_wake(gm_server* server);
+GM_API void gm_client_wake(gm_client* client);
+
 // Inputs are copied before returning. GM_AGAIN means the request has not
 // been submitted and may be retried. Close pending to abandon a response.
 GM_API int gm_client_send(gm_client* client, uint32_t method, const uint8_t* data, size_t size,
@@ -55,6 +63,10 @@ GM_API void gm_pending_close(gm_pending* pending);
 GM_API int gm_server_receive(gm_server* server, gm_request** request, uint32_t* method,
                              const uint8_t** data, size_t* size);
 GM_API int gm_request_status(gm_request* request);
+// Initialize every byte before commit. A zero-length loan may return NULL.
+// Commit, respond (replacing an unfinished loan) and close invalidate the buffer.
+GM_API int gm_request_loan(gm_request* request, size_t size, uint8_t** data);
+GM_API int gm_request_commit(gm_request* request, uint32_t code);
 GM_API int gm_request_respond(gm_request* request, uint32_t code, const uint8_t* data, size_t size);
 GM_API void gm_request_close(gm_request* request);
 

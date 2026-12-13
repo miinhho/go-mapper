@@ -5,6 +5,8 @@ cc_library(
     name = "ipc",
     srcs = [
         "src/client.cpp",
+        "src/events.cpp",
+        "src/events.hpp",
         "src/server.cpp",
         "src/service.hpp",
     ],

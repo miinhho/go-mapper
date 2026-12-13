@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"runtime"
+	"sync/atomic"
 	"time"
 
 	"github.com/miinhho/go-mapper/internal/binding"
@@ -22,8 +23,7 @@ func Serve(functions []binding.Function, schema string) error {
 		return errors.New("missing worker readiness path")
 	}
 
-	// Keep all native handles on one thread. Only fully decoded Go values
-	// cross into user goroutines.
+	// The dispatcher owns all native handles. Only Wake is thread-safe.
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	server, err := ipc.Open(os.Getenv("GO_MAPPER_SHM_NAME"))
@@ -42,6 +42,7 @@ func Serve(functions []binding.Function, schema string) error {
 		// The pipe signals parent lifetime. User functions keep stdout and stderr.
 		_, _ = io.Copy(io.Discard, os.Stdin)
 		stop()
+		server.Wake()
 	}()
 	return d.run(ctx, server)
 }
@@ -58,9 +59,12 @@ const maxRunning = 2 * ipc.MaxActive
 // Only the dispatcher thread touches loans. Running counts user goroutines,
 // including those whose loans have already been returned to iceoryx2.
 type calls struct {
-	active  map[*ipc.Request]context.CancelFunc
-	done    chan completion
-	running int
+	dispatcher *dispatcher
+	server     *ipc.Server
+	active     map[*ipc.Request]context.CancelFunc
+	done       chan completion
+	running    int
+	waiting    atomic.Bool
 }
 
 func (c *calls) release(req *ipc.Request) {
@@ -88,20 +92,20 @@ func (c *calls) finish(result completion) error {
 		return nil
 	}
 	defer c.release(result.request)
-	return result.request.Respond(result.code, result.data)
+	return result.send(result.request, c.dispatcher.encode)
 }
 
-func (c *calls) start(ctx context.Context, d *dispatcher, req *ipc.Request) error {
+func (c *calls) start(ctx context.Context, req *ipc.Request) error {
 	if c.running == maxRunning {
 		defer req.Close()
 		return req.Respond(1, []byte("Go worker busy: too many unfinished calls"))
 	}
 
-	call, err := d.prepare(req.Method, req.Data)
+	call, err := c.dispatcher.prepare(req.Method, req.Data)
 	if err != nil {
 		defer req.Close()
 		reply := failure(err.Error(), ipc.MaxPayload)
-		return req.Respond(reply.code, reply.data)
+		return reply.send(req, c.dispatcher.encode)
 	}
 
 	callCtx, cancel := context.WithCancel(ctx)
@@ -116,8 +120,11 @@ func (c *calls) start(ctx context.Context, d *dispatcher, req *ipc.Request) erro
 				result.response = failure("Go function exited", ipc.MaxPayload)
 			}
 			c.done <- result
+			if c.waiting.CompareAndSwap(true, false) {
+				c.server.Wake()
+			}
 		}()
-		result.response = d.invoke(callCtx, call, ipc.MaxPayload)
+		result.response = c.dispatcher.invoke(callCtx, call, ipc.MaxPayload)
 		returned = true
 	}()
 	return nil
@@ -125,7 +132,9 @@ func (c *calls) start(ctx context.Context, d *dispatcher, req *ipc.Request) erro
 
 func (d *dispatcher) run(ctx context.Context, server *ipc.Server) error {
 	c := calls{
-		active: make(map[*ipc.Request]context.CancelFunc, ipc.MaxActive),
+		dispatcher: d,
+		server:     server,
+		active:     make(map[*ipc.Request]context.CancelFunc, ipc.MaxActive),
 		// Allow every user goroutine to finish even if the dispatcher shuts down.
 		done: make(chan completion, maxRunning),
 	}
@@ -135,10 +144,9 @@ func (d *dispatcher) run(ctx context.Context, server *ipc.Server) error {
 		}
 	}()
 
-	timer := time.NewTimer(0)
-	defer timer.Stop()
+	const cancellationCheck = 10 * time.Millisecond
+	const idleCheck = 100 * time.Millisecond
 	var nextCheck time.Time
-	var delay time.Duration
 
 	for {
 		if ctx.Err() != nil {
@@ -150,14 +158,13 @@ func (d *dispatcher) run(ctx context.Context, server *ipc.Server) error {
 			if err := c.finish(result); err != nil {
 				return err
 			}
-			delay = 0
 		default:
 		}
 		if len(c.active) > 0 && time.Now().After(nextCheck) {
 			if err := c.releaseAbandoned(); err != nil {
 				return err
 			}
-			nextCheck = time.Now().Add(10 * time.Millisecond)
+			nextCheck = time.Now().Add(cancellationCheck)
 		}
 
 		if len(c.active) < ipc.MaxActive {
@@ -166,27 +173,28 @@ func (d *dispatcher) run(ctx context.Context, server *ipc.Server) error {
 				return err
 			}
 			if req != nil {
-				delay = 0
-				if err := c.start(ctx, d, req); err != nil {
+				if err := c.start(ctx, req); err != nil {
 					return err
 				}
 				continue
 			}
 		}
 
-		// Nonblocking receive has no wait handle. Back off when idle, but
-		// wake immediately for finished calls or parent shutdown.
-		timer.Reset(delay)
-		select {
-		case <-ctx.Done():
-			return nil
-		case result := <-c.done:
-			if err := c.finish(result); err != nil {
-				return err
-			}
-			delay = 0
-		case <-timer.C:
-			delay = min(2*time.Millisecond, 2*delay+10*time.Microsecond)
+		// Arm before rechecking completions. A concurrent send either lands
+		// in the queue before this check or posts a wake for the native wait.
+		timeout := idleCheck
+		if len(c.active) > 0 {
+			timeout = cancellationCheck
+		}
+		c.waiting.Store(true)
+		if len(c.done) != 0 {
+			c.waiting.Store(false)
+			continue
+		}
+		err := server.Wait(timeout)
+		c.waiting.Store(false)
+		if err != nil {
+			return err
 		}
 	}
 }

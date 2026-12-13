@@ -6,7 +6,15 @@
 #include <cstring>
 #include <random>
 #include <string>
+#include <thread>
 #include <vector>
+
+#if defined(__linux__)
+#include <pthread.h>
+#include <signal.h>
+
+#include <chrono>
+#endif
 
 namespace {
 
@@ -37,6 +45,107 @@ class Session : public testing::Test {
         gm_server_close(server);
     }
 };
+
+TEST_F(Session, WakeBeforeWaitIsLatchedAndDrainedLocally) {
+    EXPECT_EQ(gm_server_wait(server, 0), GM_AGAIN);
+    EXPECT_EQ(gm_client_wait(client, 1), GM_AGAIN);
+    gm_server_wake(server);
+    gm_server_wake(server);
+    EXPECT_EQ(gm_client_wait(client, 0), GM_AGAIN);
+    EXPECT_EQ(gm_server_wait(server, 0), GM_OK);
+    EXPECT_EQ(gm_server_wait(server, 0), GM_AGAIN);
+    gm_client_wake(client);
+    EXPECT_EQ(gm_client_wait(client, 100), GM_OK);
+    EXPECT_EQ(gm_client_wait(client, 0), GM_AGAIN);
+}
+
+#if defined(__linux__)
+TEST_F(Session, InterruptedWaitDoesNotDisconnectTheWorker) {
+    // Go preempts a worker thread with SIGURG, even inside a cgo wait.
+    struct sigaction handler{};
+    struct sigaction previous{};
+    handler.sa_handler = [](int) {};
+    sigemptyset(&handler.sa_mask);
+    ASSERT_EQ(sigaction(SIGURG, &handler, &previous), 0);
+    const auto waiter = pthread_self();
+    std::thread preempt([waiter] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        EXPECT_EQ(pthread_kill(waiter, SIGURG), 0);
+    });
+    const auto status = gm_server_wait(server, 100);
+    preempt.join();
+    ASSERT_EQ(sigaction(SIGURG, &previous, nullptr), 0);
+    EXPECT_EQ(status, GM_AGAIN);
+    gm_server_wake(server);
+    EXPECT_EQ(gm_server_wait(server, 100), GM_OK);
+}
+#endif
+
+TEST_F(Session, ConcurrentLocalProducersWakeBothWaiters) {
+    auto wake = [&] {
+        for (int i = 0; i < 32; ++i) {
+            gm_server_wake(server);
+            gm_client_wake(client);
+        }
+    };
+    std::thread first(wake);
+    std::thread second(wake);
+    EXPECT_EQ(gm_server_wait(server, 1000), GM_OK);
+    EXPECT_EQ(gm_client_wait(client, 1000), GM_OK);
+    first.join();
+    second.join();
+}
+
+TEST_F(Session, ADirectLoanIsPublishedOnlyOnceAtCommit) {
+    ASSERT_EQ(gm_client_send(client, 1, nullptr, 0, &pending[0]), GM_OK);
+    ASSERT_EQ(gm_server_wait(server, 100), GM_OK);
+    ASSERT_EQ(gm_server_receive(server, &requests[0], &header, &data, &size), GM_OK);
+    auto* request = requests[0];
+    uint8_t* output = nullptr;
+    EXPECT_EQ(gm_request_commit(request, 1), GM_INVALID);
+    EXPECT_EQ(gm_request_loan(request, 1, nullptr), GM_INVALID);
+    EXPECT_EQ(gm_request_loan(request, size_t{GM_MAX_PAYLOAD} + 1, &output), GM_INVALID);
+    constexpr size_t length = (1 << 20) + 77;
+    ASSERT_EQ(gm_request_loan(request, length, &output), GM_OK);
+    ASSERT_NE(output, nullptr);
+    std::memset(output, 43, length);
+    uint8_t* duplicate = nullptr;
+    EXPECT_EQ(gm_request_loan(request, 1, &duplicate), GM_INVALID);
+    EXPECT_EQ(gm_client_wait(client, 0), GM_AGAIN);
+    EXPECT_EQ(gm_pending_receive(pending[0], &header, &data, &size), GM_AGAIN);
+    ASSERT_EQ(gm_request_commit(request, 59), GM_OK);
+    EXPECT_EQ(gm_request_commit(request, 59), GM_INVALID);
+    EXPECT_EQ(gm_request_loan(request, 1, &duplicate), GM_INVALID);
+    ASSERT_EQ(gm_client_wait(client, 100), GM_OK);
+    ASSERT_EQ(gm_pending_receive(pending[0], &header, &data, &size), GM_OK);
+    EXPECT_EQ(header, 59u);
+    ASSERT_EQ(size, length);
+    EXPECT_EQ(data[0], 43);
+    EXPECT_EQ(data[length - 1], 43);
+}
+
+TEST_F(Session, AnErrorReplyReplacesAnUnfinishedLoan) {
+    ASSERT_EQ(gm_client_send(client, 1, nullptr, 0, &pending[0]), GM_OK);
+    ASSERT_EQ(gm_server_receive(server, &requests[0], &header, &data, &size), GM_OK);
+    uint8_t* output = nullptr;
+    ASSERT_EQ(gm_request_loan(requests[0], 512, &output), GM_OK);
+    const uint8_t error = 7;
+    ASSERT_EQ(gm_request_respond(requests[0], 1, &error, 1), GM_OK);
+    ASSERT_EQ(gm_pending_receive(pending[0], &header, &data, &size), GM_OK);
+    EXPECT_EQ(header, 1u);
+    ASSERT_EQ(size, 1u);
+    EXPECT_EQ(*data, error);
+}
+
+TEST_F(Session, EmptyLoanCommitsAnEmptyMessage) {
+    ASSERT_EQ(gm_client_send(client, 1, nullptr, 0, &pending[0]), GM_OK);
+    ASSERT_EQ(gm_server_receive(server, &requests[0], &header, &data, &size), GM_OK);
+    uint8_t* output = nullptr;
+    ASSERT_EQ(gm_request_loan(requests[0], 0, &output), GM_OK);
+    ASSERT_EQ(gm_request_commit(requests[0], 0), GM_OK);
+    ASSERT_EQ(gm_pending_receive(pending[0], &header, &data, &size), GM_OK);
+    EXPECT_EQ(size, 0u);
+}
 
 TEST_F(Session, RepliesCanCompleteInReverseOrder) {
     ASSERT_EQ(gm_server_receive(server, &requests[0], &header, &data, &size), GM_AGAIN);
@@ -106,11 +215,17 @@ TEST_F(Session, LargeLoansCanOverlapSmallRequestsAndReplies) {
 
 TEST_F(Session, DroppingPendingCancelsTheRequest) {
     ASSERT_EQ(gm_client_send(client, 1, nullptr, 0, &pending[0]), GM_OK);
+    ASSERT_EQ(gm_server_wait(server, 100), GM_OK);
     ASSERT_EQ(gm_server_receive(server, &requests[0], &header, &data, &size), GM_OK);
     EXPECT_EQ(size, 0u);
     ASSERT_EQ(gm_request_status(requests[0]), GM_OK);
+    uint8_t* output = nullptr;
+    ASSERT_EQ(gm_request_loan(requests[0], 1, &output), GM_OK);
+    *output = 9;
     gm_pending_close(pending[0]);
     pending[0] = nullptr;
+    EXPECT_EQ(gm_server_wait(server, 100), GM_OK);
+    EXPECT_EQ(gm_request_commit(requests[0], 1), GM_DISCONNECTED);
     EXPECT_EQ(gm_request_status(requests[0]), GM_DISCONNECTED);
     EXPECT_EQ(gm_request_respond(requests[0], 0, nullptr, 0), GM_DISCONNECTED);
 }
@@ -118,8 +233,11 @@ TEST_F(Session, DroppingPendingCancelsTheRequest) {
 TEST_F(Session, DroppingRequestDisconnectsThePendingCall) {
     ASSERT_EQ(gm_client_send(client, 1, nullptr, 0, &pending[0]), GM_OK);
     ASSERT_EQ(gm_server_receive(server, &requests[0], &header, &data, &size), GM_OK);
+    uint8_t* output = nullptr;
+    ASSERT_EQ(gm_request_loan(requests[0], 1, &output), GM_OK);
     gm_request_close(requests[0]);
     requests[0] = nullptr;
+    EXPECT_EQ(gm_client_wait(client, 100), GM_OK);
     EXPECT_EQ(gm_pending_receive(pending[0], &header, &data, &size), GM_DISCONNECTED);
 }
 

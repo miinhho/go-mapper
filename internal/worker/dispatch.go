@@ -64,15 +64,16 @@ func (d *dispatcher) prepare(index uint32, data []byte) (call, error) {
 }
 
 type response struct {
-	code uint32
-	data []byte
+	output *dynamicpb.Message
+	size   int
+	reason string
 }
 
 func failure(reason string, limit int) response {
 	if len(reason) > limit {
 		reason = "Go worker error exceeds payload limit"
 	}
-	return response{1, []byte(reason)}
+	return response{reason: reason}
 }
 
 func (d *dispatcher) invoke(ctx context.Context, c call, limit int) (reply response) {
@@ -86,14 +87,51 @@ func (d *dispatcher) invoke(ctx context.Context, c call, limit int) (reply respo
 		return failure(err.Error(), limit)
 	}
 
-	options := d.encode
-	if options.Size(output) > limit {
+	size := d.encode.Size(output)
+	if size > limit {
 		return failure("response exceeds protobuf size limit", limit)
 	}
-	options.UseCachedSize = true
-	data, err := options.Marshal(output)
-	if err != nil {
-		return failure(err.Error(), limit)
+	return response{output: output, size: size}
+}
+
+type responder interface {
+	Loan(int) ([]byte, bool, error)
+	Commit(uint32) error
+	Respond(uint32, []byte) error
+}
+
+// Only the dispatcher borrows writable IPC memory. A failed marshal must
+// discard its unfinished loan rather than publishing uninitialized bytes.
+func (r response) send(req responder, options proto.MarshalOptions) error {
+	if r.output == nil {
+		return req.Respond(1, []byte(r.reason))
 	}
-	return response{data: data}
+	dst, connected, err := req.Loan(r.size)
+	if err != nil || !connected {
+		return err
+	}
+	if err := r.marshal(options, dst); err != nil {
+		return req.Respond(1, []byte(err.Error()))
+	}
+	return req.Commit(0)
+}
+
+func (r response) marshal(options proto.MarshalOptions, dst []byte) (err error) {
+	defer func() {
+		if recover() != nil {
+			err = errors.New("response encoding panicked")
+		}
+	}()
+	if len(dst) != r.size {
+		return errors.New("invalid response loan size")
+	}
+	options.UseCachedSize = true
+	data, err := options.MarshalAppend(dst[:0:r.size], r.output)
+	if err != nil {
+		return err
+	}
+	if len(data) != r.size || (r.size > 0 && &data[0] != &dst[0]) {
+		return errors.New("response changed size or escaped its loan")
+	}
+	return nil
 }

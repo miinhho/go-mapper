@@ -13,6 +13,8 @@ func PID() int32 { return int32(os.Getpid()) }
 
 func Echo(data []byte) []byte { return data }
 
+func LargeReply() []byte { return make([]byte, 65<<20) }
+
 type Stats struct {
 	HeapBytes   uint64
 	HeapObjects uint64

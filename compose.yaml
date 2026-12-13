@@ -1,0 +1,26 @@
+services:
+  development:
+    build:
+      context: .
+      dockerfile: docker/development.Dockerfile
+    platform: linux/amd64
+    init: true
+    command: ["sleep", "infinity"]
+    shm_size: 512m
+    volumes:
+      - .:/workspace
+      - dependencies:/workspace/node_modules
+      - mapper-dependencies:/workspace/packages/go-content-mapper/node_modules
+      - cache:/root/.cache
+      - modules:/root/go/pkg/mod
+      - type: bind
+        source: /var/run/docker.sock
+        target: /var/run/docker.sock
+        bind:
+          create_host_path: false
+
+volumes:
+  dependencies:
+  mapper-dependencies:
+  cache:
+  modules:

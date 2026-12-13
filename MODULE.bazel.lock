@@ -3508,6 +3508,11 @@
           "version": "v1.36.11"
         },
         {
+          "importpath": "pgregory.net/rapid",
+          "sha256": "e24c45f61329f3030d3d6e1fcd213935796cc9d418a1bb474e53fdf5bd4f65f4",
+          "version": "v1.3.0"
+        },
+        {
           "importpath": "golang.org/x/sync",
           "sha256": "febf4fed5dc12c0de24528f7065bf071cc74a2424070194aaf24617b91066cda",
           "version": "v0.25.0"

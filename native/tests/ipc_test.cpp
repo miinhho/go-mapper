@@ -137,6 +137,16 @@ TEST_F(Session, AnErrorReplyReplacesAnUnfinishedLoan) {
     EXPECT_EQ(*data, error);
 }
 
+TEST_F(Session, PressureRejectsOnlyTheAffectedCall) {
+    for (size_t i = 0; i < 2; ++i) {
+        ASSERT_EQ(gm_client_send(client, 1, nullptr, 0, &pending[i]), GM_OK);
+        ASSERT_EQ(gm_server_receive(server, &requests[i], &header, &data, &size), GM_OK);
+        const uint32_t code = i == 0 ? GM_REPLY_SHM_FULL : 0;
+        ASSERT_EQ(gm_request_respond(requests[i], code, nullptr, 0), GM_OK);
+        EXPECT_EQ(gm_pending_receive(pending[i], &header, &data, &size), i == 0 ? GM_SHM_FULL : GM_OK);
+    }
+}
+
 TEST_F(Session, EmptyLoanCommitsAnEmptyMessage) {
     ASSERT_EQ(gm_client_send(client, 1, nullptr, 0, &pending[0]), GM_OK);
     ASSERT_EQ(gm_server_receive(server, &requests[0], &header, &data, &size), GM_OK);

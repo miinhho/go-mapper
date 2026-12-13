@@ -89,6 +89,17 @@ func compileScalar(kind string, target reflect.Type, wire protoreflect.Kind) (co
 	}
 }
 
+// The protobuf decoder already copied this field out of the transport buffer.
+// Keep a present empty field distinct from an absent (nil) argument.
+func takeBytes(input protoreflect.Value, out reflect.Value) error {
+	data := input.Bytes()
+	if len(data) == 0 {
+		data = []byte{}
+	}
+	out.SetBytes(data[:len(data):len(data)])
+	return nil
+}
+
 func matches(kind string, target reflect.Type) bool {
 	switch kind {
 	case "text":

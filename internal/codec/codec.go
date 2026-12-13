@@ -29,10 +29,24 @@ type conversion struct {
 
 // Compile validates a singular field of a request, response or nested message.
 func Compile(typ contract.Value, target reflect.Type, field protoreflect.FieldDescriptor) (Codec, error) {
+	return compiler{}.compile(typ, target, field)
+}
+
+// CompileArgument consumes byte slices owned exclusively by a decoded worker
+// request. Callers that reuse messages or share buffers should use Compile.
+func CompileArgument(typ contract.Value, target reflect.Type, field protoreflect.FieldDescriptor) (Codec, error) {
+	return compiler{ownBytes: true}.compile(typ, target, field)
+}
+
+type compiler struct {
+	ownBytes bool
+}
+
+func (p compiler) compile(typ contract.Value, target reflect.Type, field protoreflect.FieldDescriptor) (Codec, error) {
 	if target == nil || field == nil || !field.HasPresence() {
 		return Codec{}, fmt.Errorf("expected Go type and singular field with presence for %s", typ.Kind)
 	}
-	conv, err := compileValue(typ, target, field)
+	conv, err := p.compileValue(typ, target, field)
 	if err != nil {
 		return Codec{}, err
 	}
@@ -67,14 +81,14 @@ func (c Codec) Encode(message protoreflect.Message, value reflect.Value) error {
 	return nil
 }
 
-func compileValue(typ contract.Value, target reflect.Type, field protoreflect.FieldDescriptor) (conversion, error) {
+func (p compiler) compileValue(typ contract.Value, target reflect.Type, field protoreflect.FieldDescriptor) (conversion, error) {
 	switch typ.Kind {
 	case "pointer":
 		if target.Kind() != reflect.Pointer || typ.Element == nil || typ.Element.Nullable() {
 			return conversion{}, fmt.Errorf("invalid pointer contract for %v", target)
 		}
 		elem := target.Elem()
-		child, err := compileValue(*typ.Element, elem, field)
+		child, err := p.compileValue(*typ.Element, elem, field)
 		if err != nil {
 			return conversion{}, err
 		}
@@ -94,11 +108,15 @@ func compileValue(typ contract.Value, target reflect.Type, field protoreflect.Fi
 			return conversion{}, fmt.Errorf("expected %s and wrapper message, got %v and %v", typ.Kind, target, field.Kind())
 		}
 		if typ.Kind == "struct" {
-			return compileStruct(typ, target, field.Message())
+			return p.compileStruct(typ, target, field.Message())
 		}
-		return compileCollection(typ, target, field.Message())
+		return p.compileCollection(typ, target, field.Message())
 	default:
-		return compileScalar(typ.Kind, target, field.Kind())
+		conv, err := compileScalar(typ.Kind, target, field.Kind())
+		if err == nil && p.ownBytes && field.Kind() == protoreflect.BytesKind {
+			conv.decode = takeBytes
+		}
+		return conv, err
 	}
 }
 
@@ -132,7 +150,7 @@ func resolveField(target reflect.Type, field contract.Field) (reflect.StructFiel
 	return sf, sf.IsExported() && sf.Name == field.GoName
 }
 
-func compileStruct(typ contract.Value, target reflect.Type, desc protoreflect.MessageDescriptor) (conversion, error) {
+func (p compiler) compileStruct(typ contract.Value, target reflect.Type, desc protoreflect.MessageDescriptor) (conversion, error) {
 	fields := desc.Fields()
 	if fields.Len() != len(typ.Fields) {
 		return conversion{}, fmt.Errorf("%v: wrong field count", target)
@@ -143,7 +161,7 @@ func compileStruct(typ contract.Value, target reflect.Type, desc protoreflect.Me
 		if !ok {
 			return conversion{}, fmt.Errorf("%v: invalid field %q", target, field.GoName)
 		}
-		c, err := Compile(field.Value, sf.Type, fields.Get(i))
+		c, err := p.compile(field.Value, sf.Type, fields.Get(i))
 		if err != nil {
 			return conversion{}, fmt.Errorf("field %q: %w", field.Name, err)
 		}

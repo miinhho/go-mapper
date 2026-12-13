@@ -11,20 +11,20 @@ import (
 	"github.com/miinhho/go-mapper/internal/contract"
 )
 
-func compileCollection(typ contract.Value, target reflect.Type, desc protoreflect.MessageDescriptor) (conversion, error) {
+func (p compiler) compileCollection(typ contract.Value, target reflect.Type, desc protoreflect.MessageDescriptor) (conversion, error) {
 	fields := desc.Fields()
 	if typ.Element == nil || fields.Len() != 1 || !fields.Get(0).IsList() {
 		return conversion{}, fmt.Errorf("invalid %s wrapper for %v", typ.Kind, target)
 	}
 	items := fields.Get(0)
 	if typ.Kind == "map" {
-		return compileMap(*typ.Element, target, desc, items)
+		return p.compileMap(*typ.Element, target, desc, items)
 	}
 	array := typ.Kind == "array"
 	if array && typ.Length != nil && int64(target.Len()) != *typ.Length {
 		return conversion{}, fmt.Errorf("conflicting array length for %v", target)
 	}
-	child, err := compileItem(*typ.Element, target.Elem(), items)
+	child, err := p.compileItem(*typ.Element, target.Elem(), items)
 	if err != nil {
 		return conversion{}, err
 	}
@@ -62,15 +62,15 @@ func compileCollection(typ contract.Value, target reflect.Type, desc protoreflec
 
 // Repeated protobuf values cannot be absent. Nullable elements use a
 // one-field entry message to keep a nil element distinct from zero.
-func compileItem(typ contract.Value, target reflect.Type, items protoreflect.FieldDescriptor) (conversion, error) {
+func (p compiler) compileItem(typ contract.Value, target reflect.Type, items protoreflect.FieldDescriptor) (conversion, error) {
 	if !typ.Nullable() {
-		return compileValue(typ, target, items)
+		return p.compileValue(typ, target, items)
 	}
 	entry := items.Message()
 	if entry == nil || entry.Fields().Len() != 1 {
 		return conversion{}, fmt.Errorf("invalid nullable element wrapper")
 	}
-	child, err := Compile(typ, target, entry.Fields().Get(0))
+	child, err := p.compile(typ, target, entry.Fields().Get(0))
 	if err != nil {
 		return conversion{}, err
 	}
@@ -86,7 +86,7 @@ func compileItem(typ contract.Value, target reflect.Type, items protoreflect.Fie
 	}, nil
 }
 
-func compileMap(elem contract.Value, target reflect.Type, desc protoreflect.MessageDescriptor, items protoreflect.FieldDescriptor) (conversion, error) {
+func (p compiler) compileMap(elem contract.Value, target reflect.Type, desc protoreflect.MessageDescriptor, items protoreflect.FieldDescriptor) (conversion, error) {
 	entry := items.Message()
 	keyType := target.Key()
 	if keyType.Kind() != reflect.String || entry == nil || entry.Fields().Len() != 2 {
@@ -96,7 +96,7 @@ func compileMap(elem contract.Value, target reflect.Type, desc protoreflect.Mess
 	if !keyField.HasPresence() || keyField.Kind() != protoreflect.StringKind {
 		return conversion{}, fmt.Errorf("expected string map key")
 	}
-	child, err := Compile(elem, target.Elem(), entry.Fields().Get(0))
+	child, err := p.compile(elem, target.Elem(), entry.Fields().Get(0))
 	if err != nil {
 		return conversion{}, err
 	}

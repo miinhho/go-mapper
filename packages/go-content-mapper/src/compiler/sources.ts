@@ -9,6 +9,7 @@ const goSourceExtensions = new Set([
   ".go",
   ".s",
   ".S",
+  ".sx",
   ".c",
   ".cc",
   ".cpp",
@@ -30,7 +31,14 @@ const goSourceExtensions = new Set([
 function sourceFiles(directory: string) {
   try {
     return readdirSync(directory)
-      .filter((name) => goSourceExtensions.has(extname(name)))
+      .filter((name) => {
+        // Match go/build's production file names. Explicit embed inputs are tracked separately.
+        if (name.startsWith(".") || name.startsWith("_") || name.endsWith("_test.go")) {
+          return false;
+        }
+
+        return goSourceExtensions.has(extname(name));
+      })
       .map((name) => join(directory, name));
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") {
@@ -41,9 +49,27 @@ function sourceFiles(directory: string) {
   }
 }
 
+function dependencyFiles(file: string, dependencies: SourceDependencies) {
+  const files = new Set(dependencies.files);
+  // A new go.mod between a local import and its module can move it out of the build.
+  // The entry directory and its ancestors already have their own module lookup.
+  const entry = dirname(file);
+  for (const directory of dependencies.directories) {
+    for (let current = directory; current !== entry; current = dirname(current)) {
+      const module = join(current, "go.mod");
+      if (files.has(module) || dirname(current) === current) {
+        break;
+      }
+      files.add(module);
+    }
+  }
+
+  return files;
+}
+
 function watchFiles(file: string, dependencies: SourceDependencies) {
   const directory = dirname(file);
-  const files = new Set(dependencies.files);
+  const files = dependencyFiles(file, dependencies);
 
   for (let current = directory; ; current = dirname(current)) {
     for (const name of configFiles) {
@@ -114,11 +140,12 @@ export function sourceStampReader(file: string, dependencies: SourceDependencies
     }
   }
 
+  const files = dependencyFiles(file, dependencies);
   const embedDirectories = new Set(dependencies.embedDirectories);
 
   return () => {
     const work = process.env.GOWORK ?? "";
-    const paths = new Set([...dependencies.files, ...embedDirectories, ...workspaceFiles(work)]);
+    const paths = new Set([...files, ...embedDirectories, ...workspaceFiles(work)]);
     // Only the nearest module and automatic workspace can affect this package.
     // Check their names on every call, including files created since analysis.
     const module = modules.find(isFile);

@@ -7,6 +7,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
+	"connectrpc.com/connect/v2/connectproto"
 
 	"github.com/miinhho/go-mapper/internal/binding"
 	"github.com/miinhho/go-mapper/internal/protobuf"
@@ -38,8 +39,22 @@ func MountConnect(router *http.ServeMux, functions []binding.Function, schema st
 			},
 		})
 	}
-	connecthttp.Mount(router, server, connecthttp.WithCompressors(), connecthttp.WithReadMaxBytes(maxPayload))
+	connecthttp.Mount(router, server,
+		connecthttp.WithCodecs(binaryCodec(protobuf.OptionalOnly(service.ParentFile())), connectproto.NewJSONCodec()),
+		connecthttp.WithCompressors(), connecthttp.WithReadMaxBytes(maxPayload))
 	return nil
+}
+
+// Generated workers use optional and repeated fields. Prove this once at
+// mount time to avoid recursively checking every request and response for
+// required fields. Binding still checks Go argument presence and types.
+func binaryCodec(optionalOnly bool) *connectproto.BinaryCodec {
+	c := connectproto.NewBinaryCodec()
+	if optionalOnly {
+		c.UnmarshalOptions.AllowPartial = true
+		c.MarshalOptions.AllowPartial = true
+	}
+	return c
 }
 
 func serveConnect(ctx context.Context, fn *binding.Binding, stream connect.ServerStream) (err error) {

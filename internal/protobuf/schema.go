@@ -77,6 +77,22 @@ func Service(schema string) (protoreflect.ServiceDescriptor, error) {
 	return file.Services().Get(0), nil
 }
 
+// OptionalOnly reports whether messages in this closed schema have no required
+// fields. Imports and extensions can introduce messages outside this file.
+func OptionalOnly(file protoreflect.FileDescriptor) bool {
+	return file.Imports().Len() == 0 && optionalMessages(file.Messages())
+}
+
+func optionalMessages(messages protoreflect.MessageDescriptors) bool {
+	for i := range messages.Len() {
+		m := messages.Get(i)
+		if m.RequiredNumbers().Len() != 0 || m.ExtensionRanges().Len() != 0 || !optionalMessages(m.Messages()) {
+			return false
+		}
+	}
+	return true
+}
+
 type structMessages map[int]string
 
 func (messages structMessages) field(file *descriptorpb.FileDescriptorProto, name string, number int32, value contract.Value) (*descriptorpb.FieldDescriptorProto, error) {

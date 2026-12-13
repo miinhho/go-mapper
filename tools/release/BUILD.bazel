@@ -1,0 +1,150 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
+load("@aspect_rules_js//npm:defs.bzl", "npm_package")
+load("@jq.bzl//jq:jq.bzl", "jq")
+
+# Keep the package metadata and binaries on the same verified toolchain.
+# Add new targets with their own OS, CPU and libc checks before expanding.
+_LINUX_X64 = [
+    "@platforms//os:linux",
+    "@platforms//cpu:x86_64",
+]
+
+_PACKAGE = "//packages/go-content-mapper:pkg"
+
+_MANIFEST = "//packages/go-content-mapper:package.json"
+
+_ROOTS = [
+    ".",
+    "packages/go-content-mapper/pkg",
+]
+
+jq(
+    name = "platform_manifest",
+    srcs = [_MANIFEST],
+    out = "platform.json",
+    filter = """
+        {
+            name: ("@" + .name + "/linux-x64"),
+            version,
+            license,
+            repository: "github:miinhho/go-mapper",
+            os: ["linux"],
+            cpu: ["x64"],
+            libc: ["glibc"],
+            publishConfig: { executableFiles: ["bin/analyzer"] }
+        }
+    """,
+)
+
+jq(
+    name = "mapper_manifest",
+    srcs = [
+        _MANIFEST,
+        ":platform_manifest",
+    ],
+    out = "mapper.json",
+    args = ["--slurp"],
+    filter = """
+        .[1] as $platform
+        | .[0]
+        | del(.scripts)
+        | .repository = $platform.repository
+        | .optionalDependencies = { ($platform.name): $platform.version }
+    """,
+)
+
+npm_package(
+    name = "platform",
+    srcs = [
+        _PACKAGE,
+        "node-addon-api/LICENSE.md",
+        ":platform_manifest",
+        "//:LICENSE",
+        "@iceoryx2//:LICENSE-MIT",
+        "@iceoryx2//:NOTICE.md",
+    ],
+    include_external_repositories = ["iceoryx2*"],
+    include_srcs_packages = ["**"],
+    include_srcs_patterns = [
+        "platform.json",
+        "LICENSE",
+        "LICENSE-MIT",
+        "NOTICE.md",
+        "node-addon-api/LICENSE.md",
+        "dist/go/bin/analyzer",
+        "dist/native/mapper.node",
+        "dist/native/libgomapper_ipc.so",
+        "dist/native/include/go_mapper/ipc.h",
+    ],
+    packable = True,
+    replace_prefixes = {
+        "platform.json": "package.json",
+        "dist/go/bin": "bin",
+        "dist/native": "native",
+        "LICENSE-MIT": "iceoryx2/LICENSE-MIT",
+        "NOTICE.md": "iceoryx2/NOTICE.md",
+    },
+    root_paths = _ROOTS,
+    tags = ["manual"],
+    target_compatible_with = _LINUX_X64,
+)
+
+npm_package(
+    name = "mapper",
+    srcs = [
+        _PACKAGE,
+        ":mapper_manifest",
+        "//:LICENSE",
+        "//:README.md",
+    ],
+    exclude_srcs_patterns = [
+        "dist/go/bin/**",
+        "dist/native/mapper.node",
+        "dist/native/libgomapper_ipc.so",
+        "dist/native/include/**",
+    ],
+    include_srcs_packages = ["**"],
+    include_srcs_patterns = [
+        "mapper.json",
+        "LICENSE",
+        "README.md",
+        "dist/**",
+    ],
+    packable = True,
+    replace_prefixes = {"mapper.json": "package.json"},
+    root_paths = _ROOTS,
+    tags = ["manual"],
+    target_compatible_with = _LINUX_X64,
+)
+
+filegroup(
+    name = "packages",
+    srcs = [
+        ":mapper.pack",
+        ":platform.pack",
+    ],
+    tags = ["manual"],
+    target_compatible_with = _LINUX_X64,
+)
+
+js_test(
+    name = "verify",
+    size = "large",
+    data = [
+        ":packages",
+        _MANIFEST,
+    ],
+    entry_point = "verify.ts",
+    no_copy_to_bin = [_MANIFEST],
+    tags = [
+        "manual",
+        "requires-network",
+    ],
+    target_compatible_with = _LINUX_X64,
+)
+
+js_library(
+    name = "verify_ts",
+    srcs = ["verify.ts"],
+    visibility = ["//:__pkg__"],
+)

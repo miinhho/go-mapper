@@ -5,6 +5,12 @@ The TypeScript Content Mapper derives declarations from Go source for type
 checking and editor navigation. A Node preload handles development imports,
 and production uses precompiled workers through a separate Node preload.
 
+The beta packages target Linux x64 with glibc. Development and worker
+builds require Go and a C compiler for cgo. The analyzer and worker use
+the same cgo build tags. Node and Go exchange Protobuf messages through
+iceoryx2 shared memory. The packaged native libraries let application
+builds use the mapper without Bazel or Rust.
+
 Try the [Fastify CSV service](examples/fastify) to see a Go import in a Node API.
 
 Go functions returning no values or only `error` become `Promise<void>`.
@@ -124,7 +130,16 @@ pnpm install --frozen-lockfile
 export GOROOT="$(go env GOROOT)"
 export npm_execpath="$(npm root -g)/npm/bin/npm-cli.js"
 bazel build //packages/go-content-mapper:pkg
-bazel test //internal/... //:unit //:types //:check //:e2e
+bazel test //internal/... //native/tests:unit //:unit //:types //:check //:e2e
+bazel test //tools/release:verify
+```
+
+Run stress scenarios and benchmarks manually from the checkout.
+
+```sh
+bazel run //:stress
+bazel run //:bench
+bazel run //:bench -- integration
 ```
 
 The package is assembled in `bazel-bin/packages/go-content-mapper/pkg`.
@@ -144,31 +159,25 @@ before retrying an operation that could apply it twice.
 
 ## Bundle an application
 
-```sh
-npm run build
-npm run bundle -- path/to/entry.ts --out-dir dist
-node dist/app.mjs
+Use the esbuild plugin with a Node ESM entry point.
+
+```js
+import { build } from "esbuild";
+import { goModulePlugin } from "go-content-mapper/esbuild";
+
+await build({
+  entryPoints: ["src/main.ts"],
+  platform: "node",
+  format: "esm",
+  bundle: true,
+  outdir: "dist",
+  outExtension: { ".js": ".mjs" },
+  plugins: [goModulePlugin()],
+});
 ```
 
-The build uses the nearest `tsconfig.json` and requires it to include the entry point.
-Pass `--project <tsconfig>` to specify a different project. Use a dedicated
-output directory for each application so a rebuild can replace its previous bundle.
-
-Publication commits when the staged directory becomes the output directory.
-If installation fails, the CLI restores the previous output or reports where
-it was retained. Cleanup warnings after installation leave the new app active.
-
-Use a local output directory where publishers share the same host and process
-IDs. After an interruption, retry the build. If the lock owner has exited, the
-CLI restores a displaced bundle before proceeding. For an unrecognized lock or
-a reused process ID, stop all publishers first. Inspect `<output>.go-mapper-lock`
-and any sibling `.go-mapper-*` staging directories. If the output is missing,
-move the matching `previous` directory back to the output path. Move the lock
-aside only after preserving any backups, then retry the build.
-
-Deploy the JavaScript bundle with the worker executables it references. The
-target needs Node.js and compatible worker binaries for its OS and
-architecture.
+Deploy the entire output directory. Keep the worker executables, Node
+addon and shared library alongside the generated JavaScript.
 
 ## License
 

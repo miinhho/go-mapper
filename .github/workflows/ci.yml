@@ -11,6 +11,8 @@ permissions:
 jobs:
   lint:
     name: Format and lint
+    env:
+      CGO_CPPFLAGS: -I${{ github.workspace }}/native/include
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -47,7 +49,7 @@ jobs:
           - name: Type tests
             targets: //:check //:types
           - name: E2E tests
-            targets: //:e2e
+            targets: //:e2e //tools/release:verify
           - name: Go race detector
             targets: --@rules_go//go/config:race //internal/binding:binding_test //internal/codec:codec_test //internal/worker:worker_test
     steps:

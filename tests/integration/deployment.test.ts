@@ -17,6 +17,7 @@ import { build, context } from "esbuild";
 import type { BuildResult } from "esbuild";
 import { goModulePlugin } from "go-content-mapper/esbuild";
 import { expect, onTestFinished, test } from "vitest";
+import { libraryName } from "../../packages/go-content-mapper/dist/platform/platform.js";
 import { goProject, waitUntil } from "../support/go-project.js";
 import { bundleCli, runNode } from "../support/process.js";
 
@@ -50,10 +51,11 @@ async function packagedApp(entry: string, workerCount: number) {
     disposable.add(join(buildDirectory, file));
   }
   const files = published.filter((file) => file !== ".go-mapper-build");
-  expect(files).toHaveLength(workerCount + 1);
-  expect(files).toContain("app.mjs");
+  const required = ["app.mjs", "mapper.node", libraryName];
+  expect(files).toHaveLength(workerCount + required.length);
+  expect(files).toEqual(expect.arrayContaining(required));
   for (const file of files) {
-    if (file !== "app.mjs") {
+    if (!required.includes(file)) {
       expect(file).toMatch(/^worker-[A-Z0-9]{8}(?:\.exe)?$/);
     }
     const destination = join(installDirectory, file);
@@ -184,6 +186,13 @@ test("checks the selected entry and replaces only managed bundle output", async 
   expect(updatedWorkers).toHaveLength(1);
   expect(updatedWorkers).not.toEqual(firstWorkers);
 
+  const library = join(output, libraryName);
+  const original = await readFile(library);
+  await writeFile(library, "local edit");
+  expect(runBuild().stderr).toContain("does not manage");
+  expect(await readFile(library, "utf8")).toBe("local edit");
+  await writeFile(library, original);
+
   const unrelated = join(output, "keep.txt");
   await writeFile(unrelated, "keep");
   const refused = runBuild();
@@ -202,23 +211,34 @@ test("the esbuild plugin writes runnable Go worker assets directly", async () =>
     expect(dirname(await realpath(scratch))).toBe(await realpath(tmpdir()));
     await rm(scratch, { recursive: true, force: true });
   });
-  await build({
-    absWorkingDir: directory,
-    bundle: true,
-    entryPoints: ["entry.ts"],
-    format: "esm",
-    outExtension: { ".js": ".mjs" },
-    outdir: scratch,
-    platform: "node",
-    plugins: [goModulePlugin()],
-  });
-  const workers = (await readdir(scratch)).filter((file) => file.startsWith("worker-"));
+  const compile = () =>
+    build({
+      absWorkingDir: directory,
+      bundle: true,
+      entryPoints: ["entry.ts"],
+      format: "esm",
+      outExtension: { ".js": ".mjs" },
+      assetNames: "bin/worker-[hash]",
+      outdir: scratch,
+      platform: "node",
+      plugins: [goModulePlugin()],
+    });
+  await compile();
+  const bin = join(scratch, "bin");
+  const files = await readdir(bin);
+  expect(files).toEqual(expect.arrayContaining(["mapper.node", libraryName]));
+  const workers = files.filter((file) => file.startsWith("worker-"));
   expect(workers).toHaveLength(1);
   if (process.platform !== "win32") {
-    expect((await stat(join(scratch, workers[0]))).mode & 0o111).toBe(0o111);
+    expect((await stat(join(bin, workers[0]))).mode & 0o111).toBe(0o111);
   }
   const result = runNode([join(scratch, "entry.mjs")]);
   expect(result).toMatchObject({ status: 0, stdout: expect.stringMatching(/^ok\r?\n$/) });
+
+  const addon = join(bin, "mapper.node");
+  await writeFile(addon, "user data");
+  await expect(compile()).rejects.toThrow("Native asset already exists");
+  expect(await readFile(addon, "utf8")).toBe("user data");
 });
 
 test("esbuild watch rebuilds for newly embedded files and edits to go.work", async () => {
@@ -267,6 +287,12 @@ func Count() (int32, error) {
     expect(build.errors).toEqual([]);
     const worker = build.outputFiles?.find((file) => /[/\\]worker-/.test(file.path));
     expect(worker).toBeDefined();
+    for (const asset of ["mapper.node", libraryName]) {
+      const file = build.outputFiles?.find((file) => file.path === join(directory, "bundle", asset));
+      expect(file?.contents.byteLength).toBeGreaterThan(0);
+      expect(build.metafile?.outputs["bundle/" + asset]?.bytes).toBe(file?.contents.byteLength);
+    }
+    await expect(stat(join(directory, "bundle"))).rejects.toMatchObject({ code: "ENOENT" });
     return worker?.path;
   };
 

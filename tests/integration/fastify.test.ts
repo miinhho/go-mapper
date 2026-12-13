@@ -70,12 +70,13 @@ test("the Fastify example serves CSV through both Node preloads", async () => {
   ]) {
     await cp(join(root, "examples/fastify", file), join(cwd, file), { recursive: true, dereference: true });
   }
+  const pkg = join(base, "bazel-bin/packages/go-content-mapper/pkg");
   for (const file of ["package.json", "dist"]) {
     const local = join("packages/go-content-mapper", file);
-    await cp(join(root, local), join(base, local), { recursive: true, dereference: true });
+    await cp(join(root, local), join(pkg, file), { recursive: true, dereference: true });
   }
   // Bazel tree artifacts retain read-only directory modes when copied.
-  const dist = join(base, "packages/go-content-mapper/dist");
+  const dist = join(pkg, "dist");
   for (const entry of await readdir(dist, { recursive: true, withFileTypes: true })) {
     if (entry.isDirectory()) {
       await chmod(join(entry.parentPath, entry.name), 0o755);
@@ -84,7 +85,7 @@ test("the Fastify example serves CSV through both Node preloads", async () => {
 
   const npm = process.env.npm_execpath;
   if (!npm) {
-    throw new Error("Run the example suite through npm");
+    throw new Error("Set npm_execpath to the npm CLI");
   }
   function run(...args: string[]) {
     const result = runNode([npm!, ...args], { cwd });

@@ -24,8 +24,6 @@ ts_project(
     visibility = ["//visibility:public"],
     deps = [
         ":node_modules/@bufbuild/protobuf",
-        ":node_modules/@connectrpc/connect",
-        ":node_modules/@connectrpc/connect-node",
         ":node_modules/es-module-lexer",
         ":node_modules/get-tsconfig",
         "//:node_modules/@types/node",
@@ -36,9 +34,12 @@ ts_project(
 
 copy_to_directory(
     name = "go_sources",
-    srcs = ["//:go_sources", "//cmd/analyze"],
-    replace_prefixes = {"cmd/analyze/analyze_/analyze": "bin/analyzer"},
+    srcs = [
+        "//:go_sources",
+        "//cmd/analyze",
+    ],
     out = "dist/go",
+    replace_prefixes = {"cmd/analyze/analyze_/analyze": "bin/analyzer"},
     root_paths = [""],
     visibility = ["//visibility:public"],
 )
@@ -49,11 +50,30 @@ npm_package(
         "package.json",
         ":compile",
         ":go_sources",
+        ":runtime_files",
     ],
     visibility = ["//visibility:public"],
 )
+
 js_library(
     name = "manifest",
     srcs = ["package.json"],
     visibility = ["//:__pkg__"],
+)
+
+exports_files(["package.json"])
+
+copy_to_directory(
+    name = "runtime_files",
+    srcs = [
+        "//native:gomapper_ipc",
+        "//native:include/go_mapper/ipc.h",
+        "//native/bindings/node:mapper",
+    ],
+    out = "dist/native",
+    root_paths = [
+        "native",
+        "native/bindings/node",
+    ],
+    visibility = ["//visibility:public"],
 )

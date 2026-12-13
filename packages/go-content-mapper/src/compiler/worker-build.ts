@@ -3,9 +3,10 @@ import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { nativeDirectory } from "../platform/platform.js";
 import type { RuntimeRevision } from "./analyze.js";
 import { packageStamp } from "./sources.js";
-import { tools, executable } from "./workspace.js";
+import { tools, executable, goEnvironment } from "./workspace.js";
 
 const run = promisify(execFile);
 
@@ -26,6 +27,7 @@ async function prepareModule(directory: string, target: string) {
 
   for (const sub of [
     "internal/worker",
+    "internal/ipc",
     "internal/contract",
     "internal/binding",
     "internal/codec",
@@ -63,10 +65,20 @@ export async function buildWorker(
 
     const flags = trimpath ? ["-trimpath"] : [];
 
+    const native = nativeDirectory();
     const started = performance.now();
     await run("go", ["build", ...flags, "-o", binary, "."], {
       cwd: directory,
-      env: { ...process.env, GOWORK: join(directory, "go.work") },
+      env: {
+        ...goEnvironment(),
+        GOWORK: join(directory, "go.work"),
+        CGO_CPPFLAGS: [process.env.CGO_CPPFLAGS, JSON.stringify("-I" + join(native, "include"))]
+          .filter(Boolean)
+          .join(" "),
+        CGO_LDFLAGS: [process.env.CGO_LDFLAGS, JSON.stringify("-L" + native), "-lgomapper_ipc"]
+          .filter(Boolean)
+          .join(" "),
+      },
       windowsHide: true,
     });
 

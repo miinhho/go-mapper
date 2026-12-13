@@ -1,5 +1,5 @@
-import { chmod } from "node:fs/promises";
-import { resolve } from "node:path";
+import { chmod, readFile, writeFile } from "node:fs/promises";
+import { join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Metafile, Plugin, PluginBuild } from "esbuild";
 import { WorkerBuild, prebuiltSource } from "../build/workers.js";
@@ -7,11 +7,13 @@ import { analyzeRevision } from "../compiler/analyze.js";
 import { moduleSource } from "../compiler/module-source.js";
 import { buildWatchInputs } from "../compiler/sources.js";
 import { executable } from "../compiler/workspace.js";
+import { libraryName, nativeDirectory } from "../platform/platform.js";
+import { digest } from "../prebuilt.js";
 
 const runtimeDirectory = fileURLToPath(new URL("../runtime/", import.meta.url));
 const workerNamespace = "go-mapper-worker";
 
-async function makeWorkersExecutable({ outputs }: Metafile, workingDirectory: string) {
+function workerAssets({ outputs }: Metafile) {
   const executables = new Set<string>();
 
   for (const output of Object.values(outputs)) {
@@ -22,24 +24,69 @@ async function makeWorkersExecutable({ outputs }: Metafile, workingDirectory: st
 
       const inputs = outputs[dependency.path]?.inputs ?? {};
       if (Object.keys(inputs).some((input) => input.startsWith(workerNamespace + ":"))) {
-        executables.add(resolve(workingDirectory, dependency.path));
+        executables.add(dependency.path);
       }
     }
   }
 
-  await Promise.all([...executables].map((file) => chmod(file, 0o755)));
+  return executables;
+}
+
+async function installNative(path: string, contents: Uint8Array) {
+  try {
+    await writeFile(path, contents, { flag: "wx" });
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) {
+      throw error;
+    }
+    if (!(await readFile(path)).equals(contents)) {
+      throw new Error("Native asset already exists with different contents: " + path);
+    }
+  }
 }
 
 function configureExecutableAssets(plugin: PluginBuild) {
-  if (plugin.initialOptions.write === false || process.platform === "win32") {
-    return;
-  }
-
   const workingDirectory = plugin.initialOptions.absWorkingDir ?? process.cwd();
   plugin.initialOptions.metafile = true;
   plugin.onEnd(async (result) => {
-    if (!result.errors.length && result.metafile) {
-      await makeWorkersExecutable(result.metafile, workingDirectory);
+    if (result.errors.length || !result.metafile) {
+      return;
+    }
+
+    const workers = [...workerAssets(result.metafile)];
+    if (!workers.length) {
+      return;
+    }
+    if (!result.outputFiles && process.platform !== "win32") {
+      await Promise.all(workers.map((file) => chmod(resolve(workingDirectory, file), 0o755)));
+    }
+
+    // esbuild applies assetNames to every file-loader asset. The dynamic linker
+    // needs these two exact names in each directory containing a worker.
+    const directories = new Set(workers.map(posix.dirname));
+    const source = nativeDirectory();
+    for (const name of ["mapper.node", libraryName]) {
+      const contents = await readFile(join(source, name));
+      for (const directory of directories) {
+        const output = posix.join(directory, name);
+        const path = resolve(workingDirectory, output);
+        if (Object.hasOwn(result.metafile.outputs, output)) {
+          throw new Error("Native asset conflicts with an esbuild output: " + output);
+        }
+        if (result.outputFiles) {
+          result.outputFiles.push({
+            path,
+            contents,
+            hash: digest(contents),
+            get text() {
+              return new TextDecoder().decode(this.contents);
+            },
+          });
+        } else {
+          await installNative(path, contents);
+        }
+        result.metafile.outputs[output] = { bytes: contents.length, imports: [], exports: [], inputs: {} };
+      }
     }
   });
 }
@@ -60,7 +107,7 @@ function loadGo(path: string, workers: WorkerBuild) {
   const specifier = JSON.stringify(workerNamespace + ":" + id + "/worker" + executable);
   const contents = prebuiltSource(
     revision,
-    `import { bindPrebuilt } from "./prebuilt.js";\nimport binary from ${specifier};`,
+    `import { bindBundled as bindPrebuilt } from "./prebuilt.js";\nimport binary from ${specifier};`,
     "binary",
   );
 

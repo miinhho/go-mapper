@@ -1,12 +1,17 @@
 # Measuring Go calls
 
-Start with a [built checkout](../CONTRIBUTING.md). Use an optimized build
-and run one workload at a time. For a change to the user-visible call path,
-start with `integration`.
+To find out why a Node application waits for Go, start with `integration`
+from a [built checkout](../CONTRIBUTING.md). Run one workload at a time
+with an optimized build.
 
 ```sh
 bazel run -c opt //:bench -- integration
 ```
+
+Compare the first call with subsequent calls. If only the first call is
+slow, compare development and prebuilt startup before optimizing the Go
+function. If calls slow down as inputs grow, compare matching payload
+sizes in the conversion and IPC suites.
 
 | Suite         | What it measures                                                                                                            |
 | ------------- | --------------------------------------------------------------------------------------------------------------------------- |
@@ -56,9 +61,7 @@ On Linux, `ipc` runs the same Node client against separate Go and C++ processes.
 four request bytes and returns the same two bytes as Go. Both use the same
 iceoryx2 service and deadline path. Use `ipc-trace` to locate delays, then
 check totals again with `ipc` and public calls with `integration`.
-The Node addon submits available loans on the calling thread and observes
-the iceoryx2 listener through libuv. Queued requests snapshot the input.
-While requests are outstanding, a timer also checks for missed notifications.
+
 The trace matches serial calls by order using Linux monotonic timestamps.
 `request` and `response` include publication, notification and receive.
 `handler` spans native request receipt to response publication.

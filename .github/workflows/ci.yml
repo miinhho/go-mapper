@@ -15,26 +15,36 @@ jobs:
       CGO_CPPFLAGS: -I${{ github.workspace }}/native/include
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - name: Check out sources
+        uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
         with:
           node-version: "24"
           package-manager-cache: false
-      - uses: actions/setup-go@v6
+      - name: Set up Go
+        uses: actions/setup-go@v6
         with:
           go-version: "1.27.x"
-      - uses: golangci/golangci-lint-action@v9
+      - name: Install golangci-lint
+        uses: golangci/golangci-lint-action@v9
         with:
           version: v2.16.0
           install-only: true
-      - uses: pnpm/action-setup@v4
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec oxfmt --check
-      - run: pnpm exec oxlint --deny-warnings
-      - run: golangci-lint run
-      - run: go run github.com/fe3dback/go-arch-lint@v1.19.3 check
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+      - name: Install locked workspace dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Check TypeScript formatting
+        run: pnpm exec oxfmt --check
+      - name: Lint TypeScript
+        run: pnpm exec oxlint --deny-warnings
+      - name: Lint Go
+        run: golangci-lint run
+      - name: Check Go architecture
+        run: go run github.com/fe3dback/go-arch-lint@v1.19.3 check
 
   test:
     name: ${{ matrix.name }}
@@ -44,31 +54,37 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: Unit tests
-            targets: //:unit //native/tests:unit //internal/...
-          - name: Type tests
-            targets: //:check //:types
-          - name: E2E tests
+          - name: Unit and type tests
+            cache: Unit tests
+            targets: //:unit //native/tests:unit //internal/... //:check //:types
+          - name: E2E and package verification
+            cache: E2E tests
             targets: -c opt //:e2e //tools/release:verify
           - name: Go race detector
+            cache: Go race detector
             targets: --@rules_go//go/config:race //internal/binding:binding_test //internal/codec:codec_test //internal/worker:worker_test
     steps:
-      - uses: actions/checkout@v6
+      - name: Check out sources
+        uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
         with:
           node-version: "24"
           package-manager-cache: false
-      - uses: actions/setup-go@v6
+      - name: Set up Go
+        uses: actions/setup-go@v6
         with:
           go-version: "1.27.x"
-      - uses: bazel-contrib/setup-bazel@0.19.2
+      - name: Set up Bazel and restore build caches
+        uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-cache: true
           repository-cache: true
-          disk-cache: ${{ matrix.name }}
-      - run: |
+          disk-cache: ${{ matrix.cache }}
+      - name: Run ${{ matrix.name }} with Bazel
+        run: |
           export GOROOT="$(go env GOROOT)"
           export npm_execpath="$(npm root -g)/npm/bin/npm-cli.js"
-          bazel test ${{ matrix.targets }}
+          bazel test --keep_going ${{ matrix.targets }}

@@ -8,7 +8,10 @@ and production uses precompiled workers through a separate Node preload.
 Try the [Fastify CSV service](examples/fastify) to see a Go import in a Node API.
 
 Go functions returning no values or only `error` become `Promise<void>`.
-A non-nil trailing error rejects the promise. Typed variadic parameters
+A non-nil trailing error rejects the promise. Multiple values resolve to a
+tuple in declaration order, excluding that trailing error. A leading
+`context.Context` is supplied by the worker for the lifetime of the request.
+Go code can observe cancellation via `ctx.Done()`. Typed variadic parameters
 accept separate arguments. Omitting the tail passes a nil slice.
 
 ## Numeric values

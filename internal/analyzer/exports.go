@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"go/types"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/miinhho/go-mapper/internal/contract"
@@ -49,38 +50,77 @@ func (pkg *Package) Functions(file *ast.File) ([]Function, []Unsupported) {
 	return functions, unsupported
 }
 
+func isContext(typ types.Type) bool {
+	named, ok := types.Unalias(typ).(*types.Named)
+	if !ok {
+		return false
+	}
+	object := named.Obj()
+	return object.Pkg() != nil && object.Pkg().Path() == "context" && object.Name() == "Context"
+}
+
+func (w *typeWalk) results(results *types.Tuple, qualifier types.Qualifier) (contract.Value, error) {
+	count := results.Len()
+	if count > 0 && types.Identical(results.At(count-1).Type(), types.Universe.Lookup("error").Type()) {
+		count--
+	}
+
+	switch count {
+	case 0:
+		return contract.Value{Kind: "void"}, nil
+	case 1:
+		result, err := w.visit(results.At(0).Type(), qualifier)
+		if err != nil {
+			return contract.Value{}, fmt.Errorf("return type: %w", err)
+		}
+		return result, nil
+	}
+
+	// Positional keys keep named and unnamed Go returns wire-compatible.
+	result := contract.Value{Kind: "tuple"}
+	for i := range count {
+		value, err := w.visit(results.At(i).Type(), qualifier)
+		if err != nil {
+			return contract.Value{}, fmt.Errorf("return value #%d: %w", i+1, err)
+		}
+		result.Fields = append(result.Fields, contract.Field{Name: strconv.Itoa(i), Value: value})
+	}
+	return result, nil
+}
+
 func analyzeFunction(pkg *Package, object *types.Func) (Function, error) {
 	sig := object.Signature()
 	if sig.TypeParams().Len() > 0 {
 		return Function{}, fmt.Errorf("generic functions are unsupported")
 	}
-	results := sig.Results()
-	count := results.Len()
-	if count > 0 && types.Identical(results.At(count-1).Type(), types.Universe.Lookup("error").Type()) {
-		count--
-	}
-	if count > 1 {
-		return Function{}, fmt.Errorf("expected at most one return value and an optional trailing error")
-	}
+
 	qualifier := types.RelativeTo(pkg.Types)
 	walk := pkg.newWalk()
-	result := contract.Value{Kind: "void"}
-	if count == 1 {
-		var err error
-		result, err = walk.visit(results.At(0).Type(), qualifier)
-		if err != nil {
-			return Function{}, fmt.Errorf("return type: %w", err)
-		}
+	result, err := walk.results(sig.Results(), qualifier)
+	if err != nil {
+		return Function{}, err
 	}
+
 	fn := Function{
 		Signature: contract.Signature{
-			Name: object.Name(), Variadic: sig.Variadic(), Params: []contract.Value{}, Result: result,
-			File: pkg.Fset.PositionFor(object.Pos(), false).Filename,
+			Name:     object.Name(),
+			Variadic: sig.Variadic(),
+			Params:   []contract.Value{},
+			Result:   result,
+			File:     pkg.Fset.PositionFor(object.Pos(), false).Filename,
 		},
 		Object: object,
 	}
 	for i := range sig.Params().Len() {
 		param := sig.Params().At(i)
+		if isContext(param.Type()) {
+			if i != 0 {
+				return Function{}, fmt.Errorf("parameter #%d: context.Context must be the first parameter", i+1)
+			}
+			fn.Context = true
+			continue
+		}
+
 		wire, err := walk.visit(param.Type(), qualifier)
 		if err != nil {
 			name := fmt.Sprintf("#%d", i+1)

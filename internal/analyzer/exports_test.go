@@ -2,6 +2,7 @@ package analyzer
 
 import (
 	"go/ast"
+	"go/importer"
 	"go/parser"
 	"go/token"
 	"go/types"
@@ -10,6 +11,92 @@ import (
 
 	"golang.org/x/tools/go/packages"
 )
+
+func analyzeSource(t *testing.T, name, source string) File {
+	t.Helper()
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, name+".go", source, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	config := types.Config{Importer: importer.Default()}
+	pkg, err := config.Check(name, fset, []*ast.File{file}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return New(&packages.Package{Fset: fset, Types: pkg, Syntax: []*ast.File{file}}).Analyze(file)
+}
+
+func TestContextAndResults(t *testing.T) {
+	const source = `package calls
+import "context"
+
+type Request = context.Context
+type Failure = error
+type Context string
+type Other context.Context
+
+func Pair(ctx Request, values ...byte) (id int32, ok bool, err Failure) { return }
+func Lookup() (string, *int) { return "", nil }
+func Single(context.Context) (int64, error) { return 1, nil }
+func Ping(context.Context) error { return nil }
+func Plain(Context) {}
+func Misplaced(string, context.Context) {}
+func Repeated(context.Context, Request) {}
+func Distinct(Other) {}
+func WrongOrder() (int32, error, bool) { return 0, nil, false }
+func DoubleError() (error, error) { return nil, nil }
+`
+	analysis := analyzeSource(t, "calls", source)
+	functions := make(map[string]Function)
+	for _, fn := range analysis.Functions {
+		functions[fn.Name] = fn
+	}
+
+	pair := functions["Pair"]
+	if !pair.Context || !pair.Variadic || len(pair.Params) != 1 || pair.Params[0].Kind != "slice" {
+		t.Fatalf("context displaced the variadic parameter: %+v", pair.Signature)
+	}
+	if pair.Result.Kind != "tuple" || len(pair.Result.Fields) != 2 {
+		t.Fatalf("wrong tuple result: %+v", pair.Result)
+	}
+	first, second := pair.Result.Fields[0], pair.Result.Fields[1]
+	if first.Name != "0" || first.Value.Kind != "int32" || second.Name != "1" || second.Value.Kind != "bool" {
+		t.Fatalf("wrong tuple positions: %+v", pair.Result)
+	}
+
+	lookup := functions["Lookup"]
+	if lookup.Context || lookup.Result.Kind != "tuple" || len(lookup.Result.Fields) != 2 || !lookup.Result.Fields[1].Value.Nullable() {
+		t.Fatalf("wrong tuple without trailing error: %+v", lookup.Signature)
+	}
+	for name, expected := range map[string]string{"Single": "int64", "Ping": "void"} {
+		fn := functions[name]
+		if !fn.Context || fn.Params == nil || len(fn.Params) != 0 || fn.Result.Kind != expected {
+			t.Fatalf("wrong context-only signature: %+v", fn.Signature)
+		}
+	}
+	plain := functions["Plain"]
+	if plain.Context || len(plain.Params) != 1 || plain.Params[0].Kind != "string" {
+		t.Fatalf("unrelated Context type treated as injected: %+v", plain.Signature)
+	}
+
+	reasons := map[string]string{
+		"Misplaced":   "context.Context must be the first parameter",
+		"Repeated":    "context.Context must be the first parameter",
+		"Distinct":    "unsupported Go type Other",
+		"WrongOrder":  "return value #2",
+		"DoubleError": "return type: unsupported Go type error",
+	}
+	if len(analysis.Unsupported) != len(reasons) {
+		t.Fatalf("unexpected diagnostics %v", analysis.Unsupported)
+	}
+	for _, item := range analysis.Unsupported {
+		if want := reasons[item.Name]; want == "" || !strings.Contains(item.Reason, want) {
+			t.Errorf("%s diagnostic %q, want %q", item.Name, item.Reason, want)
+		}
+	}
+}
 
 func TestAnalyzeFile(t *testing.T) {
 	const source = `package orders
@@ -22,16 +109,7 @@ func Excluded[T any](value T) {}
 func (row) Method() {}
 func hidden() {}
 `
-	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, "orders.go", source, parser.SkipObjectResolution)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pkg, err := new(types.Config).Check("orders", fset, []*ast.File{file}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	result := New(&packages.Package{Fset: fset, Types: pkg, Syntax: []*ast.File{file}}).Analyze(file)
+	result := analyzeSource(t, "orders", source)
 	if len(result.Declarations) != 1 || result.Declarations[0].Object.Name() != "Payload" {
 		t.Fatalf("declarations: %v", result.Declarations)
 	}

@@ -40,6 +40,10 @@ test.each([0, -1, 1.2, NaN, Infinity, 2147483648, "100", null])(
   },
 );
 
+test.each([null, true, 3, "10", []])("rejects a non-object timeout section %j", (value) => {
+  expect(() => timeoutDefaults(value)).toThrow("go-content-mapper.timeout must be an object");
+});
+
 async function workspace() {
   const root = await mkdtemp(join(await realpath(tmpdir()), "mapper-settings-"));
   onTestFinished(() => rm(root, { recursive: true, force: true }));

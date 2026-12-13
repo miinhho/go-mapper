@@ -102,7 +102,11 @@ test("nullable map elements preserve nil, zero and prototype keys", () => {
   expect(codec.decode(codec.encode([value]).arg0)).toStrictEqual(value);
   expect(codec.decode({ values: [{ field1: "absent" }] })).toEqual({ absent: null });
   expect(() => codec.encode([{ entry: undefined }])).toThrow('argument 1["entry"] must be int32');
-  expect(() => codec.encode([{ ["\ud800"]: 1 }])).toThrow("invalid string key");
+  const dictionary = Object.assign(Object.create(null), value);
+  expect(codec.decode(codec.encode([dictionary]).arg0)).toStrictEqual(value);
+  expect(() => codec.decode({ values: [{ field1: 7 }] })).toThrow(
+    "Go worker result has an invalid string key",
+  );
   expect(() => codec.encode([new Map()])).toThrow("string-keyed record");
 });
 
@@ -231,5 +235,21 @@ test("unsupported numeric widths fail at signature binding", () => {
   for (const family of ["integer", "float"] as const) {
     const scalars = { int32: { family, bits: 128 } };
     expect(() => bind(signature, { scalars, nullable: [] })).toThrow("128");
+  }
+});
+
+test("invalid records and collection wrappers fail at their input path", () => {
+  for (const input of [null, 1, []]) {
+    expect(() => update.encode([input])).toThrow("argument 1 must be an object");
+  }
+  expect(() => update.decode({ values: "0" })).toThrow("Go worker result must be an array or null");
+});
+
+test("strings must be well-formed on both sides of the worker", () => {
+  const text = { kind: "string" } as const;
+  const codec = compileSignature({ name: "Echo", params: [text], result: text });
+  for (const value of [42, "\ud800", "\udc00"]) {
+    expect(() => codec.encode([value])).toThrow("argument 1 must be string");
+    expect(() => codec.decode(value)).toThrow("Go worker result must be string");
   }
 });

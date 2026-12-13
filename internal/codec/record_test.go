@@ -18,8 +18,8 @@ func TestNestedRecords(t *testing.T) {
 	}
 	number := contract.Value{Kind: "int32"}
 	item := contract.Value{Kind: "struct", Fields: []contract.Field{
-		{Name: "id", GoName: "ID", Value: number},
-		{Name: "values", GoName: "Values", Value: contract.Value{Kind: "slice", Element: &number}},
+		{Name: "ID", GoName: "ID", Index: []int{0}, Value: number},
+		{Name: "Values", GoName: "Values", Index: []int{1}, Value: contract.Value{Kind: "slice", Element: &number}},
 	}}
 	typ := contract.Value{Kind: "slice", Element: &contract.Value{Kind: "pointer", Element: &item}}
 	field := fieldFor(t, typ)

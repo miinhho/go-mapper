@@ -1,8 +1,7 @@
-import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm } from "node:fs/promises";
-import { existingFiles, install, stageAssets, verifyAssets } from "./assets.js";
+import { mkdir, readFile, realpath } from "node:fs/promises";
+import { existingFiles, publishAssets, verifyAssets } from "./assets.js";
 import { basename, dirname, join, relative } from "node:path";
 import type { OutputFile } from "esbuild";
-import { cleanup, withBundleLock } from "./bundle-lock.js";
 import { libraryName } from "../platform/platform.js";
 
 const bundleFormat = "go-content-mapper/bundle";
@@ -41,28 +40,6 @@ async function hasPreviousBundle(directory: string) {
   return true;
 }
 
-async function recover(previous: string, destination: string, scratch: string) {
-  try {
-    if (!(await hasPreviousBundle(previous))) {
-      return;
-    }
-    if (!(await hasPreviousBundle(destination))) {
-      await rename(previous, destination);
-      return;
-    }
-
-    // Only a completed installation can supersede the backup. An empty
-    // directory is a valid build target but isn't evidence of an install.
-    if (!(await readdir(destination)).includes("app.mjs")) {
-      throw new Error("Output directory is empty, manual recovery required");
-    }
-
-    await rename(previous, join(scratch, "superseded"));
-  } catch (error) {
-    throw new Error(`Cannot recover previous bundle at ${previous}: ${String(error)}`, { cause: error });
-  }
-}
-
 export async function publishBundle(outDir: string, files: readonly OutputFile[]) {
   if (outDir === dirname(outDir)) {
     throw new Error("Bundle output cannot be a filesystem root");
@@ -82,24 +59,14 @@ export async function publishBundle(outDir: string, files: readonly OutputFile[]
   await mkdir(dirname(outDir), { recursive: true });
   const parent = await realpath(dirname(outDir));
   const destination = join(parent, basename(outDir));
-  const lock = destination + ".go-mapper-lock";
-  const scratch = await mkdtemp(join(parent, ".go-mapper-"));
-  const next = join(scratch, "next");
-
-  try {
-    await stageAssets(next, outputs, marker, bundleFormat);
-    await withBundleLock(lock, async (previous, interrupted) => {
-      if (interrupted) {
-        await recover(previous, destination, scratch);
-      }
-
-      const replaced = await hasPreviousBundle(destination);
-      await install(next, destination, replaced ? previous : undefined);
-      if (replaced) {
-        await cleanup(previous, () => rename(previous, join(scratch, "retired")));
-      }
-    });
-  } finally {
-    await cleanup(scratch, () => rm(scratch, { recursive: true, force: true }));
-  }
+  await publishAssets(
+    {
+      destination,
+      lock: destination + ".go-mapper-lock",
+      marker,
+      format: bundleFormat,
+      hasPrevious: hasPreviousBundle,
+    },
+    outputs,
+  );
 }

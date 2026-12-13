@@ -1,6 +1,7 @@
-import { lstat, mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { digest } from "../prebuilt.js";
+import { cleanup, withPublicationLock } from "./publication-lock.js";
 
 export async function existingFiles(directory: string, occupied: Error) {
   const info = await lstat(directory).catch((error: NodeJS.ErrnoException) => {
@@ -25,7 +26,12 @@ export async function existingFiles(directory: string, occupied: Error) {
 }
 
 export async function verifyAssets(directory: string, names: string[], hashes: unknown, occupied: Error) {
-  if (!hashes || typeof hashes !== "object" || Array.isArray(hashes)) {
+  if (
+    !hashes ||
+    typeof hashes !== "object" ||
+    Array.isArray(hashes) ||
+    Object.keys(hashes).length !== names.length
+  ) {
     throw occupied;
   }
 
@@ -37,7 +43,7 @@ export async function verifyAssets(directory: string, names: string[], hashes: u
   }
 }
 
-export async function stageAssets(
+async function stageAssets(
   directory: string,
   assets: ReadonlyMap<string, Uint8Array>,
   marker: string,
@@ -54,10 +60,8 @@ export async function stageAssets(
   await writeFile(join(directory, marker), JSON.stringify({ format, hashes }));
 }
 
-export class RestoreError extends AggregateError {}
-
 // A failed restore leaves the backup inside the lock for manual recovery.
-export async function install(next: string, destination: string, previous: string | undefined) {
+async function install(next: string, destination: string, previous: string | undefined) {
   if (previous) {
     await rename(destination, previous);
   }
@@ -69,10 +73,75 @@ export async function install(next: string, destination: string, previous: strin
       try {
         await rename(previous, destination);
       } catch (restoreError) {
-        throw new RestoreError([error, restoreError], "Previous bundle retained at " + previous);
+        throw new AggregateError([error, restoreError], "Previous Go output retained at " + previous);
       }
     }
 
     throw error;
+  }
+}
+
+interface Publication {
+  destination: string;
+  lock: string;
+  marker: string;
+  format: string;
+  hasPrevious(directory: string): Promise<boolean>;
+}
+
+async function recover({ destination, marker, hasPrevious }: Publication, previous: string, scratch: string) {
+  try {
+    if (!(await hasPrevious(previous))) {
+      return;
+    }
+    if (!(await hasPrevious(destination))) {
+      await rename(previous, destination);
+      return;
+    }
+
+    // An empty directory is a valid bundle target but cannot supersede a backup.
+    if (!(await readdir(destination)).includes(marker)) {
+      throw new Error("Output directory is empty, manual recovery required");
+    }
+
+    await rename(previous, join(scratch, "superseded"));
+  } catch (error) {
+    throw new Error(
+      `Go output needs manual recovery. Inspect ${previous} and ${destination}: ${String(error)}`,
+      { cause: error },
+    );
+  }
+}
+
+export async function publishAssets(publication: Publication, assets: ReadonlyMap<string, Uint8Array>) {
+  const { destination, lock, marker, format, hasPrevious } = publication;
+  // Stage outside the lock so a dead publisher leaves only its token and backup inside.
+  const scratch = await mkdtemp(join(dirname(destination), ".go-mapper-"));
+  const next = join(scratch, "next");
+
+  try {
+    if (assets.size) {
+      await stageAssets(next, assets, marker, format);
+    }
+
+    await withPublicationLock(lock, async (previous, interrupted) => {
+      if (interrupted) {
+        await recover(publication, previous, scratch);
+      }
+
+      const replaced = await hasPrevious(destination);
+      if (assets.size) {
+        await install(next, destination, replaced ? previous : undefined);
+      } else if (replaced) {
+        // The project no longer imports Go. Only remove an owned output.
+        await rename(destination, previous);
+      }
+
+      if (replaced) {
+        await cleanup(previous, () => rename(previous, join(scratch, "retired")));
+      }
+    });
+  } finally {
+    await cleanup(scratch, () => rm(scratch, { recursive: true, force: true }));
   }
 }

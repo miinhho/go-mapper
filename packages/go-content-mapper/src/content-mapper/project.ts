@@ -3,7 +3,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { isStringLiteralLikeNode } from "typescript/ast/is";
 import { API } from "typescript/sync";
-import { configFiles, workspaceFiles } from "../compiler/sources.js";
+import { buildSelection, configFiles, explicitGoEnv, workspaceFiles } from "../compiler/sources.js";
 
 const ignored = new Set(["node_modules", "vendor", "testdata"]);
 
@@ -75,16 +75,19 @@ function projectFiles(root: string) {
 }
 
 export function watchGoSources(configFileName?: string) {
-  if (!configFileName) {
-    return { configIdentity: "inferred", watchedFiles: [] };
-  }
-
-  const watchedFiles = projectFiles(resolve(dirname(configFileName)));
-  const hash = createHash("sha256");
+  const watchedFiles = configFileName ? projectFiles(resolve(dirname(configFileName))) : [];
+  const hash = createHash("sha256").update(buildSelection());
 
   for (const path of watchedFiles) {
     hash.update(JSON.stringify(path));
     hash.update(readFileSync(path));
+  }
+
+  // buildSelection already records GOENV metadata. Watch even a missing
+  // file so creating it can refresh the project without reopening it.
+  const env = explicitGoEnv();
+  if (env && !watchedFiles.includes(env)) {
+    watchedFiles.push(env);
   }
 
   return { configIdentity: hash.digest("hex"), watchedFiles };

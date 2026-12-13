@@ -16,7 +16,11 @@ function exited(pid: number) {
 }
 
 async function reclaim(lock: string, owner: string) {
-  const busy = new Error("Another Go bundle is publishing or requires manual recovery at " + lock);
+  const busy = new Error(
+    "Another Go publisher is active or manual recovery is required at " +
+      lock +
+      ". Stop all publishers before inspecting the owner and previous output.",
+  );
   if (!(await lstat(lock)).isDirectory()) {
     throw busy;
   }
@@ -61,7 +65,7 @@ async function acquire(lock: string) {
   return { owner, interrupted: false };
 }
 
-export async function withBundleLock(
+export async function withPublicationLock(
   lock: string,
   publish: (previous: string, interrupted: boolean) => Promise<void>,
 ) {
@@ -86,6 +90,6 @@ export async function cleanup(path: string, remove: () => Promise<void>) {
   try {
     await remove();
   } catch (error) {
-    process.emitWarning(`Bundle cleanup failed at ${path}: ${String(error)}`);
+    process.emitWarning(`Go output cleanup failed at ${path}: ${String(error)}`);
   }
 }

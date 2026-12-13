@@ -12,8 +12,12 @@ import (
 )
 
 func TestPromotedFields(t *testing.T) {
-	type left struct{ ID int32 }
-	type right struct{ ID int32 }
+	type left struct {
+		ID int32 `json:"leftID"`
+	}
+	type right struct {
+		ID int32 `json:"rightID"`
+	}
 	type pair struct {
 		left
 		right
@@ -41,6 +45,17 @@ func TestPromotedFields(t *testing.T) {
 	got, err := c.Decode(msg)
 	if err != nil || got.Interface() != want {
 		t.Fatalf("round trip = %v, %v", got, err)
+	}
+}
+
+func TestRejectMissingDirectFieldPath(t *testing.T) {
+	type record struct{ ID int32 }
+	typ := contract.Value{Kind: "struct", Fields: []contract.Field{
+		{GoName: "ID", Name: "ID", Value: contract.Value{Kind: "int32"}},
+	}}
+	_, err := Compile(typ, reflect.TypeFor[record](), fieldFor(t, typ))
+	if err == nil || !strings.Contains(err.Error(), `missing index path for field "ID"`) {
+		t.Fatalf("expected a missing index path diagnostic, got %v", err)
 	}
 }
 

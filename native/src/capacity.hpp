@@ -68,7 +68,12 @@ inline bool prepare_payload(uint8_t* data, size_t size, size_t budget) {
         return true;
     }
     auto* start = reinterpret_cast<void*>(reinterpret_cast<uintptr_t>(data) - offset);
-    if (size >= page && !fits(start, size + offset, budget)) {
+    // A sub-page message can still cross a boundary. Its loan skipped
+    // the preflight, so check the actual span even on older kernels.
+    if (size < page) {
+        budget = available_bytes();
+    }
+    if (!fits(start, size + offset, budget)) {
         return false;
     }
 #if defined(MADV_POPULATE_WRITE)

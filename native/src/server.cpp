@@ -10,11 +10,11 @@ using namespace mapper;
 struct gm_server {
     Node node;
     std::unique_ptr<Events> events;
-    iox2::Server<ipc, Bytes, uint32_t, Bytes, uint32_t> port;
+    iox2::Server<ipc, Bytes, uint64_t, Bytes, uint32_t> port;
 };
 
 struct gm_request {
-    iox2::ActiveRequest<ipc, Bytes, uint32_t, Bytes, uint32_t> active;
+    iox2::ActiveRequest<ipc, Bytes, uint64_t, Bytes, uint32_t> active;
     Events& events;
     std::optional<iox2::ResponseMutUninit<ipc, Bytes, uint32_t>> loan;
     bool responded = false;
@@ -22,7 +22,7 @@ struct gm_request {
 
 int gm_server_open(const char* name, gm_server** server) try {
     return open_endpoint(name, server, [name](Node& node, const auto& id, auto** out) {
-        auto factory = service(node, id).create();
+        auto factory = service(node, id).open_or_create();
         if (!factory.has_value()) {
             return GM_ERROR;
         }
@@ -41,6 +41,7 @@ int gm_server_open(const char* name, gm_server** server) try {
         if (!events) {
             return GM_ERROR;
         }
+        events->notify_peer();
         *out = new gm_server{std::move(node), std::move(events), std::move(port.value())};
         return GM_OK;
     });
@@ -82,13 +83,19 @@ int gm_server_receive(gm_server* server, gm_request** request, uint32_t* method,
         return GM_AGAIN;
     }
 
-    GM_MARK(accept);
     auto& active = received.value().value();
+    GM_MARK(accept, active.user_header());
     auto payload = active.payload();
     if (payload.number_of_bytes() > GM_MAX_PAYLOAD) {
         return GM_ERROR;
     }
-    *method = active.user_header();
+    // Only the native receive loop handles the startup round trip.
+    if (active.user_header() == GM_CONNECT) {
+        gm_request handshake{std::move(active), *server->events, std::nullopt};
+        const int status = gm_request_respond(&handshake, 0, nullptr, 0);
+        return status == GM_OK || status == GM_DISCONNECTED ? GM_AGAIN : status;
+    }
+    *method = static_cast<uint32_t>(active.user_header());
     *data = payload.data();
     *size = payload.number_of_bytes();
     *request = new gm_request{std::move(active), *server->events, std::nullopt};
@@ -150,7 +157,7 @@ int gm_request_commit(gm_request* request, uint32_t code) try {
         return status;
     }
     response.user_header_mut() = code;
-    GM_MARK(reply);
+    GM_MARK(reply, request->active.user_header());
     auto sent = send(assume_init(std::move(response)));
     request->responded = sent.has_value();
     if (!request->responded) {

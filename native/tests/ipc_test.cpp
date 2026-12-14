@@ -143,7 +143,8 @@ TEST_F(Session, PressureRejectsOnlyTheAffectedCall) {
         ASSERT_EQ(gm_server_receive(server, &requests[i], &header, &data, &size), GM_OK);
         const uint32_t code = i == 0 ? GM_REPLY_SHM_FULL : 0;
         ASSERT_EQ(gm_request_respond(requests[i], code, nullptr, 0), GM_OK);
-        EXPECT_EQ(gm_pending_receive(pending[i], &header, &data, &size), i == 0 ? GM_SHM_FULL : GM_OK);
+        EXPECT_EQ(gm_pending_receive(pending[i], &header, &data, &size),
+                  i == 0 ? GM_SHM_FULL : GM_OK);
     }
 }
 
@@ -282,8 +283,21 @@ TEST_F(Session, ServiceHasOneOwnerAndCanBeRecreated) {
     client = nullptr;
     gm_server_close(server);
     server = nullptr;
-    EXPECT_EQ(gm_client_open(name.c_str(), &client), GM_DISCONNECTED);
-    EXPECT_EQ(gm_server_open(name.c_str(), &server), GM_OK);
+    ASSERT_EQ(gm_client_open(name.c_str(), &client), GM_OK);
+    EXPECT_EQ(gm_client_send(client, GM_CONNECT, nullptr, 0, &pending[0]), GM_AGAIN);
+    ASSERT_EQ(gm_server_open(name.c_str(), &server), GM_OK);
+    // Consume the startup hint before submitting. Progress requires no second hint.
+    ASSERT_EQ(gm_client_wait(client, 100), GM_OK);
+    ASSERT_EQ(gm_client_send(client, GM_CONNECT, nullptr, 0, &pending[0]), GM_OK);
+    EXPECT_EQ(gm_pending_receive(pending[0], &header, &data, &size), GM_AGAIN);
+    EXPECT_EQ(gm_server_receive(server, &requests[0], &header, &data, &size), GM_AGAIN);
+    EXPECT_EQ(requests[0], nullptr);
+    ASSERT_EQ(gm_pending_receive(pending[0], &header, &data, &size), GM_OK);
+    EXPECT_EQ(header, 0u);
+    EXPECT_EQ(size, 0u);
+    ASSERT_EQ(gm_client_send(client, UINT32_MAX, nullptr, 0, &pending[1]), GM_OK);
+    ASSERT_EQ(gm_server_receive(server, &requests[1], &header, &data, &size), GM_OK);
+    EXPECT_EQ(header, UINT32_MAX);
 }
 
 } // namespace

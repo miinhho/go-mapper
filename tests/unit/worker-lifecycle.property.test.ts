@@ -1,29 +1,38 @@
-import { mkdtemp, readdir, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { createRequire } from "node:module";
+import { dirname } from "node:path";
 import fc from "fast-check";
 import { expect, test, vi } from "vitest";
 import * as processManager from "../../packages/go-content-mapper/src/runtime/worker-process.js";
 import { createWorkerGroup } from "../../packages/go-content-mapper/src/runtime/worker-session.js";
 import { sampling } from "../support/property.ts";
 
-test("synchronous process creation failures clean up readiness files before retry", async () => {
-  const root = await mkdtemp(join(tmpdir(), "mapper-failed-start-"));
-  const worker = createWorkerGroup(() => "invalid\0binary", root);
+test("synchronous spawn failures release the client and preserve the shared failure", async () => {
+  const native = dirname(createRequire(import.meta.url).resolve("../../native/bindings/node/mapper.node"));
+  const worker = createWorkerGroup(() => "invalid\0binary", native);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const opening = worker.start();
+    expect(worker.start()).toBe(opening);
+    await expect(opening).rejects.toMatchObject({ code: "ERR_INVALID_ARG_VALUE" });
+  }
+  await worker.stop();
+});
+
+test("closing while resolving a binary prevents a late spawn", async () => {
+  const binary = Promise.withResolvers<string>();
+  const start = vi.spyOn(processManager, "startWorker");
   try {
-    for (const key of ["TEMP", "TMP", "TMPDIR"]) {
-      vi.stubEnv(key, root);
-    }
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const opening = worker.start();
-      expect(worker.start()).toBe(opening);
-      await expect(opening).rejects.toMatchObject({ code: "ERR_INVALID_ARG_VALUE" });
-    }
-    expect(await readdir(root)).toEqual([]);
+    const worker = createWorkerGroup(() => binary.promise);
+    const pending = worker.start();
+    await Promise.resolve();
+    const stopped = worker.stop();
+    expect(worker.stop()).toBe(stopped);
+    await expect(pending).rejects.toThrow("closed");
+    await stopped;
+    binary.resolve("late");
+    await Promise.resolve();
+    expect(start).not.toHaveBeenCalled();
   } finally {
-    vi.unstubAllEnvs();
-    await worker.stop();
-    await rm(root, { recursive: true, force: true });
+    start.mockRestore();
   }
 });
 

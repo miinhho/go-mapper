@@ -4,7 +4,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <fstream>
 #include <memory>
 #include <thread>
 
@@ -75,17 +74,12 @@ int serve(Session& session, bool add) {
 } // namespace
 
 int main() {
-    const char* ready = std::getenv("GO_MAPPER_READY");
     const char* name = std::getenv("GO_MAPPER_SHM_NAME");
     const char* mode = std::getenv("GO_MAPPER_BENCH_REPLY");
     const bool add = mode && std::strcmp(mode, "add") == 0;
     auto session = std::make_shared<Session>();
-    if (!ready || !*ready || gm_server_open(name, &session->server) != GM_OK) {
+    if (gm_server_open(name, &session->server) != GM_OK) {
         std::fputs("Cannot start native benchmark worker\n", stderr);
-        return EXIT_FAILURE;
-    }
-    if (!std::ofstream(ready)) {
-        std::fputs("Cannot publish native benchmark readiness\n", stderr);
         return EXIT_FAILURE;
     }
 

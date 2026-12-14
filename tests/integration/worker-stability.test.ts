@@ -5,7 +5,8 @@ import { Worker } from "node:worker_threads";
 import { join } from "node:path";
 import { analyzeRevision } from "../../packages/go-content-mapper/dist/compiler/analyze.js";
 import { buildWorker } from "../../packages/go-content-mapper/dist/compiler/worker-build.js";
-import type { NativeClient } from "../../packages/go-content-mapper/dist/platform/binding.js";
+import { openClient, type NativeClient } from "../../packages/go-content-mapper/dist/platform/binding.js";
+import { nativeDirectory } from "../../packages/go-content-mapper/dist/platform/platform.js";
 import { protobufClient } from "../../packages/go-content-mapper/dist/runtime/client.js";
 import { invokeWorker, startWorker } from "../../packages/go-content-mapper/dist/runtime/worker-process.js";
 import { expect, test } from "vitest";
@@ -232,11 +233,14 @@ func init() {
   const index = (name: string) => revision.module.signatures.findIndex((s) => s.name === name);
   const artifact = await buildWorker(revision);
   try {
-    // startWorker opens the native endpoint lazily. The worker thread is the
-    // sole sender and the test retains ownership of the Go child for cleanup.
+    // Release the sole client slot after the handshake. Keep the child alive
+    // while a worker thread takes ownership of the listener and then exits.
     const session = await startWorker(
       artifact.binary,
-      (client) => protobufClient(revision.module, client),
+      (client) => {
+        client.close();
+        return protobufClient(revision.module, client);
+      },
       () => {},
     );
     try {
@@ -271,7 +275,14 @@ func init() {
       } finally {
         await worker.terminate();
       }
-      expect(await invokeWorker(session, "PID", {})).toBe(session.pid);
+      const replacement = openClient(nativeDirectory(), await readFile(path, "utf8"));
+      try {
+        await replacement.connect();
+        const send = protobufClient(revision.module, replacement);
+        expect(await invokeWorker({ ...session, send }, "PID", {})).toBe(session.pid);
+      } finally {
+        replacement.close();
+      }
     } finally {
       await session.stop();
     }

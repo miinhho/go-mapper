@@ -9,6 +9,10 @@ so you can keep using returned values after the worker exits.
 Development with `go-content-mapper/register` starts one worker per Go
 package. Production builds group packages into a single worker by default.
 The first call starts it and runs all its package initializers.
+Concurrent first calls share one startup. The startup deadline covers
+initialization and an internal request and reply that confirm the connection
+before any exported function runs. If startup fails, the mapper releases the
+connection and waits for the child to exit before a later call can retry.
 
 For example, if two packages import the same Go counter, each gets its own
 counter during development. In a shared production worker they increment

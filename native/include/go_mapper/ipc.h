@@ -37,7 +37,11 @@ enum {
 // Reserved response header for a worker that could not back its loan.
 #define GM_REPLY_SHM_FULL UINT32_MAX
 
-// The server creates the service. The client joins after worker readiness.
+// Keep every uint32 method available to user packages.
+#define GM_CONNECT (UINT64_C(1) << 32)
+
+// Either endpoint may create the services. The client sends GM_CONNECT
+// and waits for its empty reply before allowing application traffic.
 // Use a fresh, unpredictable service name per session. Serialize access to
 // each handle and close all child handles before closing their endpoint.
 GM_API int gm_server_open(const char* name, gm_server** server);
@@ -58,7 +62,7 @@ GM_API int gm_client_descriptor(const gm_client* client);
 
 // Inputs are copied before returning. GM_AGAIN means the request has not
 // been submitted and may be retried. Close pending to abandon a response.
-GM_API int gm_client_send(gm_client* client, uint32_t method, const uint8_t* data, size_t size,
+GM_API int gm_client_send(gm_client* client, uint64_t method, const uint8_t* data, size_t size,
                           gm_pending** pending);
 GM_API int gm_pending_receive(gm_pending* pending, uint32_t* code, const uint8_t** data,
                               size_t* size);

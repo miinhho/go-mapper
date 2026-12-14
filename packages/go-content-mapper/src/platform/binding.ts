@@ -13,7 +13,7 @@ export interface NativeClient {
 }
 
 interface Addon {
-  open(service: string): NativeClient;
+  open(service: string): NativeClient & { connect(): Promise<void> };
 }
 
 export function openClient(directory: string, service: string) {

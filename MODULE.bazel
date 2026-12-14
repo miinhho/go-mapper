@@ -55,18 +55,29 @@ npm.npm_translate_lock(
 use_repo(npm, "npm")
 
 bazel_dep(name = "platforms", version = "1.1.0")
-bazel_dep(name = "iceoryx2", version = "0.9.2")
-# The BCR patch for 0.9.2 disables the upstream Cargo.Bazel.lock required
-# by crate_universe for transitive modules. Use the same archive unmodified
-# except for the Windows dependency declared by iceoryx2-pal-posix.
-archive_override(
-    module_name = "iceoryx2",
-    urls = ["https://github.com/eclipse-iceoryx/iceoryx2/archive/refs/tags/v0.9.2.tar.gz"],
-    integrity = "sha256-9/k4ylDLxjJF4H5tDoufVAwAxp6vV4SHEKrEKXxK8rM=",
-    strip_prefix = "iceoryx2-0.9.2",
+http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+# The release includes Cargo.lock but omits the transitive Cargo.Bazel.lock.
+# Resolve its workspace directly from the published Cargo manifests.
+http_archive(
+    name = "iceoryx2",
+    urls = ["https://github.com/eclipse-iceoryx/iceoryx2/archive/refs/tags/v0.10.1.tar.gz"],
+    integrity = "sha256-9q2WCPYbk+dXhkXvc4w7VuqYB2H4dl7keqSUI8sS12M=",
+    strip_prefix = "iceoryx2-0.10.1",
     patch_strip = 1,
     patches = ["//tools/bindgen:iceoryx2-windows.patch"],
 )
+crate = use_extension("@rules_rust//crate_universe:extensions.bzl", "crate")
+crate.annotation(
+    crate = "cbindgen",
+    gen_binaries = ["cbindgen"],
+)
+crate.from_cargo(
+    name = "crate_index",
+    cargo_lockfile = "@iceoryx2//:Cargo.lock",
+    manifests = ["@iceoryx2//:Cargo.toml"],
+)
+use_repo(crate, "crate_index")
 bazel_dep(name = "googletest", version = "1.17.0.bcr.2")
 bazel_dep(name = "bazel_skylib", version = "1.9.2")
 bazel_dep(name = "rules_rust", version = "0.75.0")
@@ -98,7 +109,7 @@ rust.repository_set(
     exec_triple = "x86_64-pc-windows-msvc",
     target_triple = "x86_64-pc-windows-msvc",
     target_compatible_with = ["@rules_cc//cc/private/toolchain:msvc"],
-    versions = ["1.85.0"],
+    versions = ["1.89.0"],
 )
 rust.repository_set(
     name = "rust_mingw",
@@ -108,19 +119,17 @@ rust.repository_set(
     exec_triple = "x86_64-pc-windows-gnu",
     target_triple = "x86_64-pc-windows-gnu",
     target_compatible_with = ["@platforms//os:windows", "@platforms//cpu:x86_64"],
-    versions = ["1.85.0"],
+    versions = ["1.89.0"],
 )
 rust.toolchain(
     edition = "2024",
-    versions = ["1.85.0"],
+    versions = ["1.89.0"],
 )
 use_repo(rust, "rust_toolchains")
 
 register_toolchains("@rust_toolchains//:all", "//tools/bindgen:bindgen_toolchain")
 
 bazel_dep(name = "node_addon_api", version = "8.9.0")
-
-http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
 
 # Use the UCRT64 build of the same bindgen CLI as rules_rust_bindgen.
 http_archive(

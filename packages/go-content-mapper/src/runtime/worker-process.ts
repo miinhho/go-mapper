@@ -1,6 +1,7 @@
 import { resolveTimeouts, type TimeoutDefaults } from "../settings.js";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { addAbortListener } from "node:events";
 import { Socket } from "node:net";
 import { openClient, type NativeClient } from "../platform/binding.js";
 import { nativeDirectory } from "../platform/platform.js";
@@ -100,7 +101,8 @@ export async function startWorker(
   let worker: ReturnType<typeof spawnWorker> | undefined;
   try {
     const client = openClient(native, service);
-    signal.addEventListener("abort", () => client.close(), { once: true });
+    // Opening the addon can run a module hook that already closed the group.
+    addAbortListener(signal, () => client.close());
     startup.check();
     worker = spawnWorker(binary, service, controller, timeouts.shutdown);
     await client.connect();

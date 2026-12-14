@@ -38,7 +38,6 @@ jobs:
           bazelisk-cache: true
           repository-cache: true
           disk-cache: native
-          cache-save: ${{ github.ref == 'refs/heads/main' }}
       - name: Run native, TypeScript, E2E and installation tests
         shell: pwsh
         run: |

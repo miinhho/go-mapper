@@ -1,0 +1,8 @@
+--- a/rust/private/repository_utils.bzl
++++ b/rust/private/repository_utils.bzl
+@@ -280,4 +280,5 @@
+     srcs = glob(
+         [
++            "lib/rustlib/{target_triple}/lib/*.o",
+             "lib/rustlib/{target_triple}/lib/*.rlib",
+             "lib/rustlib/{target_triple}/lib/*{dylib_ext}*",

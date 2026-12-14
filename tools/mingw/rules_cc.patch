@@ -1,0 +1,8 @@
+--- a/cc/private/toolchain/windows_cc_configure.bzl
++++ b/cc/private/toolchain/windows_cc_configure.bzl
+@@ -93,3 +93,5 @@
+     prefix = "mingw64" if use_mingw else "usr"
++    if use_mingw and msys_root and repository_ctx.path(msys_root + "ucrt64/bin/gcc.exe").exists:
++        prefix = "ucrt64"
+     tool_path_prefix = escape_string(msys_root) + prefix
+     tool_bin_path = tool_path_prefix + "/bin"

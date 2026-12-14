@@ -4,6 +4,12 @@ bazel_dep(name = "rules_cc", version = "0.2.26")
 bazel_dep(name = "rules_go", version = "0.66.0")
 bazel_dep(name = "gazelle", version = "0.55.0")
 
+# rules_cc 0.2.26 only looks for MinGW in the legacy MSVCRT prefix.
+single_version_override(
+    module_name = "rules_cc",
+    patch_strip = 1,
+    patches = ["//tools/mingw:rules_cc.patch"],
+)
 cc_configure = use_extension("@rules_cc//cc:extensions.bzl", "cc_configure_extension")
 use_repo(cc_configure, "local_config_cc")
 register_toolchains("//tools/mingw:mingw_toolchain")
@@ -74,6 +80,12 @@ llvm.toolchain(llvm_version = "17.0.6")
 use_repo(llvm, "llvm_toolchain_llvm")
 
 rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
+# Backport the MinGW startup object glob from bazelbuild/rules_rust#4365.
+single_version_override(
+    module_name = "rules_rust",
+    patch_strip = 1,
+    patches = ["//tools/mingw:rules_rust.patch"],
+)
 # Restrict the default Windows toolchain to explicitly MSVC platforms.
 rust.repository_set(
     name = "rust_windows_x86_64",

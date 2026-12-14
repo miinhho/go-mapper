@@ -6,6 +6,8 @@ build:macos --extra_toolchains=@llvm//toolchain:all
 # Keep build-time proc macros loadable by the macOS 27 dynamic linker.
 build:macos --@rules_rust//:extra_exec_rustc_flags=-Cstrip=none
 build:windows --cxxopt=-std=c++17 --linkopt=-static-libgcc --linkopt=-static-libstdc++
+# Use the same UCRT as MSYS2's MinGW startup objects for host tools and targets.
+build:windows --host_linkopt=-lucrt --linkopt=-lucrt
 # Both bindgen tools use windows-targets. Link directly to Windows DLLs
 # without relying on Cargo's search path for windows.0.52.0.lib.
 build:windows --@rules_rust//:extra_exec_rustc_flags=--cfg=windows_raw_dylib

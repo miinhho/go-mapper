@@ -1,6 +1,14 @@
 {
   "name": "go-content-mapper",
   "version": "0.1.0-beta.1",
+  "keywords": [
+    "content-mapper",
+    "ffi",
+    "go",
+    "golang",
+    "nodejs",
+    "typescript"
+  ],
   "license": "MIT",
   "bin": {
     "go-mapper": "./dist/cli/index.js"

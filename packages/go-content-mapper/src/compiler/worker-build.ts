@@ -137,10 +137,11 @@ export async function buildGroup(
 
 export function workerBuildFlags() {
   const native = nativeDirectory();
+  const archive = (name: string) => JSON.stringify(join(native, "lib" + name + ".a"));
   const system = readFileSync(join(native, "gomapper_ipc_linkopts.txt"), "utf8").trim().split(/\s+/);
   const runtime =
     process.platform === "linux"
-      ? ["-l:libc++.a", "-l:libc++abi.a"]
+      ? [archive("c++"), archive("c++abi")]
       : process.platform === "darwin"
         ? ["-lc++"]
         : [];
@@ -150,9 +151,8 @@ export function workerBuildFlags() {
       .join(" "),
     CGO_LDFLAGS: [
       process.env.CGO_LDFLAGS,
-      JSON.stringify("-L" + native),
-      "-lgomapper_ipc",
-      "-lgomapper_iox",
+      archive("gomapper_ipc"),
+      archive("gomapper_iox"),
       ...runtime,
       ...system,
     ]

@@ -96,6 +96,9 @@ It finds relative static imports, re-exports and literal dynamic imports
 such as `import("./main.go")` and writes the workers and bindings
 under `dist/.go/`. A path computed at runtime cannot be discovered.
 
+Run `go-mapper build` again when you upgrade from a version that shipped
+`gomapper_ipc` as a shared library. Older workers still need that library.
+
 Use `--project` to select a tsconfig,
 `--out-dir` to override its output directory (default `dist`), and
 `--root-dir` to specify which source directory corresponds to that output.

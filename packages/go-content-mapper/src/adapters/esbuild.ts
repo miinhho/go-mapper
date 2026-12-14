@@ -61,7 +61,7 @@ function configureExecutableAssets(plugin: PluginBuild) {
       await Promise.all(workers.map((file) => chmod(resolve(workingDirectory, file), 0o755)));
     }
 
-    // Keep the addon beside each worker even when assetNames moves the executables.
+    // bindBundled resolves mapper.node relative to the worker executable.
     const contents = await readFile(join(nativeDirectory(), "mapper.node"));
     for (const directory of new Set(workers.map(posix.dirname))) {
       const output = posix.join(directory, "mapper.node");

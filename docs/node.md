@@ -96,9 +96,6 @@ It finds relative static imports, re-exports and literal dynamic imports
 such as `import("./main.go")` and writes the workers and bindings
 under `dist/.go/`. A path computed at runtime cannot be discovered.
 
-Run `go-mapper build` again when you upgrade from a version that shipped
-`gomapper_ipc` as a shared library. Older workers still need that library.
-
 Use `--project` to select a tsconfig,
 `--out-dir` to override its output directory (default `dist`), and
 `--root-dir` to specify which source directory corresponds to that output.
@@ -141,9 +138,9 @@ node build.mjs
 node dist/main.mjs
 ```
 
-Ship all of `dist/` so the worker executables and `mapper.node` stay alongside
-the JavaScript. The bundled example runs directly with Node. If you mark
-dependencies as external, install them on the target too.
+Deploy the entire `dist/` directory. Keep `mapper.node` in the same directory
+as each worker executable. If you mark dependencies as external, install
+them on the target too.
 
 Keep Go imports in source files on disk. The plugin uses esbuild's
 resolvers for aliases and external modules, but its scan cannot see

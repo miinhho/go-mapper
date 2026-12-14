@@ -32,12 +32,7 @@ async function hasPreviousBundle(directory: string) {
   } catch (error) {
     throw new Error(occupied.message, { cause: error });
   }
-  // Only accept an old shared library when its hash is in the previous manifest.
-  const legacy = new Set(["libgomapper_ipc.so", "libgomapper_ipc.dylib", "gomapper_ipc.dll"]);
-  if (
-    manifest?.format !== bundleFormat ||
-    !assets.every((name) => isRuntimeAsset(name) || legacy.has(name))
-  ) {
+  if (manifest?.format !== bundleFormat || !assets.every(isRuntimeAsset)) {
     throw occupied;
   }
 

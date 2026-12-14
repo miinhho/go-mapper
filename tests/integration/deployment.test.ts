@@ -181,19 +181,12 @@ test("checks the selected entry and replaces only managed bundle output", async 
   expect(updatedWorkers).toHaveLength(1);
   expect(updatedWorkers).not.toEqual(firstWorkers);
 
-  // Simulate a managed bundle from before workers linked IPC statically.
-  const legacy = "libgomapper_ipc.so";
-  const library = join(output, legacy);
-  const previous = JSON.parse(await readFile(marker, "utf8"));
-  previous.hashes[legacy] = createHash("sha256").update("old library").digest("hex");
-  await writeFile(marker, JSON.stringify(previous));
-  await writeFile(library, "local edit");
+  const addon = join(output, "mapper.node");
+  const original = await readFile(addon);
+  await writeFile(addon, "local edit");
   expect(runBuild().stderr).toContain("does not manage");
-  expect(await readFile(library, "utf8")).toBe("local edit");
-  await writeFile(library, "old library");
-  const upgrade = runBuild();
-  expect(upgrade.status, upgrade.stderr).toBe(0);
-  await expect(stat(library)).rejects.toMatchObject({ code: "ENOENT" });
+  expect(await readFile(addon, "utf8")).toBe("local edit");
+  await writeFile(addon, original);
 
   const unrelated = join(output, "keep.txt");
   await writeFile(unrelated, "keep");

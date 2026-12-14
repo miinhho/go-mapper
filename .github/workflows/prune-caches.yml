@@ -1,0 +1,45 @@
+name: Prune superseded Bazel caches
+
+on:
+  workflow_run:
+    workflows: [Verify, macOS, Windows]
+    branches: [main]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  prune:
+    if: github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    concurrency: bazel-cache-${{ github.event.workflow_run.name }}
+    steps:
+      - uses: actions/github-script@v8
+        with:
+          script: |
+            const platforms = { Verify: "linux-x64", macOS: "darwin-arm64", Windows: "win32-x64" };
+            const platform = platforms[context.payload.workflow_run.name];
+            const caches = await github.paginate(github.rest.actions.getActionsCacheList, {
+              ...context.repo,
+              ref: "refs/heads/main",
+              key: `setup-bazel-1-${platform}-`,
+              sort: "created_at",
+              direction: "desc",
+              per_page: 100,
+            });
+
+            // Keep the newest saved entry for each cache kind and disk namespace.
+            const retained = new Set();
+            for (const { id, key } of caches) {
+              const group = key.match(/^(.+)-[a-f0-9]{64}$/)?.[1];
+              if (!group) {
+                continue;
+              }
+              if (!retained.has(group)) {
+                retained.add(group);
+                continue;
+              }
+              core.info(`Removing ${key}`);
+              await github.rest.actions.deleteActionsCacheById({ ...context.repo, cache_id: id });
+            }

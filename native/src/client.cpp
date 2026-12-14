@@ -9,23 +9,22 @@ using namespace mapper;
 struct gm_client {
     Node node;
     std::unique_ptr<Events> events;
-    iox2::Client<ipc, Bytes, uint32_t, Bytes, uint32_t> port;
+    iox2::Client<ipc, Bytes, uint64_t, Bytes, uint32_t> port;
 };
 
 struct gm_pending {
-    iox2::PendingResponse<ipc, Bytes, uint32_t, Bytes, uint32_t> pending;
+    iox2::PendingResponse<ipc, Bytes, uint64_t, Bytes, uint32_t> pending;
     std::optional<iox2::Response<ipc, Bytes, uint32_t>> response;
     Events& events;
 };
 
 int gm_client_open(const char* name, gm_client** client) try {
     return open_endpoint(name, client, [name](Node& node, const auto& id, auto** out) {
-        auto factory = service(node, id).open();
+        auto factory = service(node, id).open_or_create();
         if (!factory.has_value()) {
-            return GM_DISCONNECTED;
+            return GM_ERROR;
         }
 
-        // Establish the reply listener before advertising the data port.
         auto events = Events::open(node, name, false);
         if (!events) {
             return GM_ERROR;
@@ -66,17 +65,17 @@ void gm_client_wake(gm_client* client) {
     }
 }
 
-int gm_client_send(gm_client* client, uint32_t method, const uint8_t* data, size_t size,
+int gm_client_send(gm_client* client, uint64_t method, const uint8_t* data, size_t size,
                    gm_pending** pending) try {
     if (!pending) {
         return GM_INVALID;
     }
     *pending = nullptr;
-    if (!client || (!data && size) || size > GM_MAX_PAYLOAD) {
+    if (!client || method > GM_CONNECT || (!data && size) || size > GM_MAX_PAYLOAD) {
         return GM_INVALID;
     }
 
-    GM_MARK(submit);
+    GM_MARK(submit, method);
     const auto budget = loan_budget(size);
     if (size && !budget) {
         return GM_SHM_FULL;
@@ -90,14 +89,16 @@ int gm_client_send(gm_client* client, uint32_t method, const uint8_t* data, size
     }
     loan.value().user_header_mut() = method;
     auto input = bytes(data, size);
-    GM_MARK(publish);
+    GM_MARK(publish, method);
     auto sent = send(loan.value().write_from_slice(input));
     if (!sent.has_value()) {
         return sent.error() == iox2::RequestSendError::ExceedsMaxActiveRequests ? GM_AGAIN
                                                                                 : GM_ERROR;
     }
     if (!sent.value().number_of_server_connections()) {
-        return GM_DISCONNECTED;
+        // Before the worker joins, only the internal handshake can wait for
+        // the startup notification or the dispatcher's recovery timer.
+        return method == GM_CONNECT ? GM_AGAIN : GM_DISCONNECTED;
     }
 
     *pending = new gm_pending{std::move(sent.value()), std::nullopt, *client->events};
@@ -123,7 +124,7 @@ int gm_pending_receive(gm_pending* pending, uint32_t* code, const uint8_t** data
         return connected ? GM_AGAIN : GM_DISCONNECTED;
     }
 
-    GM_MARK(receive);
+    GM_MARK(receive, pending->pending.user_header());
     auto& response = pending->response.emplace(std::move(received.value().value()));
     auto payload = response.payload();
     if (payload.number_of_bytes() > GM_MAX_PAYLOAD) {

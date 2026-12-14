@@ -6,6 +6,7 @@ import { once } from "node:events";
 import { expect, test } from "vitest";
 
 interface Client {
+  connect(): Promise<unknown>;
   send(method: number, input: Uint8Array): Promise<{ code: number; data: Buffer }>;
   cancel(call: Promise<unknown>): void;
   close(): void;
@@ -27,6 +28,16 @@ test("the native binding validates the complete service name and message envelop
   } finally {
     client.close();
   }
+});
+
+test("a pending handshake releases its listener on close", async () => {
+  const name = randomUUID();
+  const client = open(name);
+  const pending = client.connect();
+  client.close();
+  await expect(pending).rejects.toMatchObject({ code: "GM_CLOSED" });
+  const replacement = open(name);
+  replacement.close();
 });
 
 test("the input budget bounds concurrent copies and admits a larger request by itself", async () => {

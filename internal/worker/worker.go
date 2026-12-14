@@ -17,11 +17,6 @@ func Serve(packages ...Package) error {
 	if err != nil {
 		return err
 	}
-	ready := os.Getenv("GO_MAPPER_READY")
-	if ready == "" {
-		return errors.New("missing worker readiness path")
-	}
-
 	// The C API requires serialized ownership, not thread affinity. Only
 	// this goroutine accesses the server and its loans, except for Wake.
 	server, err := ipc.Open(os.Getenv("GO_MAPPER_SHM_NAME"))
@@ -29,10 +24,6 @@ func Serve(packages ...Package) error {
 		return err
 	}
 	defer server.Close()
-
-	if err := os.WriteFile(ready, nil, 0600); err != nil {
-		return err
-	}
 
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()

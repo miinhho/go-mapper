@@ -45,11 +45,13 @@ class Series {
 };
 } // namespace mapper::bench
 
-#define GM_MARK(name)                                                                              \
+#define GM_MARK(name, method)                                                                      \
     do {                                                                                           \
         static mapper::bench::Series series;                                                       \
-        series.mark(#name);                                                                        \
+        if ((method) != GM_CONNECT) {                                                              \
+            series.mark(#name);                                                                    \
+        }                                                                                          \
     } while (false)
 #else
-#define GM_MARK(name) ((void)0)
+#define GM_MARK(name, method) ((void)0)
 #endif

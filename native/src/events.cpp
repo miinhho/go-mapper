@@ -6,27 +6,22 @@
 namespace mapper {
 namespace {
 
-// The server creates both services before publishing readiness. An unattached
-// client must never leave a freshly created service behind.
-std::optional<iox2::PortFactoryEvent<ipc>> channel(Node& node, const std::string& name,
-                                                   bool server) {
+// Either endpoint can start first. Each direction has exactly one listener.
+std::optional<iox2::PortFactoryEvent<ipc>> channel(Node& node, const std::string& name) {
     auto id = iox2::ServiceName::create(name.c_str());
     if (!id.has_value()) {
         return std::nullopt;
     }
-    auto builder = node.service_builder(id.value()).event();
-    if (server) {
-        auto result = std::move(builder).max_nodes(2).max_listeners(1).max_notifiers(2).create();
-        if (result.has_value()) {
-            return std::move(result.value());
-        }
-    } else {
-        auto result = std::move(builder).open();
-        if (result.has_value()) {
-            return std::move(result.value());
-        }
+    auto result = node.service_builder(id.value())
+                      .event()
+                      .max_nodes(2)
+                      .max_listeners(1)
+                      .max_notifiers(2)
+                      .open_or_create();
+    if (!result.has_value()) {
+        return std::nullopt;
     }
-    return std::nullopt;
+    return std::move(result.value());
 }
 
 } // namespace
@@ -37,8 +32,8 @@ Events::Events(Listener listener, Notifier local, Notifier peer, iox2::WaitSet<i
       waitset(std::move(waitset)), attachment(std::move(attachment)) {}
 
 std::unique_ptr<Events> Events::open(Node& node, const char* name, bool server) {
-    auto requests = channel(node, std::string(name) + "/requests", server);
-    auto replies = channel(node, std::string(name) + "/replies", server);
+    auto requests = channel(node, std::string(name) + "/requests");
+    auto replies = channel(node, std::string(name) + "/replies");
     if (!requests || !replies) {
         return nullptr;
     }

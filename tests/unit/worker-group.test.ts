@@ -85,6 +85,8 @@ test("late imports reuse a process and restart with the correct package and meth
   expect(start).toHaveBeenCalledOnce();
   exits[0]();
   await expect(Promise.all([numbers("Echo", [42]), words("Echo", ["다시"])])).resolves.toEqual([42, "다시"]);
+  exits[0]();
+  expect((await group.start()).send).toBeDefined();
   expect(start).toHaveBeenCalledTimes(2);
   expect(calls).toEqual([
     [1, 2],
@@ -97,6 +99,18 @@ test("late imports reuse a process and restart with the correct package and meth
   expect(stop).toHaveBeenCalledOnce();
   await expect(numbers("Echo", [1])).rejects.toThrow("closed");
   await expect(words("Echo", ["x"])).rejects.toThrow("closed");
+});
+
+test("closing a ready group prevents calls waiting to resume from dispatching", async () => {
+  const { calls } = fakeProcesses();
+  const group = createWorkerGroup(() => "worker");
+  const echoNumber = group.bind(echo("int32"));
+  await group.start();
+  const pending = echoNumber("Echo", [1]);
+  const stopped = group.stop();
+  await expect(pending).rejects.toThrow("closed");
+  await stopped;
+  expect(calls).toEqual([]);
 });
 
 test("package offsets cannot alias existing methods or overflow the native method field", () => {
@@ -137,6 +151,7 @@ test.each([
       expect.any(Function),
       mode === "bundled" ? dirname(binary) : undefined,
       defaults,
+      expect.any(AbortSignal),
     );
     expect(calls).toEqual([
       [1, 0],

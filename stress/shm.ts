@@ -21,18 +21,16 @@ type Worker = ReturnType<typeof create>;
 async function single() {
   const worker = create();
   try {
-    const { pid } = await worker.start();
     if (constrained) {
-      // The native client opens lazily. Simulate another process consuming
-      // space between worker readiness and the first request.
       const file = "/dev/shm/gomapper-pressure-" + process.pid;
       writeFileSync(file, new Uint8Array(limit - used() - bsize), { flag: "wx" });
       try {
-        await assert.rejects(worker.call("PID", []), { code: "GM_SHM_FULL" });
+        await assert.rejects(worker.start(), { code: "GM_SHM_FULL" });
       } finally {
         unlinkSync(file);
       }
     }
+    const { pid } = await worker.start();
     assert.equal(await worker.call("PID", []), pid);
     const large = new Uint8Array(65 * mib);
     for (const invoke of [() => worker.call("Echo", [large]), () => worker.call("LargeReply", [])]) {

@@ -1,6 +1,79 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { expect, test } from "vitest";
-import { goProject } from "../support/go-project.js";
+import { analyzeRevision } from "../../packages/go-content-mapper/dist/compiler/analyze.js";
+import { buildWorker } from "../../packages/go-content-mapper/dist/compiler/worker-build.js";
+import { startWorker } from "../../packages/go-content-mapper/dist/runtime/worker-process.js";
+import { createWorker } from "../../packages/go-content-mapper/dist/runtime/worker-session.js";
+import { goProject, waitUntil } from "../support/go-project.js";
 import { runNode } from "../support/process.js";
+
+async function trackedWorker(block = false) {
+  const { directory, put } = await goProject();
+  const path = join(directory, "pid");
+  await put(
+    "record.go",
+    `package fixture
+
+import (
+  "fmt"
+  "os"
+  "time"
+)
+
+func init() {
+  if err := os.WriteFile(${JSON.stringify(path)}, []byte(fmt.Sprint(os.Getpid())), 0600); err != nil { panic(err) }
+  time.Sleep(${block ? 20 : 0} * time.Second)
+}
+`,
+  );
+  await put("pid", "");
+  const revision = analyzeRevision(join(directory, "api.go"));
+  const artifact = await buildWorker(revision);
+  return { artifact, revision, path };
+}
+
+test("client setup failure after the handshake reaps the child before rejecting", async () => {
+  const { artifact, path } = await trackedWorker();
+  try {
+    const failure = new Error("client setup failed");
+    const opening = startWorker(
+      artifact.binary,
+      () => {
+        throw failure;
+      },
+      () => {},
+    );
+    await expect(opening).rejects.toBe(failure);
+    const pid = Number(await readFile(path, "utf8"));
+    expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: "ESRCH" }));
+  } finally {
+    await artifact.remove();
+  }
+});
+
+test("closing during init cancels all first calls and reaps the child", async () => {
+  const { artifact, revision, path } = await trackedWorker(true);
+  const worker = createWorker(() => artifact.binary, revision.module, undefined, {
+    startup: 30000,
+    shutdown: 500,
+  });
+  try {
+    const calls = Promise.allSettled(Array.from({ length: 32 }, () => worker.call("PID", [])));
+    await waitUntil(async () => Number(await readFile(path, "utf8")) > 0, "blocked initializer");
+    const stopped = worker.stop();
+    expect(worker.stop()).toBe(stopped);
+    await stopped;
+    const pid = Number(await readFile(path, "utf8"));
+    expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: "ESRCH" }));
+    for (const result of await calls) {
+      expect(result).toMatchObject({ status: "rejected", reason: { message: "Go worker has been closed" } });
+    }
+  } finally {
+    await worker.stop();
+    await artifact.remove();
+  }
+});
 
 test("startup timeout reaps a worker blocked in init despite ignored SIGTERM", async () => {
   const { directory, put } = await goProject();
@@ -12,7 +85,6 @@ import (
   "fmt"
   "os"
   "os/signal"
-  "path/filepath"
   "syscall"
   "time"
 )
@@ -20,8 +92,7 @@ import (
 func init() {
   if os.Getenv("TEST_BLOCK_INIT") == "" { return }
   signal.Ignore(syscall.SIGTERM)
-  session := filepath.Dir(os.Getenv("GO_MAPPER_READY"))
-  info := fmt.Sprintf("%d\\n%s", os.Getpid(), session)
+  info := fmt.Sprint(os.Getpid())
   if err := os.WriteFile("blocked", []byte(info), 0600); err != nil { panic(err) }
   // Stop even if the parent's watchdog regresses.
   time.Sleep(20 * time.Second)
@@ -34,17 +105,16 @@ func init() {
   await put(
     "entry.ts",
     `import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { PID } from "./api.go";
 
 process.env.TEST_BLOCK_INIT = "1";
 process.env.GO_MAPPER_STARTUP_TIMEOUT_MS = "2000";
 process.env.GO_MAPPER_SHUTDOWN_TIMEOUT_MS = "500";
 await assert.rejects(PID(), /Go worker startup timed out/);
-const [pid, session] = readFileSync("blocked", "utf8").split("\\n");
+const pid = readFileSync("blocked", "utf8");
 assert.ok(Number(pid) > 0, pid);
 assert.throws(() => process.kill(Number(pid), 0), { code: "ESRCH" });
-assert.equal(existsSync(session), false);
 delete process.env.TEST_BLOCK_INIT;
 assert.notEqual(await PID(), Number(pid));
 `,
@@ -53,7 +123,7 @@ assert.notEqual(await PID(), Number(pid));
   expect(result.status, result.stdout + result.stderr).toBe(0);
 });
 
-test.each(["ready", "exit"])("readiness cleanup failure after worker %s", async (mode) => {
+test("concurrent callers share early exit and retry with one fresh worker", async () => {
   const { directory, put } = await goProject();
   await put(
     "api.go",
@@ -62,56 +132,38 @@ test.each(["ready", "exit"])("readiness cleanup failure after worker %s", async 
 import (
   "fmt"
   "os"
-  "path/filepath"
 )
 
 func init() {
   log, err := os.OpenFile("starts", os.O_APPEND|os.O_WRONLY, 0600)
   if err != nil { panic(err) }
-  dir := filepath.Dir(os.Getenv("GO_MAPPER_READY"))
-  fmt.Fprintln(log, os.Getpid())
+  fmt.Fprintln(log, os.Getpid(), os.Getenv("GO_MAPPER_SHM_NAME"))
   log.Close()
-  if mode := os.Getenv("TEST_CLEANUP_FAILURE"); mode != "" {
-    if err := os.WriteFile("directory", []byte(dir), 0600); err != nil { panic(err) }
-    if err := os.WriteFile(filepath.Join(dir, "extra"), nil, 0600); err != nil { panic(err) }
-    if mode == "exit" { os.Exit(17) }
-  }
+  if os.Getenv("TEST_EARLY_EXIT") != "" { os.Exit(17) }
 }
 
 func PID() int32 { return int32(os.Getpid()) }
 `,
   );
   await put("starts", "");
-  await put("directory", "");
   await put(
     "entry.ts",
     `import assert from "node:assert/strict";
-import { readFileSync, rmdirSync, unlinkSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { PID } from "./api.go";
 
-const starts = () => readFileSync("starts", "utf8").trim().split(/\\s+/).map(Number);
-const mode = process.argv[2];
-process.env.TEST_CLEANUP_FAILURE = mode;
-try {
-  const result = await Promise.allSettled([PID(), PID()]);
-  const expected = mode === "exit" ? /Go worker stopped \\(17\\)/ : /ENOTEMPTY|EEXIST/;
-  for (const item of result) {
-    assert.equal(item.status, "rejected");
-    assert.match(String(item.reason), expected);
-  }
-  assert.throws(() => process.kill(starts().at(-1), 0), { code: "ESRCH" });
-} finally {
-  const folder = readFileSync("directory", "utf8");
-  unlinkSync(join(folder, "extra"));
-  rmdirSync(folder);
-}
-delete process.env.TEST_CLEANUP_FAILURE;
-const [first, second] = await Promise.all([PID(), PID()]);
-assert.equal(first, second);
+const starts = () => readFileSync("starts", "utf8").trim().split(/\\r?\\n/).map(line => line.split(" "));
+process.env.TEST_EARLY_EXIT = "1";
+await Promise.all(Array.from({ length: 32 }, () => assert.rejects(PID(), /Go worker stopped \\(17\\)/)));
+const [[pid, service]] = starts();
+assert.throws(() => process.kill(Number(pid), 0), { code: "ESRCH" });
+delete process.env.TEST_EARLY_EXIT;
+const pids = await Promise.all(Array.from({ length: 32 }, () => PID()));
+assert.equal(new Set(pids).size, 1);
 assert.equal(starts().length, 2);
+assert.notEqual(starts()[1][1], service);
 `,
   );
-  const result = runNode(["--import", "go-content-mapper/register", "entry.ts", mode], { cwd: directory });
+  const result = runNode(["--import", "go-content-mapper/register", "entry.ts"], { cwd: directory });
   expect(result.status, result.stdout + result.stderr).toBe(0);
 });

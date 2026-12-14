@@ -17,7 +17,7 @@ using Node = iox2::Node<ipc>;
 inline auto service(Node& node, const iox2::ServiceName& name) {
     return node.service_builder(name)
         .request_response<Bytes, Bytes>()
-        .request_user_header<uint32_t>()
+        .request_user_header<uint64_t>()
         .response_user_header<uint32_t>()
         .max_nodes(2)
         .max_clients(1)

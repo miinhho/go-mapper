@@ -2,11 +2,7 @@ import { resolveTimeouts, type TimeoutDefaults } from "../settings.js";
 import type { Writable } from "node:stream";
 import { spawn, type ChildProcessByStdio } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { access, mkdtemp, rm, rmdir } from "node:fs/promises";
 import { Socket } from "node:net";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import { openClient, type NativeClient } from "../platform/binding.js";
 import { nativeDirectory, workerEnvironment } from "../platform/platform.js";
 
@@ -60,44 +56,7 @@ function monitor(
     }
   };
   let stopping: Promise<void> | undefined;
-  const stop = () => (stopping ??= shutdown());
-
-  function checkFailure() {
-    if (failure) {
-      throw failure;
-    }
-  }
-
-  return { stop, checkFailure };
-}
-
-async function waitForReady(
-  ready: string,
-  started: number,
-  checkFailure: () => void,
-  startupTimeoutMs: number,
-) {
-  while (true) {
-    checkFailure();
-    try {
-      await access(ready);
-      if (performance.now() - started >= startupTimeoutMs) {
-        throw new Error("Go worker startup timed out");
-      }
-      return;
-    } catch (error) {
-      if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) {
-        throw error;
-      }
-    }
-
-    const remaining = startupTimeoutMs - (performance.now() - started);
-    if (remaining <= 0) {
-      throw new Error("Go worker startup timed out");
-    }
-
-    await delay(Math.min(5, remaining));
-  }
+  return () => (stopping ??= shutdown());
 }
 
 export async function startWorker(
@@ -106,55 +65,67 @@ export async function startWorker(
   onExit: () => void,
   native = nativeDirectory(),
   defaults?: TimeoutDefaults,
+  closing?: AbortSignal,
 ): Promise<WorkerSession> {
   const timeouts = resolveTimeouts(defaults);
   const service = "gomapper-" + randomBytes(24).toString("hex");
   const controller = new AbortController();
-  const directory = await mkdtemp(join(tmpdir(), "go-mapper-session-"));
-  const ready = join(directory, "ready");
-
-  const removeReadiness = async () => {
-    await rm(ready, { force: true });
-    await rmdir(directory);
-  };
-
-  let processMonitor: ReturnType<typeof monitor> | undefined;
-  let cleanupStarted = false;
-
+  const { signal } = controller;
+  closing?.throwIfAborted();
+  const started = performance.now();
+  const client = openClient(native, service);
+  signal.addEventListener("abort", () => client.close(), { once: true });
+  const cancel = () => controller.abort(closing?.reason);
+  closing?.addEventListener("abort", cancel, { once: true });
+  const timeout = () => controller.abort(new Error("Go worker startup timed out"));
+  const remaining = timeouts.startup - (performance.now() - started);
+  const timer = setTimeout(timeout, Math.max(1, Math.ceil(remaining)));
+  let stop: WorkerSession["stop"] | undefined;
+  let published = false;
   try {
-    const started = performance.now();
+    closing?.throwIfAborted();
+    if (remaining <= 0) {
+      throw new Error("Go worker startup timed out");
+    }
     const child = spawn(binary, [], {
       cwd: process.cwd(),
       windowsHide: true,
-      env: { ...workerEnvironment(native), GO_MAPPER_READY: ready, GO_MAPPER_SHM_NAME: service },
+      env: { ...workerEnvironment(native), GO_MAPPER_SHM_NAME: service },
       stdio: ["pipe", "inherit", "inherit"],
     });
-    processMonitor = monitor(child, controller, onExit, timeouts.shutdown);
-    const { stop, checkFailure } = processMonitor;
+    stop = monitor(
+      child,
+      controller,
+      () => {
+        // Failed launches stay shared until their cleanup has settled.
+        if (published) {
+          onExit();
+        }
+      },
+      timeouts.shutdown,
+    );
 
-    await waitForReady(ready, started, checkFailure, timeouts.startup);
-    checkFailure();
-    const startupMs = performance.now() - started;
-    const client = openClient(native, service);
-    controller.signal.addEventListener("abort", () => client.close(), { once: true });
+    await client.connect();
+    signal.throwIfAborted();
     const send = createClient(client);
-    // Keep ownership until cleanup succeeds so a rejected startup cannot orphan the child.
-    cleanupStarted = true;
-    await removeReadiness();
-    checkFailure();
+    const startupMs = performance.now() - started;
+    if (startupMs >= timeouts.startup) {
+      timeout();
+    }
+    signal.throwIfAborted();
     child.unref();
     if (child.stdin instanceof Socket) {
       child.stdin.unref();
     }
-
-    return { pid: child.pid, signal: controller.signal, send, stop, startupMs, callTimeoutMs: timeouts.call };
+    published = true;
+    return { pid: child.pid, signal, send, stop, startupMs, callTimeoutMs: timeouts.call };
   } catch (error) {
-    await processMonitor?.stop();
-    if (!cleanupStarted) {
-      await removeReadiness().catch((cleanupError) => process.emitWarning(cleanupError));
-    }
-
-    throw error;
+    controller.abort(error);
+    await stop?.().catch((cleanupError) => process.emitWarning(cleanupError));
+    throw signal.reason;
+  } finally {
+    clearTimeout(timer);
+    closing?.removeEventListener("abort", cancel);
   }
 }
 

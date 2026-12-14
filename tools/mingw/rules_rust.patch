@@ -7,3 +7,9 @@ diff --git a/rust/private/repository_utils.bzl b/rust/private/repository_utils.b
 +            "lib/rustlib/{target_triple}/lib/*.o",
              "lib/rustlib/{target_triple}/lib/*.rlib",
              "lib/rustlib/{target_triple}/lib/*{dylib_ext}*",
+@@ -330,4 +331,5 @@
+             "lib/rustlib/{target_triple}/lib/self-contained/**",
+         ],
++        exclude = ["lib/rustlib/x86_64-pc-windows-gnu/lib/self-contained/**"],
+         # Some patterns (e.g. `lib/*.a`) don't match anything, see https://github.com/bazelbuild/rules_rust/pull/245
+         allow_empty = True,

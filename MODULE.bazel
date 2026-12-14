@@ -86,6 +86,7 @@ use_repo(llvm, "llvm_toolchain_llvm")
 
 rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
 # Include MinGW startup objects until bazelbuild/rules_rust#4365 ships.
+# Keep the bundled MSVCRT libraries out of the MSYS2 UCRT64 search path.
 single_version_override(
     module_name = "rules_rust",
     patch_strip = 1,

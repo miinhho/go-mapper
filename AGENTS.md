@@ -12,8 +12,10 @@ Preserve the developer experience of importing ordinary Go from TypeScript. Keep
 
 ## Integration
 
-- For the shared-memory effort, branch from and target `beta/shared-memory-messaging`. Verify the PR base and exact head immediately before merging. Do not target main or publish packages without separate authorization.
-- Link changes to their issue. Before merging, review the integrated diff, resolve findings, check the latest CI and Codex review, and record verification. Close linked issues explicitly after verifying their acceptance criteria on beta.
+- Branch from and target the repository's default branch unless explicitly instructed otherwise.
+- Link changes to their issue. Verify acceptance criteria before closing linked issues.
+- Before merging, review the integrated diff, resolve findings, check the latest CI and review results, and record verification. Verify the PR base and exact head immediately before merging.
+- Do not publish packages without explicit authorization.
 
 ## Code Review Rules
 

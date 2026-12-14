@@ -5,14 +5,12 @@ _SOURCES = glob(["*.go"], exclude = ["*_test.go"])
 go_library(
     name = "ipc",
     srcs = _SOURCES,
-    cdeps = ["//native:ipc"],
+    cdeps = select({
+        "@platforms//os:windows": ["//native:windows_ipc"],
+        "//conditions:default": ["//native:ipc"],
+    }),
     cgo = True,
     importpath = "github.com/miinhho/go-mapper/internal/ipc",
-    # rules_go disables cgo with MSVC. Windows workers use MinGW and the IPC DLL.
-    target_compatible_with = select({
-        "@platforms//os:windows": ["@platforms//:incompatible"],
-        "//conditions:default": [],
-    }),
     visibility = ["//:__subpackages__"],
 )
 

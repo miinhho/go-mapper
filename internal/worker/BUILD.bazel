@@ -1,11 +1,8 @@
 load("@rules_go//go:def.bzl", "go_library", "go_test")
-load("@rules_shell//shell:sh_test.bzl", "sh_test")
 
 exports_files(["trace_disabled.go"], visibility = ["//tools/release:__pkg__"])
 
 _SOURCES = glob(["*.go"], exclude = ["*_test.go"])
-
-_TESTS = glob(["*_test.go"])
 
 go_library(
     name = "worker",
@@ -23,8 +20,16 @@ go_library(
 
 go_test(
     name = "worker_test",
-    srcs = _TESTS,
+    srcs = glob(["*_test.go"]),
     embed = [":worker"],
+    data = select({
+        "@platforms//os:windows": ["//native:windows_dll"],
+        "//conditions:default": [],
+    }),
+    env = select({
+        "@platforms//os:windows": {"PATH": "native"},
+        "//conditions:default": {},
+    }),
     deps = [
         "//internal/binding",
         "//internal/contract",
@@ -33,17 +38,6 @@ go_test(
         "@org_golang_google_protobuf//proto:go_default_library",
         "@org_golang_google_protobuf//types/descriptorpb:go_default_library",
     ],
-)
-
-# Exercise the same tests against the DLL used by deployed Windows workers.
-sh_test(
-    name = "worker_windows_test",
-    srcs = ["worker_windows_test.sh"],
-    data = _TESTS + [
-        "//:go_sources",
-        "//packages/go-content-mapper:runtime_files",
-    ],
-    target_compatible_with = ["@platforms//os:windows"],
 )
 
 filegroup(

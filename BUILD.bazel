@@ -38,10 +38,7 @@ filegroup(
         "//internal/worker:sources",
         "//internal/workergen:sources",
     ],
-    visibility = [
-        "//internal/worker:__pkg__",
-        "//packages/go-content-mapper:__pkg__",
-    ],
+    visibility = ["//packages/go-content-mapper:__pkg__"],
 )
 
 js_library(

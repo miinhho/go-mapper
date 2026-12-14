@@ -1,3 +1,4 @@
+load("@bazel_lib//lib:transitions.bzl", "platform_transition_filegroup")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:cc_shared_library.bzl", "cc_shared_library")
 
@@ -41,3 +42,22 @@ cc_shared_library(
 )
 
 exports_files(["include/go_mapper/ipc.h"])
+
+# Link cgo against the same MSVC-built DLL that ships in the Windows package.
+platform_transition_filegroup(
+    name = "windows_dll",
+    srcs = [":gomapper_ipc"],
+    target_platform = "@platforms//host",
+    target_compatible_with = ["@platforms//os:windows"],
+    visibility = ["//internal/worker:__pkg__"],
+)
+
+cc_library(
+    name = "windows_ipc",
+    hdrs = ["include/go_mapper/ipc.h"],
+    additional_linker_inputs = [":windows_dll"],
+    linkopts = ["$(location :windows_dll)"],
+    strip_include_prefix = "include",
+    visibility = ["//internal/ipc:__pkg__"],
+    target_compatible_with = ["@platforms//os:windows"],
+)

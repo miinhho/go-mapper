@@ -35,7 +35,10 @@ cc_import(
 # Define the bindgen toolchain implementation
 rust_bindgen_toolchain(
     name = "bindgen_toolchain_impl",
-    bindgen = "@rules_rust_bindgen//3rdparty:bindgen",
+    bindgen = select({
+        "@platforms//os:windows": "@windows_bindgen//:bin/bindgen.exe",
+        "//conditions:default": "@rules_rust_bindgen//3rdparty:bindgen",
+    }),
     clang = ":clang",
     libclang = ":libclang",
 )

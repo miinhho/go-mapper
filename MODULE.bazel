@@ -122,6 +122,15 @@ bazel_dep(name = "node_addon_api", version = "8.9.0")
 
 http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
 
+# Use the UCRT64 build of the same bindgen CLI as rules_rust_bindgen.
+http_archive(
+    name = "windows_bindgen",
+    build_file_content = """exports_files(["bin/bindgen.exe"])""",
+    sha256 = "3bb2671049422e7e0dc9d4a32c4b3b6d09fa2f176997df67a52f682244fa6ca6",
+    strip_prefix = "ucrt64",
+    urls = ["https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-rust-bindgen-0.71.1-1-any.pkg.tar.zst"],
+)
+
 # Node's Windows distribution omits C headers and its import library.
 http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
 

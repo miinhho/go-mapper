@@ -4,7 +4,7 @@ import { spawn, type ChildProcessByStdio } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { Socket } from "node:net";
 import { openClient, type NativeClient } from "../platform/binding.js";
-import { nativeDirectory, workerEnvironment } from "../platform/platform.js";
+import { nativeDirectory } from "../platform/platform.js";
 
 export type WorkerClient = (
   name: string,
@@ -90,7 +90,7 @@ export async function startWorker(
     const child = spawn(binary, [], {
       cwd: process.cwd(),
       windowsHide: true,
-      env: { ...workerEnvironment(native), GO_MAPPER_SHM_NAME: service },
+      env: { ...process.env, GO_MAPPER_SHM_NAME: service },
       stdio: ["pipe", "inherit", "inherit"],
     });
     stop = monitor(

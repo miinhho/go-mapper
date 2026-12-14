@@ -1,5 +1,8 @@
+import { once } from "node:events";
+import { Worker } from "node:worker_threads";
 import { createHash } from "node:crypto";
 import {
+  chmod,
   copyFile,
   mkdir,
   mkdtemp,
@@ -17,7 +20,6 @@ import { build, context } from "esbuild";
 import type { BuildResult } from "esbuild";
 import { goModulePlugin } from "go-content-mapper/esbuild";
 import { expect, onTestFinished, test } from "vitest";
-import { libraryName } from "../../packages/go-content-mapper/dist/platform/platform.js";
 import { goProject, waitUntil } from "../support/go-project.js";
 import { bundleCli, runNode } from "../support/process.js";
 
@@ -51,7 +53,7 @@ async function packagedApp(entry: string, workerCount: number) {
     disposable.add(join(buildDirectory, file));
   }
   const files = published.filter((file) => file !== ".go-mapper-build");
-  const required = ["app.mjs", "mapper.node", libraryName];
+  const required = ["app.mjs", "mapper.node"];
   expect(files).toEqual(expect.arrayContaining(required));
   const workerFiles = files.filter((file) => !required.includes(file));
   expect(workerFiles).toHaveLength(workerCount);
@@ -179,12 +181,19 @@ test("checks the selected entry and replaces only managed bundle output", async 
   expect(updatedWorkers).toHaveLength(1);
   expect(updatedWorkers).not.toEqual(firstWorkers);
 
-  const library = join(output, libraryName);
-  const original = await readFile(library);
+  // Simulate a managed bundle from before workers linked IPC statically.
+  const legacy = "libgomapper_ipc.so";
+  const library = join(output, legacy);
+  const previous = JSON.parse(await readFile(marker, "utf8"));
+  previous.hashes[legacy] = createHash("sha256").update("old library").digest("hex");
+  await writeFile(marker, JSON.stringify(previous));
   await writeFile(library, "local edit");
   expect(runBuild().stderr).toContain("does not manage");
   expect(await readFile(library, "utf8")).toBe("local edit");
-  await writeFile(library, original);
+  await writeFile(library, "old library");
+  const upgrade = runBuild();
+  expect(upgrade.status, upgrade.stderr).toBe(0);
+  await expect(stat(library)).rejects.toMatchObject({ code: "ENOENT" });
 
   const unrelated = join(output, "keep.txt");
   await writeFile(unrelated, "keep");
@@ -193,6 +202,50 @@ test("checks the selected entry and replaces only managed bundle output", async 
   expect(refused.stderr).toContain("does not manage");
   expect(await readFile(unrelated, "utf8")).toBe("keep");
   expect(await workerFiles()).toEqual(updatedWorkers);
+});
+
+test("bundled Go code inherits the Node worker thread's search paths", async () => {
+  const { directory, put } = await goProject();
+  await put(
+    "lookup.go",
+    `package fixture
+
+import (
+  "os"
+  "os/exec"
+)
+
+func Lookup() (string, error) { return exec.LookPath("mapper-fixture-tool") }
+func Env(key string) string { return os.Getenv(key) }
+`,
+  );
+  await put(
+    "entry.ts",
+    `import { parentPort } from "node:worker_threads";
+import { Env, Lookup } from "./lookup.go";
+parentPort!.postMessage([await Lookup(), await Env("PATH"), await Env("LD_LIBRARY_PATH"), await Env("DYLD_LIBRARY_PATH")]);
+`,
+  );
+  const output = join(directory, "dist");
+  const result = runNode([bundleCli, "build", join(directory, "entry.ts"), "--out-dir", output]);
+  expect(result.status, result.stderr).toBe(0);
+
+  const tool = process.platform === "win32" ? "mapper-fixture-tool.exe" : "mapper-fixture-tool";
+  await put(tool, "");
+  await chmod(join(directory, tool), 0o755);
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toUpperCase() !== "PATH"));
+  for (const key of process.platform === "win32" ? ["Path", "PATH"] : ["PATH"]) {
+    const thread = new Worker(join(output, "app.mjs"), {
+      execArgv: [],
+      env: { ...env, [key]: directory, LD_LIBRARY_PATH: directory, DYLD_LIBRARY_PATH: directory },
+    });
+    try {
+      const [message] = await once(thread, "message");
+      expect(message).toEqual([join(directory, tool), directory, directory, directory]);
+    } finally {
+      await thread.terminate();
+    }
+  }
 });
 
 test("the esbuild plugin writes runnable Go worker assets directly", async () => {
@@ -243,7 +296,8 @@ test("the esbuild plugin writes runnable Go worker assets directly", async () =>
   expect(await readFile(join(scratch, "style.css"), "utf8")).toContain("color: red");
   const bin = join(scratch, "bin");
   const files = await readdir(bin);
-  expect(files).toEqual(expect.arrayContaining(["mapper.node", libraryName]));
+  expect(files).toContain("mapper.node");
+  expect(files).toHaveLength(2);
   const workers = files.filter((file) => file.startsWith("worker-"));
   expect(workers).toHaveLength(1);
   const mode = (await stat(join(bin, workers[0]))).mode;
@@ -303,11 +357,9 @@ func Count() (int32, error) {
     expect(build.errors).toEqual([]);
     const worker = build.outputFiles?.find((file) => /[/\\]worker-/.test(file.path));
     expect(worker).toBeDefined();
-    for (const asset of ["mapper.node", libraryName]) {
-      const file = build.outputFiles?.find((file) => file.path === join(directory, "bundle", asset));
-      expect(file?.contents.byteLength).toBeGreaterThan(0);
-      expect(build.metafile?.outputs["bundle/" + asset]?.bytes).toBe(file?.contents.byteLength);
-    }
+    const addon = build.outputFiles?.find((file) => file.path === join(directory, "bundle", "mapper.node"));
+    expect(addon?.contents.byteLength).toBeGreaterThan(0);
+    expect(build.metafile?.outputs["bundle/mapper.node"]?.bytes).toBe(addon?.contents.byteLength);
     await expect(stat(join(directory, "bundle"))).rejects.toMatchObject({ code: "ENOENT" });
     return worker?.path;
   };

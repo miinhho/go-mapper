@@ -2,14 +2,13 @@ import { mkdir, readFile, realpath } from "node:fs/promises";
 import { existingFiles, publishAssets, verifyAssets } from "./assets.js";
 import { basename, dirname, join, relative } from "node:path";
 import type { OutputFile } from "esbuild";
-import { libraryName } from "../platform/platform.js";
 
 const bundleFormat = "go-content-mapper/bundle";
 const marker = ".go-mapper-build";
 const workerAsset = /^worker-[A-Z0-9]{8}(?:\.exe)?$/;
 
 function isRuntimeAsset(name: string) {
-  return workerAsset.test(name) || name === "mapper.node" || name === libraryName;
+  return workerAsset.test(name) || name === "mapper.node";
 }
 
 async function hasPreviousBundle(directory: string) {
@@ -33,7 +32,12 @@ async function hasPreviousBundle(directory: string) {
   } catch (error) {
     throw new Error(occupied.message, { cause: error });
   }
-  if (manifest?.format !== bundleFormat || !assets.every(isRuntimeAsset)) {
+  // Only accept an old shared library when its hash is in the previous manifest.
+  const legacy = new Set(["libgomapper_ipc.so", "libgomapper_ipc.dylib", "gomapper_ipc.dll"]);
+  if (
+    manifest?.format !== bundleFormat ||
+    !assets.every((name) => isRuntimeAsset(name) || legacy.has(name))
+  ) {
     throw occupied;
   }
 

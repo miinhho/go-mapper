@@ -7,7 +7,7 @@ import { projectSettings } from "../build/settings.js";
 import { moduleSource } from "../compiler/module-source.js";
 import { buildWatchInputs } from "../compiler/sources.js";
 import { executable } from "../compiler/workspace.js";
-import { libraryName, nativeDirectory } from "../platform/platform.js";
+import { nativeDirectory } from "../platform/platform.js";
 import { digest } from "../prebuilt.js";
 
 const runtimeDirectory = fileURLToPath(new URL("../runtime/", import.meta.url));
@@ -61,32 +61,27 @@ function configureExecutableAssets(plugin: PluginBuild) {
       await Promise.all(workers.map((file) => chmod(resolve(workingDirectory, file), 0o755)));
     }
 
-    // esbuild applies assetNames to every file-loader asset. The dynamic linker
-    // needs these two exact names in each directory containing a worker.
-    const directories = new Set(workers.map(posix.dirname));
-    const source = nativeDirectory();
-    for (const name of ["mapper.node", libraryName]) {
-      const contents = await readFile(join(source, name));
-      for (const directory of directories) {
-        const output = posix.join(directory, name);
-        const path = resolve(workingDirectory, output);
-        if (Object.hasOwn(result.metafile.outputs, output)) {
-          throw new Error("Native asset conflicts with an esbuild output: " + output);
-        }
-        if (result.outputFiles) {
-          result.outputFiles.push({
-            path,
-            contents,
-            hash: digest(contents),
-            get text() {
-              return new TextDecoder().decode(this.contents);
-            },
-          });
-        } else {
-          await installNative(path, contents);
-        }
-        result.metafile.outputs[output] = { bytes: contents.length, imports: [], exports: [], inputs: {} };
+    // Keep the addon beside each worker even when assetNames moves the executables.
+    const contents = await readFile(join(nativeDirectory(), "mapper.node"));
+    for (const directory of new Set(workers.map(posix.dirname))) {
+      const output = posix.join(directory, "mapper.node");
+      const path = resolve(workingDirectory, output);
+      if (Object.hasOwn(result.metafile.outputs, output)) {
+        throw new Error("Native asset conflicts with an esbuild output: " + output);
       }
+      if (result.outputFiles) {
+        result.outputFiles.push({
+          path,
+          contents,
+          hash: digest(contents),
+          get text() {
+            return new TextDecoder().decode(this.contents);
+          },
+        });
+      } else {
+        await installNative(path, contents);
+      }
+      result.metafile.outputs[output] = { bytes: contents.length, imports: [], exports: [], inputs: {} };
     }
   });
 }

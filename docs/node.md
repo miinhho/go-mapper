@@ -138,9 +138,9 @@ node build.mjs
 node dist/main.mjs
 ```
 
-Ship all of `dist/`, keeping the worker executables, Node addon and shared
-library alongside the JavaScript. The bundled example runs directly with
-Node. If you mark dependencies as external, install them on the target too.
+Ship all of `dist/` so the worker executables and `mapper.node` stay alongside
+the JavaScript. The bundled example runs directly with Node. If you mark
+dependencies as external, install them on the target too.
 
 Keep Go imports in source files on disk. The plugin uses esbuild's
 resolvers for aliases and external modules, but its scan cannot see

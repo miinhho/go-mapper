@@ -175,6 +175,7 @@ vitest.vitest_test(
     size = "large",
     timeout = "long",
     args = ["run", "tests/release/"],
+    include_npm = True,
     data = [
         ":packages",
         "//:release_test_data",

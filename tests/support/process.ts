@@ -1,8 +1,15 @@
 import { spawnSync } from "node:child_process";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // Deployment tests run with an empty PATH. Bazel's Node wrapper needs a shell.
 export const node = process.env.JS_BINARY__NODE_BINARY ?? process.execPath;
+// Use the npm CLI bundled with Node, bypassing the Windows npm.cmd wrapper.
+export const npm = join(
+  dirname(node),
+  process.platform === "win32" ? "." : "../lib",
+  "node_modules/npm/bin/npm-cli.js",
+);
 export const root = fileURLToPath(new URL("../../", import.meta.url));
 export const compiler = fileURLToPath(new URL("../../node_modules/typescript/bin/tsc", import.meta.url));
 export const bundleCli = fileURLToPath(

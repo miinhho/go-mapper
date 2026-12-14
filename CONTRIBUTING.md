@@ -38,7 +38,6 @@ C toolchain, so build it on the oldest Linux environment you deploy to.
 ```sh
 pnpm install --frozen-lockfile
 export GOROOT="$(go env GOROOT)"
-export npm_execpath="$(npm root -g)/npm/bin/npm-cli.js"
 bazel build //packages/go-content-mapper:pkg
 ```
 

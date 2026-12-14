@@ -18,6 +18,23 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/windows-toolchain
-      - uses: ./.github/actions/bazel-test
+      - uses: actions/setup-node@v6
         with:
-          targets: //native/tests:unit //internal/... //:unit //:check //:types //:e2e //tools/release:verify
+          node-version: "24"
+          package-manager-cache: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.27.x"
+          cache: false
+      - name: Set up Bazel and restore build caches
+        uses: bazel-contrib/setup-bazel@0.19.2
+        with:
+          bazelisk-cache: true
+          repository-cache: true
+          disk-cache: native
+          cache-save: ${{ github.ref == 'refs/heads/main' }}
+      - name: Run native, TypeScript, E2E and installation tests
+        shell: pwsh
+        run: |
+          $env:GOROOT = go env GOROOT
+          bazel test --keep_going -c opt //native/tests:unit //internal/... //:unit //:check //:types //:e2e //tools/release:verify

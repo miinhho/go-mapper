@@ -134,7 +134,6 @@ jobs:
       - name: Run ${{ matrix.name }} with Bazel
         run: |
           export GOROOT="$(go env GOROOT)"
-          export npm_execpath="$(npm root -g)/npm/bin/npm-cli.js"
           bazel test --keep_going ${{ matrix.targets }}
       - name: Save worker build dependencies on main
         if: matrix.workers && github.event_name == 'push' && steps.worker-cache.outputs.cache-hit != 'true'

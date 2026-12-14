@@ -56,16 +56,21 @@ use_repo(npm, "npm")
 
 bazel_dep(name = "platforms", version = "1.1.0")
 bazel_dep(name = "iceoryx2", version = "0.9.2")
-# Match iceoryx2-pal-posix's Cargo dependencies on Windows.
-single_version_override(
+# The BCR patch for 0.9.2 disables the upstream Cargo.Bazel.lock required
+# by crate_universe for transitive modules. Use the same archive unmodified
+# except for the Windows dependency declared by iceoryx2-pal-posix.
+archive_override(
     module_name = "iceoryx2",
+    urls = ["https://github.com/eclipse-iceoryx/iceoryx2/archive/refs/tags/v0.9.2.tar.gz"],
+    integrity = "sha256-9/k4ylDLxjJF4H5tDoufVAwAxp6vV4SHEKrEKXxK8rM=",
+    strip_prefix = "iceoryx2-0.9.2",
     patch_strip = 1,
     patches = ["//tools/bindgen:iceoryx2-windows.patch"],
 )
 bazel_dep(name = "googletest", version = "1.17.0.bcr.2")
 bazel_dep(name = "bazel_skylib", version = "1.9.2")
-bazel_dep(name = "rules_rust", version = "0.68.1")
-bazel_dep(name = "rules_rust_bindgen", version = "0.68.1")
+bazel_dep(name = "rules_rust", version = "0.75.0")
+bazel_dep(name = "rules_rust_bindgen", version = "0.75.0")
 bazel_dep(name = "llvm", version = "0.8.27")
 
 # Use the SDK selected by Xcode on the macOS build host.
@@ -80,8 +85,7 @@ llvm.toolchain(llvm_version = "17.0.6")
 use_repo(llvm, "llvm_toolchain_llvm")
 
 rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
-# Backport MinGW startup objects (rules_rust#4365) and dlltool lookup.
-# Newer crate_universe versions require a Cargo.Bazel.lock from iceoryx2.
+# Include MinGW startup objects until bazelbuild/rules_rust#4365 ships.
 single_version_override(
     module_name = "rules_rust",
     patch_strip = 1,

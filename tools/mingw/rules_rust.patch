@@ -7,15 +7,3 @@ diff --git a/rust/private/repository_utils.bzl b/rust/private/repository_utils.b
 +            "lib/rustlib/{target_triple}/lib/*.o",
              "lib/rustlib/{target_triple}/lib/*.rlib",
              "lib/rustlib/{target_triple}/lib/*{dylib_ext}*",
-diff --git a/rust/private/rustc.bzl b/rust/private/rustc.bzl
---- a/rust/private/rustc.bzl
-+++ b/rust/private/rustc.bzl
-@@ -1112,1 +1112,8 @@
-+    # Windows GNU needs dlltool for raw-dylib imports even when building rlibs.
-+    if toolchain.target_os == "windows" and toolchain.target_abi == "gnu" and cc_toolchain:
-+        linker = cc_common.get_tool_for_action(
-+            feature_configuration = feature_configuration,
-+            action_name = CPP_LINK_EXECUTABLE_ACTION_NAME,
-+        )
-+        rustc_flags.add(linker.rpartition("/")[0] + "/dlltool.exe", format = "--codegen=dlltool=%s")
-     # Link!

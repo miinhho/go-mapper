@@ -79,10 +79,8 @@ jobs:
       matrix:
         include:
           - name: Unit and type tests
-            cache: Unit tests
             targets: //:unit //native/tests:unit //internal/... //:check //:types
           - name: E2E and package verification
-            cache: E2E tests
             workers: true
             targets: >-
               -c opt
@@ -92,7 +90,6 @@ jobs:
               --test_env=npm_config_cache="$RUNNER_TEMP/worker-cache/npm"
               //:e2e //tools/release:verify //:containers
           - name: Go race detector
-            cache: Go race detector
             targets: --@rules_go//go/config:race //internal/binding:binding_test //internal/codec:codec_test //internal/worker:worker_test
     steps:
       - name: Check out sources
@@ -115,7 +112,6 @@ jobs:
         with:
           bazelisk-cache: true
           repository-cache: true
-          disk-cache: ${{ matrix.cache }}
           cache-save: ${{ github.event_name == 'push' }}
       # Linux sandbox actions have a private /tmp. Share only this job's dependency cache.
       - name: Prepare worker cache outside the sandbox

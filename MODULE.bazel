@@ -65,7 +65,8 @@ http_archive(
     integrity = "sha256-9q2WCPYbk+dXhkXvc4w7VuqYB2H4dl7keqSUI8sS12M=",
     strip_prefix = "iceoryx2-0.10.1",
     patch_strip = 1,
-    patches = ["//tools/bindgen:iceoryx2-windows.patch"],
+    # Match iceoryx2-pal/posix/build.rs until eclipse-iceoryx/iceoryx2#2057 ships.
+    patches = ["//:tools/iceoryx2-libc.patch"],
 )
 crate = use_extension("@rules_rust//crate_universe:extensions.bzl", "crate")
 crate.annotation(
@@ -87,13 +88,6 @@ bazel_dep(name = "llvm", version = "0.8.27")
 # Use the SDK selected by Xcode on the macOS build host.
 osx = use_extension("@llvm//extensions:osx.bzl", "osx")
 osx.from_host()
-
-# Bindgen needs the Clang C API shared library as well as the compiler.
-bazel_dep(name = "toolchains_llvm", version = "1.13.0")
-
-llvm = use_extension("@toolchains_llvm//toolchain/extensions:llvm.bzl", "llvm")
-llvm.toolchain(llvm_version = "17.0.6")
-use_repo(llvm, "llvm_toolchain_llvm")
 
 rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
 # Include MinGW startup objects until bazelbuild/rules_rust#4365 ships.
@@ -127,27 +121,17 @@ rust.toolchain(
 )
 use_repo(rust, "rust_toolchains")
 
-register_toolchains("@rust_toolchains//:all", "//tools/bindgen:bindgen_toolchain")
+register_toolchains("@rust_toolchains//:all")
 
 bazel_dep(name = "node_addon_api", version = "8.9.0")
-
-# Use the UCRT64 build of the same bindgen CLI as rules_rust_bindgen.
-http_archive(
-    name = "windows_bindgen",
-    build_file_content = """exports_files(["bin/bindgen.exe"])""",
-    sha256 = "3bb2671049422e7e0dc9d4a32c4b3b6d09fa2f176997df67a52f682244fa6ca6",
-    strip_prefix = "ucrt64",
-    urls = ["https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-rust-bindgen-0.71.1-1-any.pkg.tar.zst"],
-)
 
 # Node's Windows distribution omits C headers and its import library.
 http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
 
-# Bindgen on Windows requires a separate LLVM distribution. It
-# needs the host clang executable and DLL for parsing C headers.
+# Rust uses llvm-dlltool to generate Windows import libraries.
 http_archive(
     name = "windows_llvm",
-    build_file_content = """exports_files(["bin/clang.exe", "bin/libclang.dll", "bin/llvm-dlltool.exe"])""",
+    build_file_content = """exports_files(["bin/llvm-dlltool.exe"])""",
     sha256 = "22c5907db053026cc2a8ff96d21c0f642a90d24d66c23c6d28ee7b1d572b82e8",
     strip_prefix = "clang+llvm-18.1.8-x86_64-pc-windows-msvc",
     urls = ["https://github.com/llvm/llvm-project/releases/download/llvmorg-18.1.8/clang+llvm-18.1.8-x86_64-pc-windows-msvc.tar.xz"],

@@ -28,6 +28,8 @@ export function runNode(
     cwd,
     env,
     encoding: "utf8",
+    // Multiple workers can exceed spawnSync's 1 MiB default with Win32 diagnostics.
+    maxBuffer: 8 * 1024 * 1024,
     timeout,
     windowsHide: true,
   });

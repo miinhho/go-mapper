@@ -57,8 +57,8 @@ use_repo(npm, "npm")
 bazel_dep(name = "platforms", version = "1.1.0")
 bazel_dep(name = "iceoryx2", version = "0.9.2")
 # The BCR patch for 0.9.2 disables the upstream Cargo.Bazel.lock required
-# by crate_universe for transitive modules. Patch the Windows PAL dependency
-# and limit Win32 diagnostics to the bytes written by FormatMessageA.
+# by crate_universe for transitive modules. Use the same archive unmodified
+# except for the Windows dependency declared by iceoryx2-pal-posix.
 archive_override(
     module_name = "iceoryx2",
     urls = ["https://github.com/eclipse-iceoryx/iceoryx2/archive/refs/tags/v0.9.2.tar.gz"],

@@ -1,9 +1,5 @@
 import { execFileSync } from "node:child_process";
 import { workerBuildFlags } from "../../packages/go-content-mapper/dist/compiler/worker-build.js";
-import {
-  nativeDirectory,
-  workerEnvironment,
-} from "../../packages/go-content-mapper/dist/platform/platform.js";
 import { parseGo } from "../core/go-output.ts";
 import { goCount, goDurationMs, workspace } from "../core/runner.ts";
 
@@ -19,9 +15,8 @@ export function runGo(suite: "go" | "scheduling") {
   let env = process.env;
 
   if (suite === "scheduling") {
-    const native = nativeDirectory();
     args.push("-tags=ipcbench", "-bench=Scheduling");
-    env = { ...workerEnvironment(native), ...workerBuildFlags(native) };
+    env = { ...process.env, ...workerBuildFlags() };
   } else {
     args.push("-bench=.");
   }

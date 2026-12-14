@@ -75,13 +75,22 @@ copy_to_directory(
     name = "runtime_files",
     srcs = [
         "//native:gomapper_ipc",
+        "//native:iceoryx_archive",
+        "//native:worker_linkopts",
         "//native:include/go_mapper/ipc.h",
         "//native/bindings/node:mapper",
-    ],
+    ] + select({
+        # Linux users link with gcc, which does not supply Bazel's libc++ ABI.
+        "@platforms//os:linux": ["@llvm//runtimes/cxxstdlib:static_stdlib_runtime_lib"],
+        "//conditions:default": [],
+    }),
+    include_external_repositories = ["llvm*"],
     out = "dist/native",
     root_paths = [
         "native",
         "native/bindings/node",
+        "libcxx",
+        "libcxxabi",
     ],
     visibility = ["//visibility:public"],
 )

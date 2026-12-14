@@ -2,14 +2,13 @@ import { mkdir, readFile, realpath } from "node:fs/promises";
 import { existingFiles, publishAssets, verifyAssets } from "./assets.js";
 import { basename, dirname, join, relative } from "node:path";
 import type { OutputFile } from "esbuild";
-import { libraryName } from "../platform/platform.js";
 
 const bundleFormat = "go-content-mapper/bundle";
 const marker = ".go-mapper-build";
 const workerAsset = /^worker-[A-Z0-9]{8}(?:\.exe)?$/;
 
 function isRuntimeAsset(name: string) {
-  return workerAsset.test(name) || name === "mapper.node" || name === libraryName;
+  return workerAsset.test(name) || name === "mapper.node";
 }
 
 async function hasPreviousBundle(directory: string) {

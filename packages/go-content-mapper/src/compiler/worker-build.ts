@@ -1,4 +1,5 @@
 import { execFile, execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -134,12 +135,27 @@ export async function buildGroup(
   }
 }
 
-export function workerBuildFlags(native = nativeDirectory()) {
+export function workerBuildFlags() {
+  const native = nativeDirectory();
+  const archive = (name: string) => JSON.stringify(join(native, "lib" + name + ".a"));
+  const system = readFileSync(join(native, "gomapper_ipc_linkopts.txt"), "utf8").trim().split(/\s+/);
+  const runtime =
+    process.platform === "linux"
+      ? [archive("c++"), archive("c++abi")]
+      : process.platform === "darwin"
+        ? ["-lc++"]
+        : [];
   return {
     CGO_CPPFLAGS: [process.env.CGO_CPPFLAGS, JSON.stringify("-I" + join(native, "include"))]
       .filter(Boolean)
       .join(" "),
-    CGO_LDFLAGS: [process.env.CGO_LDFLAGS, JSON.stringify("-L" + native), "-lgomapper_ipc"]
+    CGO_LDFLAGS: [
+      process.env.CGO_LDFLAGS,
+      archive("gomapper_ipc"),
+      archive("gomapper_iox"),
+      ...runtime,
+      ...system,
+    ]
       .filter(Boolean)
       .join(" "),
   };

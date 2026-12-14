@@ -53,9 +53,6 @@ export async function discover({
         if (files.has(target)) {
           pending.add(target);
         }
-        if (/(?:^|\/)\.go\/[a-f0-9]{64}\.mjs$/.test(specifier)) {
-          throw new Error("Legacy Go bindings in " + output + ". Clean the output and re-emit JavaScript.");
-        }
         continue;
       }
 

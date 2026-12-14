@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 	"text/template"
-	"time"
 
 	"github.com/miinhho/go-mapper/internal/analyzer"
 	"github.com/miinhho/go-mapper/internal/contract"
@@ -28,7 +27,6 @@ type Module struct {
 	Workspace    string                 `json:"workspace"`
 	Worker       string                 `json:"worker"`
 	Schema       string                 `json:"schema"`
-	SchemaNs     int64                  `json:"schemaNs"`
 	Dependencies analyzer.Dependencies  `json:"dependencies"`
 }
 
@@ -54,13 +52,11 @@ func analyze(pkg *analyzer.Package, file *ast.File) (Module, []contract.Value, e
 	}
 
 	structs := indexStructs(result.Signatures)
-	start := time.Now()
 	var err error
 	result.Schema, err = protobuf.Schema(result.Signatures)
 	if err != nil {
 		return Module{}, nil, err
 	}
-	result.SchemaNs = time.Since(start).Nanoseconds()
 
 	return result, structs, nil
 }

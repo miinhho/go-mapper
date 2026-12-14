@@ -20,11 +20,6 @@ async function previousBuild(directory: string) {
   }
 
   const result = JSON.parse(await readFile(join(directory, manifestName), "utf8"));
-  if (result?.format === "go-content-mapper/1") {
-    throw new Error(
-      "Legacy Go build. Clean the output and re-emit JavaScript before running go-mapper build.",
-    );
-  }
   if (result?.format !== manifestFormat || !assets.includes(registrationName)) {
     throw occupied;
   }

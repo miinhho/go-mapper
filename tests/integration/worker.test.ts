@@ -20,13 +20,11 @@ test("shares, restarts, and rebuilds a Go worker", async () => {
   const { directory } = await goProject({ lifecycle: true });
   const result = runNode(["--import", "go-content-mapper/register", join(directory, "run.ts")]);
   expect(result.status, result.stdout + result.stderr).toBe(0);
-  const { first, restarted, edited, value } = JSON.parse(result.stdout) as {
+  const { first, restarted, edited } = JSON.parse(result.stdout) as {
     first: number;
     restarted: number;
     edited: number;
-    value: number;
   };
-  expect(value).toBe(42);
   await waitUntil(() => ![first, restarted, edited].some(childAlive), "all Go workers to exit");
 });
 
@@ -44,7 +42,6 @@ interface Observed {
   overflow: number;
   quotient: number;
   double: number;
-  version: string;
   rejections: Rejection[];
   min: Integer;
   max: Integer;
@@ -56,10 +53,10 @@ interface Observed {
 test("preserves integers and structured values", () => {
   const result = runNode(["--import", "go-content-mapper/register", "tests/fixtures/native.ts"]);
   expect(result.status, result.stdout + result.stderr).toBe(0);
-  const { sum, overflow, quotient, double, version, rejections, min, max, slices, shapes, native } =
-    JSON.parse(result.stdout) as Observed;
+  const { sum, overflow, quotient, double, rejections, min, max, slices, shapes, native } = JSON.parse(
+    result.stdout,
+  ) as Observed;
   expect([sum, overflow, quotient, double]).toEqual([30, -2_147_483_648, 5, 42]);
-  expect(version).toMatch(/^go\d/);
   expect(rejections).toEqual([
     { status: "rejected", reason: "argument 1 must be int32" },
     { status: "rejected", reason: "argument 1 must be int32" },

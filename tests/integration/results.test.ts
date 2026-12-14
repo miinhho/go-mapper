@@ -37,10 +37,10 @@ const nil = await Split("nil");
 const empty = await Empty();
 assert.deepEqual(nil.slice(2), [null, null]);
 assert.deepEqual(empty, [null,null]);
-console.log(JSON.stringify([info.Count, label, first, values, nil, empty, failure]));
+console.log(JSON.stringify([info.Count, label, first, values, ...nil.slice(0, 2), failure]));
 `,
   );
-  const expected = [2, "ok", 0, [0, -1], [{ Count: 0 }, "nil", null, null], [null, null], "invalid request"];
+  const expected = [2, "ok", 0, [0, -1], { Count: 0 }, "nil", "invalid request"];
   tsc();
   expect(JSON.parse(dev())).toEqual(expected);
   build();

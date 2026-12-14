@@ -1,10 +1,9 @@
-import { mkdtemp, mkdir, writeFile, rm, readFile } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, onTestFinished, expect } from "vitest";
 import { projectInputs } from "../../packages/go-content-mapper/src/build/inputs.js";
 import { discover } from "../../packages/go-content-mapper/src/build/imports.js";
-import { publishProject } from "../../packages/go-content-mapper/src/build/output.js";
 
 async function fixture(config: object) {
   const dir = await mkdtemp(join(tmpdir(), "mapper-inputs-"));
@@ -35,18 +34,6 @@ test("follow transitive imports, excluding orphaned outputs", async () => {
   const { imports } = await discover(projectInputs({ project }));
   expect(imports).toMatchObject([{ importer: "helper.js", specifier: "./calc.go" }]);
 });
-test("reject legacy builds without deleting artifacts", async () => {
-  const { out, project } = await fixture({});
-  await writeFile(join(out, "main.js"), 'import "./.go/' + "a".repeat(64) + '.mjs";');
-  await expect(discover(projectInputs({ project }))).rejects.toThrow(/Legacy Go/);
-  await mkdir(join(out, ".go"));
-  const manifest = join(out, ".go/manifest.json");
-  const legacy = JSON.stringify({ format: "go-content-mapper/1" });
-  await writeFile(manifest, legacy);
-  await expect(publishProject(out, new Map())).rejects.toThrow(/Legacy Go/);
-  expect(await readFile(manifest, "utf8")).toBe(legacy);
-});
-
 test("matches standard TypeScript extensions before custom SWC output extensions", async () => {
   const { out, rootDir, project } = await fixture({ include: ["src/**/*"] });
   await writeFile(join(rootDir, "main.mts"), "");

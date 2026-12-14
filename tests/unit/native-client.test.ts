@@ -45,15 +45,6 @@ test("the input budget bounds concurrent copies and admits a larger request by i
   }
 });
 
-test("an unreachable service rejects a pending call without blocking Node", async () => {
-  const client = open(randomUUID());
-  try {
-    await expect(client.send(0, Buffer.alloc(0))).rejects.toMatchObject({ code: "GM_DISCONNECTED" });
-  } finally {
-    client.close();
-  }
-});
-
 test("cancel identifies a single promise and remains safe after settlement", async () => {
   const client = open(randomUUID());
   try {

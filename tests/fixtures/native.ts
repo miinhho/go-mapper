@@ -1,4 +1,4 @@
-import { Add, Divide, EchoInt64, EchoSlice, GoVersion } from "./arithmetic/math.go";
+import { Add, Divide, EchoInt64, EchoSlice } from "./arithmetic/math.go";
 import { Double } from "./arithmetic/helpers.go";
 import {
   Clock,
@@ -47,7 +47,6 @@ const [
   overflow,
   quotient,
   double,
-  version,
   rejections,
   min,
   max,
@@ -63,7 +62,6 @@ const [
   Add(2_147_483_647, 1),
   Divide(20, 4),
   Double(21),
-  GoVersion(),
   invalid,
   EchoInt64(-(1n << 63n)),
   EchoInt64((1n << 63n) - 1n),
@@ -85,7 +83,6 @@ console.log(
       overflow,
       quotient,
       double,
-      version,
       rejections,
       min,
       max,

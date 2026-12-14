@@ -1,3 +1,4 @@
+diff --git a/rust/private/repository_utils.bzl b/rust/private/repository_utils.bzl
 --- a/rust/private/repository_utils.bzl
 +++ b/rust/private/repository_utils.bzl
 @@ -280,4 +280,5 @@
@@ -6,6 +7,7 @@
 +            "lib/rustlib/{target_triple}/lib/*.o",
              "lib/rustlib/{target_triple}/lib/*.rlib",
              "lib/rustlib/{target_triple}/lib/*{dylib_ext}*",
+diff --git a/rust/private/rustc.bzl b/rust/private/rustc.bzl
 --- a/rust/private/rustc.bzl
 +++ b/rust/private/rustc.bzl
 @@ -1112,1 +1112,8 @@

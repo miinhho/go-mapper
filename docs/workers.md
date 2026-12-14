@@ -8,11 +8,7 @@ so you can keep using returned values after the worker exits.
 
 Development with `go-content-mapper/register` starts one worker per Go
 package. Production builds group packages into a single worker by default.
-The first call starts it and runs all its package initializers.
-Concurrent first calls share one startup. The startup deadline covers
-initialization and an internal request and reply that confirm the connection
-before any exported function runs. If startup fails, the mapper releases the
-connection and waits for the child to exit before a later call can retry.
+The first call starts the worker and runs its package initializers.
 
 For example, if two packages import the same Go counter, each gets its own
 counter during development. In a shared production worker they increment
@@ -46,6 +42,10 @@ variable before starting Node. Use integers from 1 to 2147483647 milliseconds.
 | Wait for a worker to become ready | `GO_MAPPER_STARTUP_TIMEOUT_MS`  | 10 s    |
 | Wait for a call to return         | `GO_MAPPER_CALL_TIMEOUT_MS`     | 10 s    |
 | Allow a worker to shut down       | `GO_MAPPER_SHUTDOWN_TIMEOUT_MS` | 4 s     |
+
+The startup timeout includes the time Go spends running package initializers.
+If the worker fails to start, all calls waiting for it reject. The next call
+tries to start a new worker.
 
 Shutdown sends SIGTERM halfway through the grace period and SIGKILL at its end
 if the worker is still alive.

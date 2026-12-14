@@ -101,6 +101,39 @@ test("late imports reuse a process and restart with the correct package and meth
   await expect(words("Echo", ["x"])).rejects.toThrow("closed");
 });
 
+test("idle cleanup skips active calls and finishes before the next launch", async () => {
+  const { start, stop, calls } = fakeProcesses();
+  const group = createWorkerGroup(() => "worker");
+  const echoNumber = group.bind(echo("int32"));
+  const first = echoNumber("Echo", [1]);
+  await group.releaseIdle();
+  await expect(first).resolves.toBe(1);
+  expect(stop).not.toHaveBeenCalled();
+
+  const closed = Promise.withResolvers<void>();
+  const closing = Promise.withResolvers<void>();
+  stop.mockImplementationOnce(() => {
+    closing.resolve();
+    return closed.promise;
+  });
+  const cleanup = group.releaseIdle();
+  expect(group.releaseIdle()).toBe(cleanup);
+  const next = Promise.all([echoNumber("Echo", [2]), echoNumber("Echo", [3])]);
+  await closing.promise;
+  expect(stop).toHaveBeenCalledOnce();
+  expect(start).toHaveBeenCalledOnce();
+  closed.resolve();
+  await expect(next).resolves.toEqual([2, 3]);
+  expect(calls).toEqual([
+    [1, 0],
+    [2, 0],
+    [2, 0],
+  ]);
+  await group.stop();
+  expect(stop).toHaveBeenCalledTimes(2);
+  await expect(echoNumber("Echo", [4])).rejects.toThrow("closed");
+});
+
 test("closing a ready group prevents calls waiting to resume from dispatching", async () => {
   const { calls } = fakeProcesses();
   const group = createWorkerGroup(() => "worker");

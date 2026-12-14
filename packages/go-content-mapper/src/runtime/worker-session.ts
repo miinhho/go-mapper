@@ -13,6 +13,8 @@ function lifecycle(getBinary: Binary, connect: ClientFactory, native?: string, d
   const lifetime = new AbortController();
   let session: Promise<WorkerSession> | undefined;
   let stopping: Promise<void> | undefined;
+  let retiring: Promise<void> | undefined;
+  let active = 0;
 
   function start(): Promise<WorkerSession> {
     if (lifetime.signal.aborted) {
@@ -35,6 +37,10 @@ function lifecycle(getBinary: Binary, connect: ClientFactory, native?: string, d
 
   async function launch(forget: () => void) {
     const { signal } = lifetime;
+    if (retiring) {
+      await retiring;
+      signal.throwIfAborted();
+    }
     const canceled = Promise.withResolvers<never>();
     const cancel = () => canceled.reject(signal.reason);
     signal.addEventListener("abort", cancel, { once: true });
@@ -48,6 +54,40 @@ function lifecycle(getBinary: Binary, connect: ClientFactory, native?: string, d
     return startWorker(binary, connect, forget, native, defaults, signal);
   }
 
+  async function invoke(key: string, inputs: Record<string, unknown>) {
+    active++;
+    try {
+      const current = await start();
+      lifetime.signal.throwIfAborted();
+      return await invokeWorker(current, key, inputs);
+    } finally {
+      active--;
+    }
+  }
+
+  async function close(current: Promise<WorkerSession>) {
+    // A rejected startup already released the child process.
+    const worker = await current.catch(() => undefined);
+    await worker?.stop();
+  }
+
+  function release() {
+    if (session) {
+      retiring = close(session).finally(() => {
+        retiring = undefined;
+      });
+      session = undefined;
+    }
+    return retiring;
+  }
+
+  function releaseIdle() {
+    // An earlier beforeExit listener may already have started another call.
+    if (!active && !stopping) {
+      return release();
+    }
+  }
+
   function stop() {
     stopping ??= shutdown();
     return stopping;
@@ -55,12 +95,10 @@ function lifecycle(getBinary: Binary, connect: ClientFactory, native?: string, d
 
   async function shutdown() {
     lifetime.abort(new Error("Go worker has been closed"));
-    // A rejected startup already released the child process.
-    const worker = await session?.catch(() => undefined);
-    await worker?.stop();
+    await release();
   }
 
-  return { start, stop, signal: lifetime.signal };
+  return { start, stop, invoke, releaseIdle, signal: lifetime.signal };
 }
 
 function bindPackage(module: WorkerModule, worker: ReturnType<typeof lifecycle>, offset?: number): Call {
@@ -85,9 +123,7 @@ function bindPackage(module: WorkerModule, worker: ReturnType<typeof lifecycle>,
 
     // Snapshot the original arguments before worker startup yields to the caller.
     const inputs = method.codec.encode(args);
-    const session = await worker.start();
-    worker.signal.throwIfAborted();
-    const result = await invokeWorker(session, method.key, inputs);
+    const result = await worker.invoke(method.key, inputs);
     return method.codec.decode(result);
   };
 }
@@ -99,7 +135,7 @@ export function createWorker(
   defaults?: TimeoutDefaults,
 ) {
   const worker = lifecycle(getBinary, (client) => protobufClient(module, client), native, defaults);
-  return { ...worker, call: bindPackage(module, worker) };
+  return { start: worker.start, stop: worker.stop, signal: worker.signal, call: bindPackage(module, worker) };
 }
 
 export function createWorkerGroup(getBinary: Binary, native?: string, defaults?: TimeoutDefaults) {
@@ -157,5 +193,6 @@ export function createWorkerGroup(getBinary: Binary, native?: string, defaults?:
     return call;
   }
 
-  return { ...worker, bind };
+  const { start, stop, signal, releaseIdle } = worker;
+  return { start, stop, signal, releaseIdle, bind };
 }

@@ -5,7 +5,7 @@ import { goModulePlugin } from "go-content-mapper/esbuild";
 import { expect, test } from "vitest";
 import { consumer } from "../support/consumer.js";
 
-async function application() {
+async function application(mode: string) {
   const project = await consumer();
   const { put } = project;
   await put(
@@ -39,9 +39,52 @@ func Crash() { os.Exit(17) }
 `,
     );
   }
-  await put(
-    "src/main.ts",
-    `import * as left from "./left/api.go";
+
+  async function compile() {
+    if (mode === "prebuilt") {
+      project.tsc();
+      project.build();
+    } else {
+      await bundle({
+        absWorkingDir: project.directory,
+        entryPoints: ["src/main.ts"],
+        platform: "node",
+        format: "esm",
+        bundle: true,
+        assetNames: "worker-[hash]",
+        outdir: "dist",
+        plugins: [goModulePlugin()],
+      });
+    }
+  }
+
+  function start(entry: string, cwd = project.directory) {
+    const args = mode === "prebuilt" ? ["--import", "go-content-mapper/prebuilt"] : [];
+    return project.run([...args, entry], cwd);
+  }
+
+  return { ...project, compile, start };
+}
+
+test.each(["prebuilt", "esbuild"])(
+  "%s groups packages and isolates only the configured worker",
+  async (mode) => {
+    const { directory, put, read, compile, start } = await application(mode);
+    const prebuilt = mode === "prebuilt";
+    const output = join(directory, "dist");
+    const deploy = join(directory, "deploy");
+    await mkdir(deploy);
+
+    async function publish(name: string, workers: number) {
+      await compile();
+      const files = await readdir(prebuilt ? join(output, ".go") : output);
+      expect(files.filter((file) => file.startsWith("worker-"))).toHaveLength(workers);
+      await rename(output, join(deploy, name));
+    }
+
+    await put(
+      "src/main.ts",
+      `import * as left from "./left/api.go";
 import * as right from "./right/api.go";
 import * as jobs from "./jobs/api.go";
 
@@ -59,40 +102,7 @@ const after = [await left.PID(), await right.PID(), await jobs.PID()];
 calls.push(await right.Next(), await jobs.Next());
 console.log(JSON.stringify({ pids, calls, rejected, after }));
 `,
-  );
-  return project;
-}
-
-test.each(["prebuilt", "esbuild"])(
-  "%s groups packages and isolates only the configured worker",
-  async (mode) => {
-    const { directory, put, read, build, run, tsc } = await application();
-    const prebuilt = mode === "prebuilt";
-    const output = join(directory, "dist");
-    const deploy = join(directory, "deploy");
-    await mkdir(deploy);
-
-    async function publish(name: string, workers: number) {
-      if (prebuilt) {
-        tsc();
-        build();
-      } else {
-        await bundle({
-          absWorkingDir: directory,
-          entryPoints: ["src/main.ts"],
-          platform: "node",
-          format: "esm",
-          bundle: true,
-          assetNames: "worker-[hash]",
-          outdir: output,
-          plugins: [goModulePlugin()],
-        });
-      }
-      const files = await readdir(prebuilt ? join(output, ".go") : output);
-      expect(files.filter((file) => file.startsWith("worker-"))).toHaveLength(workers);
-      await rename(output, join(deploy, name));
-    }
-
+    );
     await publish("shared", 1);
     const manifest = await read("package.json");
     await put(
@@ -108,19 +118,14 @@ test.each(["prebuilt", "esbuild"])(
     await put("package.json", manifest);
     await rename(join(directory, "src"), join(directory, "saved-sources"));
     await put("deploy/package.json", JSON.stringify({ type: "module" }));
-    const start = (name: string) =>
-      JSON.parse(
-        run([...(prebuilt ? ["--import", "go-content-mapper/prebuilt"] : []), name + "/main.js"], deploy),
-      );
-
-    const shared = start("shared");
+    const shared = JSON.parse(start("shared/main.js", deploy));
     const pid = shared.pids[0];
     expect(pid).toBeGreaterThan(0);
     expect(shared.pids).toEqual([pid, pid, pid]);
     expect(shared.after).toEqual(shared.pids);
     expect(shared.calls).toEqual(["left:1", "right:2", "jobs:3", "right:4", "jobs:5"]);
 
-    const isolated = start("isolated");
+    const isolated = JSON.parse(start("isolated/main.js", deploy));
     const [primary, , jobs] = isolated.pids;
     expect(isolated.pids).toEqual([primary, primary, jobs]);
     expect(jobs).not.toBe(primary);
@@ -131,3 +136,35 @@ test.each(["prebuilt", "esbuild"])(
     expect(isolated.calls).toEqual(["left:1", "right:2", "jobs:1", "right:3", "jobs:1"]);
   },
 );
+
+test.each(["prebuilt", "esbuild"])("%s bindings survive repeated beforeExit events", async (mode) => {
+  const { put, compile, start } = await application(mode);
+  await put(
+    "src/main.ts",
+    `import { PID as left } from "./left/api.go";
+import { PID as right } from "./right/api.go";
+
+async function sample() {
+  const calls = Array.from({ length: 32 }, (_, i) => i % 2 ? left() : right());
+  console.log(JSON.stringify(await Promise.all(calls)));
+}
+
+await sample();
+let remaining = 2;
+process.on("beforeExit", () => {
+  if (remaining-- > 0) {
+    setImmediate(sample);
+  }
+});
+`,
+  );
+  await compile();
+  const samples = start("dist/main.js").split("\n");
+  expect(samples).toHaveLength(3);
+  for (const sample of samples) {
+    const pids: number[] = JSON.parse(sample);
+    expect(pids[0]).toBeGreaterThan(0);
+    expect(pids).toEqual(Array(32).fill(pids[0]));
+    expect(() => process.kill(pids[0], 0)).toThrow(expect.objectContaining({ code: "ESRCH" }));
+  }
+});

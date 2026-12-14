@@ -1,4 +1,5 @@
 import { dirname, resolve } from "node:path";
+import { setImmediate } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { create, toBinary } from "@bufbuild/protobuf";
 import { FieldDescriptorProto_Type, FileDescriptorProtoSchema } from "@bufbuild/protobuf/wkt";
@@ -111,15 +112,11 @@ test("idle cleanup skips active calls and finishes before the next launch", asyn
   expect(stop).not.toHaveBeenCalled();
 
   const closed = Promise.withResolvers<void>();
-  const closing = Promise.withResolvers<void>();
-  stop.mockImplementationOnce(() => {
-    closing.resolve();
-    return closed.promise;
-  });
+  stop.mockReturnValueOnce(closed.promise);
   const cleanup = group.releaseIdle();
   expect(group.releaseIdle()).toBe(cleanup);
   const next = Promise.all([echoNumber("Echo", [2]), echoNumber("Echo", [3])]);
-  await closing.promise;
+  await setImmediate();
   expect(stop).toHaveBeenCalledOnce();
   expect(start).toHaveBeenCalledOnce();
   closed.resolve();

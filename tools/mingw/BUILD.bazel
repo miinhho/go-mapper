@@ -1,0 +1,8 @@
+# Use the MinGW compiler from rules_cc for Windows target and execution tools.
+toolchain(
+    name = "mingw_toolchain",
+    exec_compatible_with = ["@platforms//os:windows", "@platforms//cpu:x86_64"],
+    target_compatible_with = ["@platforms//os:windows", "@platforms//cpu:x86_64"],
+    toolchain = "@local_config_cc//:cc-compiler-x64_windows_mingw",
+    toolchain_type = "@bazel_tools//tools/cpp:toolchain_type",
+)

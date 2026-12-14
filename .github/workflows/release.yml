@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish verified packages to npm from main
+        description: Publish packages to npm from main
         required: true
         default: false
         type: boolean
@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   pack:
-    name: Pack and verify ${{ matrix.platform }}
+    name: Pack ${{ matrix.platform }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:
@@ -53,10 +53,9 @@ jobs:
             test "$GITHUB_REF" = refs/heads/main
             test "$(node -p 'require("./packages/go-content-mapper/package.json").version')" = "$EXPECTED"
           fi
-      - name: Call Go from a project installed with the release archives
-        uses: ./.github/actions/bazel-test
-        with:
-          targets: //tools/release:verify
+      - uses: bazel-contrib/setup-bazel@0.19.2
+      - name: Build npm archives
+        run: bazel build -c opt //tools/release:packages
       - uses: actions/upload-artifact@v4
         with:
           name: npm-${{ matrix.platform }}
@@ -66,7 +65,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    name: Publish verified packages
+    name: Publish packages
     needs: pack
     if: inputs.publish && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest

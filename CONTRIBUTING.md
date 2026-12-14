@@ -31,10 +31,13 @@ toolchain, Go 1.27 with cgo, Node.js 24.13.1 or later, npm and Bazelisk.
 Run Bazelisk as `bazel` so it picks up the version in `.bazelversion`.
 Use the pnpm version in `package.json` for linting and editor tooling.
 
+Bazel uses hermetic-llvm to target glibc 2.28 for the Linux x64 addon
+and IPC library. Go builds your application's worker with the local
+C toolchain, so build it on the oldest Linux environment you deploy to.
+
 ```sh
 pnpm install --frozen-lockfile
 export GOROOT="$(go env GOROOT)"
-export npm_execpath="$(npm root -g)/npm/bin/npm-cli.js"
 bazel build //packages/go-content-mapper:pkg
 ```
 
@@ -81,10 +84,10 @@ Run `bazel build -c opt //tools/release:packages` to inspect the archives
 under `bazel-bin/tools/release/`. Install both `mapper.tgz` and the matching
 `platform.tgz` together when trying an unpublished version.
 
-To check all three platforms, select [Release](.github/workflows/release.yml)
-in GitHub Actions, choose your branch and leave **Publish** unchecked.
-Each runner installs the mapper and its native package in a temporary
-project, then calls `Add(40, 2)` from TypeScript and checks for `42`.
+To build archives for all three platforms, run [Release](.github/workflows/release.yml)
+with **Publish** unchecked. Every pull request and push to `main` tests
+installation and Go calls on [Linux](.github/workflows/ci.yml),
+[macOS](.github/workflows/macos.yml) and [Windows](.github/workflows/windows.yml).
 
 ## Explore test gaps
 

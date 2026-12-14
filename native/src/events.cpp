@@ -67,8 +67,7 @@ std::unique_ptr<Events> Events::open(Node& node, const char* name, bool server) 
 }
 
 int Events::wait(uint32_t timeout_ms) {
-    // A timed listener receive in iceoryx2 0.9.2 collapses EINTR (including
-    // Go's preemption signal) into InternalFailure. WaitSet preserves Interrupt.
+    // A Go preemption signal can interrupt the wait without delivering an event.
     if (timeout_ms) {
         bool ready = false;
         auto result = waitset.wait_and_process_once_with_timeout(
@@ -85,12 +84,11 @@ int Events::wait(uint32_t timeout_ms) {
         }
     }
 
-    bool received = false;
-    auto result = listener.try_wait_all([&](iox2::EventId) { received = true; });
+    auto result = listener.try_wait([](iox2::EventActivation) {});
     if (!result.has_value()) {
         return result.error() == iox2::ListenerWaitError::InterruptSignal ? GM_AGAIN : GM_ERROR;
     }
-    return received ? GM_OK : GM_AGAIN;
+    return result.value() > 0 ? GM_OK : GM_AGAIN;
 }
 
 void Events::wake() {

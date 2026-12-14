@@ -3,14 +3,9 @@ import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, onTestFinished, test } from "vitest";
-import { node, root } from "../support/process.ts";
+import { node, npm, root } from "../support/process.ts";
 
 test("a fresh project can import and call Go using the two release archives", async () => {
-  const npm = process.env.npm_execpath;
-  if (!npm) {
-    throw new Error("Set npm_execpath to npm-cli.js for the installation test");
-  }
-
   const cwd = await mkdtemp(join(tmpdir(), "go mapper pack "));
   onTestFinished(() => rm(cwd, { recursive: true, force: true, maxRetries: 3 }));
 
@@ -23,11 +18,7 @@ test("a fresh project can import and call Go using the two release archives", as
     });
   }
 
-  // Keep npm and Go caches inside the writable macOS test sandbox.
-  const env: NodeJS.ProcessEnv = { ...process.env, GOWORK: "off" };
-  if (process.platform === "darwin") {
-    env.HOME = process.env.TEST_TMPDIR ?? cwd;
-  }
+  const env = { ...process.env, GOWORK: "off" };
 
   const release = join(root, "tools/release");
   execFileSync(

@@ -1,7 +1,0 @@
---- a/iceoryx2-pal/posix/BUILD.bazel
-+++ b/iceoryx2-pal/posix/BUILD.bazel
-@@ -78,3 +78,3 @@
-         "@platforms//os:macos":   [":iceoryx2-pal-posix-bindgen"],
--        "@platforms//os:windows": [":iceoryx2-pal-posix-bindgen"],
-+        "@platforms//os:windows": [":iceoryx2-pal-posix-bindgen", "@crate_index//:windows-sys"],
-         "@platforms//os:freebsd": [":iceoryx2-pal-posix-bindgen"],

@@ -17,6 +17,6 @@ runs:
         MSYS_ROOT: ${{ steps.msys2.outputs.msys2-location }}
       run: |
         "$env:MSYS_ROOT\ucrt64\bin" >> $env:GITHUB_PATH
-        "BAZEL_SH=$env:ProgramFiles\Git\bin\bash.exe" >> $env:GITHUB_ENV
+        "BAZEL_SH=$env:MSYS_ROOT\usr\bin\bash.exe" >> $env:GITHUB_ENV
         "startup --output_user_root=C:/b --windows_enable_symlinks" >> "$HOME/.bazelrc"
         "build --enable_runfiles" >> "$HOME/.bazelrc"

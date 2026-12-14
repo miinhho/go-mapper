@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestProject } from "vitest/node";
-import { root, runNode } from "./process.js";
+import { npm, root, runNode } from "./process.js";
 
 declare module "vitest" {
   export interface ProvidedContext {
@@ -11,15 +11,11 @@ declare module "vitest" {
 }
 
 export default async function setup(project: TestProject) {
-  const npm = process.env.npm_execpath;
-  if (!npm) {
-    throw new Error("Set npm_execpath to npm-cli.js for the consumer suite");
-  }
   const directory = await mkdtemp(join(tmpdir(), "go mapper install-"));
   const cleanup = () => rm(directory, { recursive: true, force: true, maxRetries: 4 });
 
   try {
-    await installConsumer(directory, npm);
+    await installConsumer(directory);
     project.provide("installedConsumer", directory);
     return cleanup;
   } catch (error) {
@@ -28,17 +24,19 @@ export default async function setup(project: TestProject) {
   }
 }
 
-export async function installConsumer(directory: string, npm: string) {
+export async function installConsumer(directory: string) {
   function run(args: string[], cwd = directory) {
     const result = runNode(args, { cwd });
     if (result.status !== 0) {
-      throw new Error(result.stdout + result.stderr);
+      throw new Error(
+        `npm ${args[1]} failed (${result.signal ?? result.status})\n${result.stdout}${result.stderr}`,
+      );
     }
     return result.stdout.trim();
   }
 
   const archive = run(
-    [npm, "pack", "--silent", "--pack-destination", directory],
+    [npm, "pack", "--pack-destination", directory],
     join(root, "packages/go-content-mapper"),
   );
   const { devDependencies } = JSON.parse(await readFile(join(root, "package.json"), "utf8"));

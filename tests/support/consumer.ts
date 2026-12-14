@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { inject, expect, onTestFinished } from "vitest";
 import { installConsumer } from "./installed-consumer.js";
-import { runNode } from "./process.js";
+import { npm, runNode } from "./process.js";
 
 export async function consumer() {
   const directory = await mkdtemp(join(tmpdir(), "go mapper consumer-"));
@@ -18,16 +18,12 @@ export async function consumer() {
     expect(result.status, result.stdout + result.stderr).toBe(0);
     return result.stdout.trim();
   };
-  const npm = process.env.npm_execpath;
-  if (!npm) {
-    throw new Error("Run the consumer suite through npm");
-  }
   const installed = inject("installedConsumer");
   if (installed) {
     await cp(installed, directory, { recursive: true, verbatimSymlinks: true });
   } else {
     // Direct Vitest runs can select one file without the E2E global setup.
-    await installConsumer(directory, npm);
+    await installConsumer(directory);
   }
   await put(
     "tsconfig.json",

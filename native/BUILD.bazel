@@ -18,14 +18,16 @@ cc_library(
             "-lrt",
         ],
         "@platforms//os:windows": [
-            "-DEFAULTLIB:advapi32",
-            "-DEFAULTLIB:bcrypt",
-            "-DEFAULTLIB:ntdll",
-            "-DEFAULTLIB:psapi",
-            "-DEFAULTLIB:synchronization",
-            "-DEFAULTLIB:userenv",
-            "-DEFAULTLIB:ws2_32",
-            "-DEFAULTLIB:wsock32",
+            "-ladvapi32",
+            "-lbcrypt",
+            "-lntdll",
+            "-lpsapi",
+            "-lsynchronization",
+            "-luserenv",
+            "-lws2_32",
+            "-lwsock32",
+            # cgo links the static IPC archive with gcc, not the C++ driver.
+            "-lstdc++",
         ],
         "//conditions:default": [],
     }),
@@ -36,6 +38,10 @@ cc_library(
 
 cc_shared_library(
     name = "gomapper_ipc",
+    shared_lib_name = select({
+        "@platforms//os:windows": "gomapper_ipc.dll",
+        "//conditions:default": "",
+    }),
     visibility = ["//visibility:public"],
     deps = [":ipc"],
 )

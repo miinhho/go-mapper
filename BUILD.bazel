@@ -140,6 +140,7 @@ _ADDON = "//native/bindings/node:mapper"
     timeout = "long",
     args = ["run"] + args,
     data = _TEST_DATA + sources,
+    include_npm = name == "e2e",
     include_types = True,
     tags = ["requires-network"],
 ) for name, args, sources in [

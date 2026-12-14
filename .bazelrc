@@ -5,7 +5,8 @@ build:macos --cxxopt=-std=c++17
 build:macos --extra_toolchains=@llvm//toolchain:all
 # Keep build-time proc macros loadable by the macOS 27 dynamic linker.
 build:macos --@rules_rust//:extra_exec_rustc_flags=-Cstrip=none
-build:windows --cxxopt=-std=c++17 --linkopt=-static-libgcc --linkopt=-static-libstdc++
+# Ship DLLs without a runtime dependency on the MinGW installation.
+build:windows --cxxopt=-std=c++17 --linkopt=-static
 # Use MSYS2 UCRT64 throughout, including Rust build tools and proc macros.
 build:windows --repo_env=MSYSTEM=UCRT64
 build:windows --host_linkopt=-lucrt --linkopt=-lucrt

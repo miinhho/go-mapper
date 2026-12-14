@@ -5,3 +5,19 @@
 -        "@platforms//os:windows": [":iceoryx2-pal-posix-bindgen"],
 +        "@platforms//os:windows": [":iceoryx2-pal-posix-bindgen", "@crate_index//:windows-sys"],
          "@platforms//os:freebsd": [":iceoryx2-pal-posix-bindgen"],
+--- a/iceoryx2-pal/posix/src/windows/win32_call.rs
++++ b/iceoryx2-pal/posix/src/windows/win32_call.rs
+@@ -113,2 +113,2 @@
+                         let mut buffer = [0u8; 1024];
+-                        windows_sys::Win32::System::Diagnostics::Debug::FormatMessageA(
++                        let len = windows_sys::Win32::System::Diagnostics::Debug::FormatMessageA(
+@@ -127,1 +127,1 @@
+-                            core::str::from_utf8(&buffer).unwrap_or("non UTF-8 error messages are not supported")
++                            core::str::from_utf8(&buffer[..len as usize]).unwrap_or("non UTF-8 error messages are not supported")
+@@ -154,2 +154,2 @@
+                         let mut buffer = [0u8; 1024];
+-                        windows_sys::Win32::System::Diagnostics::Debug::FormatMessageA(
++                        let len = windows_sys::Win32::System::Diagnostics::Debug::FormatMessageA(
+@@ -168,1 +168,1 @@
+-                            core::str::from_utf8(&buffer).unwrap_or("non UTF-8 error messages are not supported")
++                            core::str::from_utf8(&buffer[..len as usize]).unwrap_or("non UTF-8 error messages are not supported")

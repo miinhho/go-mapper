@@ -64,8 +64,8 @@ single_version_override(
 )
 bazel_dep(name = "googletest", version = "1.17.0.bcr.2")
 bazel_dep(name = "bazel_skylib", version = "1.9.2")
-bazel_dep(name = "rules_rust", version = "0.68.1")
-bazel_dep(name = "rules_rust_bindgen", version = "0.68.1")
+bazel_dep(name = "rules_rust", version = "0.75.0")
+bazel_dep(name = "rules_rust_bindgen", version = "0.75.0")
 bazel_dep(name = "llvm", version = "0.8.27")
 
 # Use the SDK selected by Xcode on the macOS build host.

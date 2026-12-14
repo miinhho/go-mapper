@@ -23,11 +23,7 @@ test("a fresh project can import and call Go using the two release archives", as
     });
   }
 
-  // Keep npm and Go caches inside the writable macOS test sandbox.
-  const env: NodeJS.ProcessEnv = { ...process.env, GOWORK: "off" };
-  if (process.platform === "darwin") {
-    env.HOME = process.env.TEST_TMPDIR ?? cwd;
-  }
+  const env = { ...process.env, GOWORK: "off" };
 
   const release = join(root, "tools/release");
   execFileSync(

@@ -1,19 +1,8 @@
-# rules_go needs a GCC-compatible compiler for cgo. Keep the native DLL
-# on the host MSVC toolchain, just as it is built for the npm package.
-platform(
-    name = "mingw",
-    constraint_values = [
-        "@platforms//os:windows",
-        "@platforms//cpu:x86_64",
-        "@rules_cc//cc/private/toolchain:mingw",
-    ],
-    visibility = ["//visibility:public"],
-)
-
+# Use the MinGW compiler from rules_cc for Windows target and execution tools.
 toolchain(
     name = "mingw_toolchain",
     exec_compatible_with = ["@platforms//os:windows", "@platforms//cpu:x86_64"],
-    target_compatible_with = ["@rules_cc//cc/private/toolchain:mingw"],
+    target_compatible_with = ["@platforms//os:windows", "@platforms//cpu:x86_64"],
     toolchain = "@local_config_cc//:cc-compiler-x64_windows_mingw",
     toolchain_type = "@bazel_tools//tools/cpp:toolchain_type",
 )

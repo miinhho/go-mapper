@@ -43,7 +43,4 @@ jobs:
         shell: pwsh
         run: |
           $env:GOROOT = go env GOROOT
-          bazel test --keep_going -c opt //native/tests:unit //:unit //:check //:types //:e2e //tools/release:verify
-      - name: Run Go tests with MinGW for cgo
-        if: success() || failure()
-        run: bazel test --keep_going -c opt --platforms=//tools/mingw //internal/...
+          bazel test --keep_going -c opt //native/tests:unit //internal/... //:unit //:check //:types //:e2e //tools/release:verify

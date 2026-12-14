@@ -22,14 +22,6 @@ go_test(
     name = "worker_test",
     srcs = glob(["*_test.go"]),
     embed = [":worker"],
-    data = select({
-        "@platforms//os:windows": ["//native:windows_dll"],
-        "//conditions:default": [],
-    }),
-    env = select({
-        "@platforms//os:windows": {"PATH": "native"},
-        "//conditions:default": {},
-    }),
     deps = [
         "//internal/binding",
         "//internal/contract",

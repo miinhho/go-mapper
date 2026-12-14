@@ -74,6 +74,23 @@ llvm.toolchain(llvm_version = "17.0.6")
 use_repo(llvm, "llvm_toolchain_llvm")
 
 rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
+# Restrict the default Windows toolchain to explicitly MSVC platforms.
+rust.repository_set(
+    name = "rust_windows_x86_64",
+    edition = "2024",
+    exec_triple = "x86_64-pc-windows-msvc",
+    target_triple = "x86_64-pc-windows-msvc",
+    target_compatible_with = ["@rules_cc//cc/private/toolchain:msvc"],
+    versions = ["1.85.0"],
+)
+rust.repository_set(
+    name = "rust_mingw",
+    edition = "2024",
+    exec_triple = "x86_64-pc-windows-gnu",
+    target_triple = "x86_64-pc-windows-gnu",
+    target_compatible_with = ["@platforms//os:windows", "@platforms//cpu:x86_64"],
+    versions = ["1.85.0"],
+)
 rust.toolchain(
     edition = "2024",
     versions = ["1.85.0"],
@@ -90,7 +107,7 @@ http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "ht
 http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
 
 # Bindgen on Windows requires a separate LLVM distribution. It
-# needs the host clang executable and DLL even when MSVC builds the addon.
+# needs the host clang executable and DLL for parsing C headers.
 http_archive(
     name = "windows_llvm",
     build_file_content = """exports_files(["bin/clang.exe", "bin/libclang.dll"])""",

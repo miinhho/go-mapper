@@ -32,6 +32,14 @@ export function runNode(
     windowsHide: true,
   });
   if (result.error) {
+    if ("code" in result.error && result.error.code === "ENOBUFS") {
+      throw new Error(
+        `Child output exceeded the buffer limit\n${result.stdout.slice(-1500)}\n${result.stderr.slice(-1500)}`,
+        {
+          cause: result.error,
+        },
+      );
+    }
     throw result.error;
   }
   return result;

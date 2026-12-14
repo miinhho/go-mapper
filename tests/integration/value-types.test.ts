@@ -45,7 +45,7 @@ const names = await Names({Value: "abc"});
 const addresses = await Addresses({host: "127.0.0.1"});
 assert.equal(second.Amount, null);
 await assert.rejects(Echo({...row,Addr:"invalid"}),/ParseAddr|invalid IP|invalid address/);
-console.log(JSON.stringify([result, second.Extra, second.Amount, names.Value, addresses]));
+console.log(JSON.stringify([result, second.Extra, names.Value, addresses]));
 `,
   );
   const expected = [
@@ -58,7 +58,6 @@ console.log(JSON.stringify([result, second.Extra, second.Amount, names.Value, ad
       Amount: "9007199254740993123456789",
     },
     { Code: "ok" },
-    null,
     "abc",
     { host: "127.0.0.1" },
   ];

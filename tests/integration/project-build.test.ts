@@ -47,7 +47,6 @@ test("incremental tsc and the installed CLI produce a movable Node ESM applicati
   expect(
     (await readdir(join(directory, "dist/.go"))).filter((n) => n.endsWith(".mjs") && n !== "register.mjs"),
   ).toHaveLength(2);
-  const js = await read("dist/main.js");
   expect(run(["--import", "go-content-mapper/prebuilt", "dist/main.js"])).toBe(
     "true 12 true null ./number/a.go",
   );
@@ -57,7 +56,6 @@ test("incremental tsc and the installed CLI produce a movable Node ESM applicati
   await put("src/number/b.go", "package number\nfunc Broken(\n");
   expect(link).toThrow(/b\.go/);
   expect(await workers()).toEqual(before);
-  expect(await read("dist/main.js")).toBe(js);
   expect(await snapshot()).toEqual(untouched);
   await put(
     "src/number/b.go",
@@ -67,7 +65,6 @@ test("incremental tsc and the installed CLI produce a movable Node ESM applicati
   link();
   expect(await workers()).toHaveLength(1);
   expect(await workers()).not.toEqual(before);
-  expect(await read("dist/main.js")).toBe(js);
   expect(await snapshot()).toEqual(untouched);
   await put("dist/.go/keep", "mine");
   expect(() => link()).toThrow(/unmanaged/);

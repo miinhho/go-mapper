@@ -27,7 +27,6 @@ export interface RuntimeMetadata extends WorkerModule {
   worker: string;
   workspace: string;
   dependencies: SourceDependencies;
-  schemaNs?: number;
   signatures: (Signature & { file: string })[];
 }
 

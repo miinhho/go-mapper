@@ -38,4 +38,4 @@ writeFileSync(helper, readFileSync(helper, "utf8").replace("return 30", "return 
 assert.equal(await Value(), 42);
 const edited = await PID();
 assert.notEqual(edited, restarted);
-console.log(JSON.stringify({ first: first[0], restarted, edited, value: await Value() }));
+console.log(JSON.stringify({ first: first[0], restarted, edited }));

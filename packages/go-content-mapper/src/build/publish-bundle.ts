@@ -27,11 +27,12 @@ async function hasPreviousBundle(directory: string) {
 
   const assets = files.filter((name) => name !== "app.mjs" && name !== marker);
   const text = await readFile(join(directory, marker), "utf8");
-  if (text === "go-content-mapper\n") {
-    throw new Error("Bundle has no asset hashes. Select a clean output directory: " + directory);
+  let manifest: { format?: unknown; hashes?: unknown } | null;
+  try {
+    manifest = JSON.parse(text);
+  } catch (error) {
+    throw new Error(occupied.message, { cause: error });
   }
-
-  const manifest = JSON.parse(text);
   if (manifest?.format !== bundleFormat || !assets.every(isRuntimeAsset)) {
     throw occupied;
   }

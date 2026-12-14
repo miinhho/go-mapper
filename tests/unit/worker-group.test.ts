@@ -131,6 +131,28 @@ test("idle cleanup skips active calls and finishes before the next launch", asyn
   await expect(echoNumber("Echo", [4])).rejects.toThrow("closed");
 });
 
+test("explicit close cancels a queued restart and waits for the retiring process", async () => {
+  const { start, stop } = fakeProcesses();
+  const group = createWorkerGroup(() => "worker");
+  await group.start();
+  const closed = Promise.withResolvers<void>();
+  stop.mockReturnValueOnce(closed.promise);
+  const cleanup = group.releaseIdle();
+  const queued = group.start();
+  expect(group.start()).toBe(queued);
+
+  const stopped = group.stop();
+  expect(group.stop()).toBe(stopped);
+  await expect(Promise.race([stopped, setImmediate("pending")])).resolves.toBe("pending");
+
+  closed.resolve();
+  await expect(queued).rejects.toThrow("closed");
+  await Promise.all([cleanup, stopped]);
+  await expect(group.start()).rejects.toThrow("closed");
+  expect(start).toHaveBeenCalledOnce();
+  expect(stop).toHaveBeenCalledOnce();
+});
+
 test("closing a ready group prevents calls waiting to resume from dispatching", async () => {
   const { calls } = fakeProcesses();
   const group = createWorkerGroup(() => "worker");

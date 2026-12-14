@@ -9,96 +9,88 @@ import type { ClientFactory, WorkerClient, WorkerSession } from "./worker-proces
 type Binary = () => string | Promise<string>;
 type Call = (name: string, args: readonly unknown[]) => Promise<unknown>;
 
+type WorkerState =
+  | { kind: "idle" }
+  | { kind: "session"; ready: Promise<WorkerSession> }
+  | { kind: "releasing" | "closed"; done: Promise<void> };
+
+async function resolveBinary(getBinary: Binary, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const canceled = Promise.withResolvers<never>();
+  const cancel = () => canceled.reject(signal.reason);
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    return await Promise.race([Promise.resolve().then(getBinary), canceled.promise]);
+  } finally {
+    signal.removeEventListener("abort", cancel);
+  }
+}
+
 function lifecycle(getBinary: Binary, connect: ClientFactory, native?: string, defaults?: TimeoutDefaults) {
   const lifetime = new AbortController();
-  let session: Promise<WorkerSession> | undefined;
-  let stopping: Promise<void> | undefined;
-  let retiring: Promise<void> | undefined;
-  let active = 0;
+  const { signal } = lifetime;
+  let state: WorkerState = { kind: "idle" };
 
   function start(): Promise<WorkerSession> {
-    if (lifetime.signal.aborted) {
-      return Promise.reject(lifetime.signal.reason);
+    if (state.kind === "closed") {
+      return Promise.reject(signal.reason);
     }
-    if (session) {
-      return session;
+    if (state.kind === "session") {
+      return state.ready;
     }
 
     const forget = () => {
-      if (session === opening) {
-        session = undefined;
+      if (state.kind === "session" && state.ready === ready) {
+        state = { kind: "idle" };
       }
     };
-    const opening = launch(forget);
-    session = opening;
-    opening.catch(forget);
-    return opening;
-  }
-
-  async function launch(forget: () => void) {
-    const { signal } = lifetime;
-    if (retiring) {
-      await retiring;
+    const launch = async () => {
+      const binary = await resolveBinary(getBinary, signal);
       signal.throwIfAborted();
-    }
-    const canceled = Promise.withResolvers<never>();
-    const cancel = () => canceled.reject(signal.reason);
-    signal.addEventListener("abort", cancel, { once: true });
-    let binary: string;
-    try {
-      binary = await Promise.race([Promise.resolve().then(getBinary), canceled.promise]);
-    } finally {
-      signal.removeEventListener("abort", cancel);
-    }
-    signal.throwIfAborted();
-    return startWorker(binary, connect, forget, native, defaults, signal);
-  }
+      return startWorker(binary, connect, forget, native, defaults, signal);
+    };
 
-  async function invoke(key: string, inputs: Record<string, unknown>) {
-    active++;
-    try {
-      const current = await start();
-      lifetime.signal.throwIfAborted();
-      return await invokeWorker(current, key, inputs);
-    } finally {
-      active--;
-    }
-  }
-
-  async function close(current: Promise<WorkerSession>) {
-    // A rejected startup already released the child process.
-    const worker = await current.catch(() => undefined);
-    await worker?.stop();
+    // Calls arriving during shutdown share the same queued launch.
+    const ready = state.kind === "releasing" ? state.done.then(launch) : launch();
+    state = { kind: "session", ready };
+    ready.catch(forget);
+    return ready;
   }
 
   function release() {
-    if (session) {
-      retiring = close(session).finally(() => {
-        retiring = undefined;
-      });
-      session = undefined;
+    if (state.kind === "idle") {
+      return;
     }
-    return retiring;
-  }
+    if (state.kind !== "session") {
+      return state.done;
+    }
 
-  function releaseIdle() {
-    // An earlier beforeExit listener may already have started another call.
-    if (!active && !stopping) {
-      return release();
-    }
+    // Failed startup already cleaned up its child.
+    const done = state.ready
+      .then(
+        (worker) => worker.stop(),
+        () => undefined,
+      )
+      .finally(() => {
+        if (state.kind === "releasing" && state.done === done) {
+          state = { kind: "idle" };
+        }
+      });
+    state = { kind: "releasing", done };
+    return done;
   }
 
   function stop() {
-    stopping ??= shutdown();
-    return stopping;
-  }
-
-  async function shutdown() {
+    if (state.kind === "closed") {
+      return state.done;
+    }
+    const done = release() ?? Promise.resolve();
+    state = { kind: "closed", done };
     lifetime.abort(new Error("Go worker has been closed"));
-    await release();
+    return done;
   }
 
-  return { start, stop, invoke, releaseIdle, signal: lifetime.signal };
+  return { start, stop, release, signal };
 }
 
 function bindPackage(module: WorkerModule, worker: ReturnType<typeof lifecycle>, offset?: number): Call {
@@ -123,7 +115,9 @@ function bindPackage(module: WorkerModule, worker: ReturnType<typeof lifecycle>,
 
     // Snapshot the original arguments before worker startup yields to the caller.
     const inputs = method.codec.encode(args);
-    const result = await worker.invoke(method.key, inputs);
+    const session = await worker.start();
+    worker.signal.throwIfAborted();
+    const result = await invokeWorker(session, method.key, inputs);
     return method.codec.decode(result);
   };
 }
@@ -160,6 +154,7 @@ export function createWorkerGroup(getBinary: Binary, native?: string, defaults?:
     };
   };
   const worker = lifecycle(getBinary, connect, native, defaults);
+  let active = 0;
 
   function bind(module: WorkerModule, offset = 0) {
     if (
@@ -185,7 +180,15 @@ export function createWorkerGroup(getBinary: Binary, native?: string, defaults?:
       throw new Error("Overlapping Go worker methods");
     }
 
-    const call = bindPackage(module, worker, offset);
+    const invoke = bindPackage(module, worker, offset);
+    const call: Call = async (name, args) => {
+      active++;
+      try {
+        return await invoke(name, args);
+      } finally {
+        active--;
+      }
+    };
     module.signatures.forEach(({ name }, index) => {
       routes.set(String(offset + index), { name, offset, module });
     });
@@ -193,6 +196,13 @@ export function createWorkerGroup(getBinary: Binary, native?: string, defaults?:
     return call;
   }
 
-  const { start, stop, signal, releaseIdle } = worker;
+  function releaseIdle() {
+    // An earlier beforeExit listener may already have started another call.
+    if (!active) {
+      return worker.release();
+    }
+  }
+
+  const { start, stop, signal } = worker;
   return { start, stop, signal, releaseIdle, bind };
 }

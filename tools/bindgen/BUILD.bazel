@@ -32,11 +32,17 @@ cc_import(
     }),
 )
 
+native_binary(
+    name = "windows_bindgen",
+    src = "@windows_bindgen//:bin/bindgen.exe",
+    target_compatible_with = ["@platforms//os:windows"],
+)
+
 # Define the bindgen toolchain implementation
 rust_bindgen_toolchain(
     name = "bindgen_toolchain_impl",
     bindgen = select({
-        "@platforms//os:windows": "@windows_bindgen//:bin/bindgen.exe",
+        "@platforms//os:windows": ":windows_bindgen",
         "//conditions:default": "@rules_rust_bindgen//3rdparty:bindgen",
     }),
     clang = ":clang",

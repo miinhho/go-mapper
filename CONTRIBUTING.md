@@ -85,9 +85,9 @@ under `bazel-bin/tools/release/`. Install both `mapper.tgz` and the matching
 `platform.tgz` together when trying an unpublished version.
 
 To build archives for all three platforms, run [Release](.github/workflows/release.yml)
-with **Publish** unchecked. The Linux PR checks and the manual
-[macOS](.github/workflows/macos.yml) and [Windows](.github/workflows/windows.yml)
-workflows test installation and Go calls.
+with **Publish** unchecked. Every pull request and push to `main` tests
+installation and Go calls on [Linux](.github/workflows/ci.yml),
+[macOS](.github/workflows/macos.yml) and [Windows](.github/workflows/windows.yml).
 
 ## Explore test gaps
 

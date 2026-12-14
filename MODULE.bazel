@@ -86,7 +86,6 @@ use_repo(llvm, "llvm_toolchain_llvm")
 
 rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
 # Include MinGW startup objects until bazelbuild/rules_rust#4365 ships.
-# Keep the bundled MSVCRT libraries out of the MSYS2 UCRT64 search path.
 single_version_override(
     module_name = "rules_rust",
     patch_strip = 1,
@@ -103,6 +102,8 @@ rust.repository_set(
 )
 rust.repository_set(
     name = "rust_mingw",
+    # Avoid pulling in rust-mingw's MSVCRT libraries alongside MSYS2 UCRT64.
+    dlltool = "@windows_llvm//:bin/llvm-dlltool.exe",
     edition = "2024",
     exec_triple = "x86_64-pc-windows-gnu",
     target_triple = "x86_64-pc-windows-gnu",
@@ -128,7 +129,7 @@ http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_
 # needs the host clang executable and DLL for parsing C headers.
 http_archive(
     name = "windows_llvm",
-    build_file_content = """exports_files(["bin/clang.exe", "bin/libclang.dll"])""",
+    build_file_content = """exports_files(["bin/clang.exe", "bin/libclang.dll", "bin/llvm-dlltool.exe"])""",
     sha256 = "22c5907db053026cc2a8ff96d21c0f642a90d24d66c23c6d28ee7b1d572b82e8",
     strip_prefix = "clang+llvm-18.1.8-x86_64-pc-windows-msvc",
     urls = ["https://github.com/llvm/llvm-project/releases/download/llvmorg-18.1.8/clang+llvm-18.1.8-x86_64-pc-windows-msvc.tar.xz"],

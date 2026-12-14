@@ -2,7 +2,7 @@ import { create, createFileRegistry, fromBinary, toBinary } from "@bufbuild/prot
 import { FileDescriptorProtoSchema } from "@bufbuild/protobuf/wkt";
 import type { WorkerModule } from "../contract.js";
 import type { NativeClient } from "../platform/binding.js";
-import type { WorkerClient } from "./worker-process.js";
+import type { WorkerClient, WorkerSession } from "./worker-process.js";
 
 export function protobufClient(module: WorkerModule, native: NativeClient, offset = 0): WorkerClient {
   const descriptor = fromBinary(FileDescriptorProtoSchema, Buffer.from(module.schema, "base64"));
@@ -40,4 +40,35 @@ export function protobufClient(module: WorkerModule, native: NativeClient, offse
       signal.removeEventListener("abort", cancel);
     }
   };
+}
+
+export async function invokeWorker(
+  session: WorkerSession,
+  name: string,
+  args: Record<string, unknown>,
+): Promise<unknown> {
+  // AbortSignal.timeout() leaves a timer per completed RPC until its deadline.
+  const deadline = new AbortController();
+  const signal = AbortSignal.any([session.signal, deadline.signal]);
+  const timer = setTimeout(() => {
+    deadline.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError"));
+  }, session.callTimeoutMs).unref();
+
+  try {
+    return await session.send(name, args, signal);
+  } catch (error) {
+    signal.throwIfAborted();
+    // A failed event listener can close an idle client before its next call.
+    if (
+      error instanceof Error &&
+      "code" in error &&
+      (error.code === "GM_DISCONNECTED" || error.code === "GM_CLOSED")
+    ) {
+      await session.stop();
+    }
+
+    throw session.signal.aborted ? session.signal.reason : error;
+  } finally {
+    clearTimeout(timer);
+  }
 }

@@ -2,8 +2,8 @@ import { isDeepStrictEqual } from "node:util";
 import type { WorkerModule } from "../contract.js";
 import type { TimeoutDefaults } from "../settings.js";
 import { compileSignature } from "../types/compile.js";
-import { protobufClient } from "./client.js";
-import { invokeWorker, startWorker } from "./worker-process.js";
+import { invokeWorker, protobufClient } from "./client.js";
+import { startWorker } from "./worker-process.js";
 import type { ClientFactory, WorkerClient, WorkerSession } from "./worker-process.js";
 
 type Binary = () => string | Promise<string>;

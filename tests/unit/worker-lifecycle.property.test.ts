@@ -2,6 +2,7 @@ import { createRequire } from "node:module";
 import { dirname } from "node:path";
 import fc from "fast-check";
 import { expect, test, vi } from "vitest";
+import { invokeWorker } from "../../packages/go-content-mapper/src/runtime/client.js";
 import * as processManager from "../../packages/go-content-mapper/src/runtime/worker-process.js";
 import { createWorkerGroup } from "../../packages/go-content-mapper/src/runtime/worker-session.js";
 import { sampling } from "../support/property.ts";
@@ -121,9 +122,9 @@ test("overlapping calls settle on their own reply, deadline or worker exit", asy
           const first = Math.min(delay, deadline, shutdown - now);
           expected.push(first === delay ? String(i) : first === deadline ? "TimeoutError" : "worker exited");
           requests.push(
-            processManager
-              .invokeWorker(worker, String(i), { delay })
-              .catch((error: Error) => (error.name === "TimeoutError" ? error.name : error.message)),
+            invokeWorker(worker, String(i), { delay }).catch((error: Error) =>
+              error.name === "TimeoutError" ? error.name : error.message,
+            ),
           );
         }
         await vi.advanceTimersByTimeAsync(shutdown - now);

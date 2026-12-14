@@ -32,13 +32,15 @@ export async function installConsumer(directory: string, npm: string) {
   function run(args: string[], cwd = directory) {
     const result = runNode(args, { cwd });
     if (result.status !== 0) {
-      throw new Error(result.stdout + result.stderr);
+      throw new Error(
+        `npm ${args[1]} failed (${result.signal ?? result.status})\n${result.stdout}${result.stderr}`,
+      );
     }
     return result.stdout.trim();
   }
 
   const archive = run(
-    [npm, "pack", "--silent", "--pack-destination", directory],
+    [npm, "pack", "--pack-destination", directory],
     join(root, "packages/go-content-mapper"),
   );
   const { devDependencies } = JSON.parse(await readFile(join(root, "package.json"), "utf8"));

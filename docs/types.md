@@ -173,10 +173,17 @@ types whose underlying type is `string`.
 
 Go receives a copy of each argument. If Go modifies it, return the updated
 value to see the change in JavaScript. Pointer identity stays local to Go.
-Pointers to nullable values such as `*[]int32`, recursive types and maps
-with non-string keys are unsupported.
+Pointers to nullable values such as `*[]int32` and maps with non-string
+keys are unsupported.
 
 ## Structs
+
+Recursive structs can represent trees. For a field such as
+`Children []*Node`, pass `null` for a nil slice, `[]` for a leaf with an
+empty slice, or an array of nodes. Elements can be `null`. A child cannot
+refer back to its parent. Use IDs to represent links that form a cycle. The mapper
+copies shared children once per occurrence. Keep each value within
+128 nested structs, maps and arrays.
 
 Pass an object with the exported field names, using the name in the Go
 JSON tag when present. A field tagged `json:"-"` is excluded.

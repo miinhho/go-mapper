@@ -91,7 +91,7 @@ export function compileValue(type: ValueType, rules: RuntimeRules): Codec {
       case "map": {
         const element = compile(type.element);
         const kind = type.key.kind;
-        return kind === "string"
+        return kind === "string" || kind === "jsonNumber"
           ? dictionary(element)
           : keyedMap(mapKeyCheck(kind, rules.scalars[kind]), element);
       }

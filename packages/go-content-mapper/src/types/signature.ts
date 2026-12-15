@@ -1,8 +1,22 @@
 import type { NumericKind } from "./index.js";
 import type { NumericRule } from "./numbers.js";
 
-export type Leaf = { kind: NumericKind | "bool" | "string" | "bytes" | "text" | "time" | "duration" };
-type MapKey = { kind: Exclude<NumericKind, "float32" | "float64"> | "bool" | "string" | "duration" };
+type MapKey = {
+  kind: Exclude<NumericKind, "float32" | "float64"> | "bool" | "string" | "jsonNumber" | "duration";
+};
+export type Leaf = {
+  kind:
+    | NumericKind
+    | "bool"
+    | "string"
+    | "bytes"
+    | "text"
+    | "time"
+    | "duration"
+    | "rawJSON"
+    | "jsonNumber"
+    | "json";
+};
 export type ScalarRule = NumericRule | { family: "boolean" | "string" | "bytes" };
 export interface RuntimeRules {
   maxDepth: number;

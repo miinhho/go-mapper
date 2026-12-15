@@ -210,6 +210,9 @@ func (p compiler) compileValue(typ contract.Value, target reflect.Type, field pr
 		if err == nil && p.ownBytes && field.Kind() == protoreflect.BytesKind {
 			conv.decode = takeBytes
 		}
+		if err == nil && typ.Kind == "rawJSON" {
+			conv = rawJSON(conv)
+		}
 		return conv, err
 	}
 }

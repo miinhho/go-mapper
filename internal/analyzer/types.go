@@ -139,8 +139,20 @@ func (w *typeWalk) mapType(typ types.Type, qualify types.Qualifier) (mappedType,
 				return mappedType{value: contract.Value{Kind: "duration"}, depth: 1}, nil
 			}
 		}
-		if opaqueText(named) {
-			return mappedType{value: contract.Value{Kind: "text"}, depth: 1}, nil
+		// With jsonv2, encoding/json.RawMessage aliases jsontext.Value.
+		if object.Pkg() != nil && object.Pkg().Path() == "encoding/json/jsontext" && object.Name() == "Value" {
+			return mappedType{value: contract.Value{Kind: "rawJSON"}, depth: 1}, nil
+		}
+		if object.Pkg() != nil && object.Pkg().Path() == "encoding/json" {
+			switch object.Name() {
+			case "RawMessage":
+				return mappedType{value: contract.Value{Kind: "rawJSON"}, depth: 1}, nil
+			case "Number":
+				return mappedType{value: contract.Value{Kind: "jsonNumber"}, depth: 1}, nil
+			}
+		}
+		if kind := opaqueEncoding(named); kind != "" {
+			return mappedType{value: contract.Value{Kind: kind}, depth: 1}, nil
 		}
 	}
 	switch underlying := typ.Underlying().(type) {

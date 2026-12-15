@@ -262,7 +262,7 @@ func (w *moduleWriter) writeType(typ types.Type, wire contract.Value) {
 		w.writeType(typ.Underlying().(*types.Pointer).Elem(), *wire.Element)
 	case "map":
 		dictionary := typ.Underlying().(*types.Map)
-		if wire.Key.Kind == "string" {
+		if wire.Key.Kind == "string" || wire.Key.Kind == "jsonNumber" {
 			w.WriteString("globalThis.Record<string, ")
 		} else {
 			w.WriteString("globalThis.Map<")

@@ -184,6 +184,21 @@ Go receives a copy of each argument. If Go modifies it, return the updated
 value to see the change in JavaScript. Pointer identity stays local to Go.
 Pointers to nullable values such as `*[]int32` are unsupported.
 
+## JSON values
+
+Pass `json.RawMessage` as a `Uint8Array` containing valid UTF-8 JSON.
+The mapper preserves whitespace, duplicate keys and number spellings.
+Use `null` for a nil slice and `new TextEncoder().encode("null")` for a
+document containing JSON null.
+
+Pass `json.Number` as a string such as `"9007199254740993"` or `"1.00e2"`.
+Go checks the number syntax and preserves its spelling.
+
+A named struct with no exported or embedded fields can use a JSON
+string if it declares both `MarshalJSON` and `UnmarshalJSON` and uses a
+pointer receiver for `UnmarshalJSON`. If it also supports the text
+mapping described under [structs](#structs), use the text format.
+
 ## Dynamic values
 
 For `any` or `interface{}`, pass `null`, a boolean, a string, a finite

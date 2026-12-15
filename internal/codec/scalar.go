@@ -1,6 +1,7 @@
 package codec
 
 import (
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"time"
@@ -19,6 +20,10 @@ func compileScalar(kind string, target reflect.Type, wire protoreflect.Kind) (co
 	switch kind {
 	case "text":
 		return conversion{decodeText, encodeText}, nil
+	case "json":
+		return conversion{decodeJSON, encodeJSON}, nil
+	case "jsonNumber":
+		return conversion{decodeJSONNumber, encodeJSONNumber}, nil
 	case "time":
 		return conversion{
 			decode: func(input protoreflect.Value, out reflect.Value, _ int) error {
@@ -120,6 +125,12 @@ func matches(kind string, target reflect.Type) bool {
 	switch kind {
 	case "text":
 		return supportsText(target)
+	case "json":
+		return supportsJSON(target)
+	case "jsonNumber":
+		return target == reflect.TypeFor[json.Number]()
+	case "rawJSON":
+		return target == reflect.TypeFor[json.RawMessage]()
 	case "time":
 		return target == reflect.TypeFor[time.Time]()
 	case "duration":

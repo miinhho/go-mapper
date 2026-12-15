@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
-import { buildProject } from "../build/project.js";
 
 const usage = "Usage: go-mapper build [--project tsconfig.json] [--root-dir src] [--out-dir dist]";
 try {
@@ -18,6 +17,7 @@ try {
   } else if (positionals.length !== 1 || positionals[0] !== "build") {
     throw new Error(usage);
   } else {
+    const { buildProject } = await import("../build/project.js");
     await buildProject({ project: values.project, rootDir: values["root-dir"], outDir: values["out-dir"] });
   }
 } catch (error) {

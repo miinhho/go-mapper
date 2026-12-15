@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { API } from "typescript/sync";
 import { projectSettings } from "./settings.js";
 import { moduleSource } from "../compiler/module-source.js";
 import { executable } from "../compiler/workspace.js";
@@ -52,13 +53,18 @@ async function compile(bindings: Map<string, string>, root: string) {
   return assets;
 }
 
+async function scanProject(options: BuildOptions) {
+  using api = new API();
+  const inputs = projectInputs(api, options);
+  return { project: inputs.project, out: inputs.out, ...(await discover(api, inputs)) };
+}
+
 export async function buildProject(options: BuildOptions) {
-  const inputs = projectInputs(options);
-  const { imports, bindings } = await discover(inputs);
-  const assets = await compile(bindings, inputs.project);
+  const { imports, bindings, project, out } = await scanProject(options);
+  const assets = await compile(bindings, project);
   if (imports.length) {
     assets.set(registrationName, Buffer.from(registrationSource(imports)));
   }
 
-  await publishProject(inputs.out, assets);
+  await publishProject(out, assets);
 }

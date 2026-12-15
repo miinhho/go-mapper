@@ -1,28 +1,38 @@
 import { readFile } from "node:fs/promises";
 import { relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { init, parse } from "es-module-lexer";
+import { isCallExpression, isStringLiteralLikeNode, SyntaxKind } from "typescript/ast";
+import type { API } from "typescript/sync";
 import { ambiguousSource, type projectInputs } from "./inputs.js";
 import type { GoImport } from "./registration.js";
 import { digest } from "../prebuilt.js";
 
-export async function relativeImports(source: string) {
-  await init;
-  const [imports] = parse(source);
-  return imports.flatMap(({ n }) => (n && /^\.\.?\//.test(n) ? [n] : []));
+export function relativeImports(api: API, path: string, source: string) {
+  using file = api.createSourceFile(path, source);
+  const specifiers = file.sourceFile.imports.filter(isStringLiteralLikeNode).filter((node) => {
+    if (!/^\.\.?\//.test(node.text)) {
+      return false;
+    }
+    // TypeScript also collects require() calls and type references in JSDoc.
+    const { parent } = node;
+    return (
+      parent.kind === SyntaxKind.ImportDeclaration ||
+      parent.kind === SyntaxKind.ExportDeclaration ||
+      (isCallExpression(parent) && parent.expression.kind === SyntaxKind.ImportKeyword)
+    );
+  });
+  // TypeScript groups dynamic imports after static imports.
+  return specifiers.sort((a, b) => a.pos - b.pos).map((node) => node.text);
 }
 
 function localPath(from: string, specifier: string) {
   return fileURLToPath(new URL(specifier, pathToFileURL(from)));
 }
 
-export async function discover({
-  files,
-  entries,
-  ambiguous,
-  out,
-  project,
-}: ReturnType<typeof projectInputs>) {
+export async function discover(
+  api: API,
+  { files, entries, ambiguous, out, project }: ReturnType<typeof projectInputs>,
+) {
   const imports: GoImport[] = [];
   const bindings = new Map<string, string>();
   // Follow transitive emitted imports even in projects listing only entry files.
@@ -44,7 +54,7 @@ export async function discover({
 
     const importer = relative(out, output).split(sep).join("/");
 
-    for (const specifier of await relativeImports(text)) {
+    for (const specifier of relativeImports(api, output, text)) {
       if (!specifier.endsWith(".go")) {
         const target = localPath(output, specifier);
         if (ambiguous.has(target)) {

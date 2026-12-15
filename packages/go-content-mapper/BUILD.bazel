@@ -26,8 +26,6 @@ ts_project(
     visibility = ["//visibility:public"],
     deps = [
         ":node_modules/@bufbuild/protobuf",
-        ":node_modules/es-module-lexer",
-        ":node_modules/get-tsconfig",
         "//:node_modules/@types/node",
         "//:node_modules/esbuild",
         "//:node_modules/typescript",

@@ -114,8 +114,11 @@ node --import go-content-mapper/prebuilt dist/main.js
 
 ### Output and deployment
 
-With TypeScript or SWC, `go-mapper build` writes workers and bindings under
-`dist/.go/`. It follows relative imports and re-exports in the emitted
+Keep TypeScript installed until `go-mapper build` finishes, even when SWC
+emits the JavaScript. You can omit TypeScript from the deployed app.
+
+`go-mapper build` writes workers and bindings under `dist/.go/`.
+It follows relative imports and re-exports in the emitted
 JavaScript. For dynamic imports, use a literal path such as
 `import("./main.go")`. The build cannot discover a path computed at runtime.
 

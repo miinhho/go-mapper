@@ -123,7 +123,7 @@ assert.notEqual(await PID(), Number(pid));
   expect(result.status, result.stdout + result.stderr).toBe(0);
 });
 
-test("concurrent callers share early exit and retry with one fresh worker", async () => {
+test("concurrent callers share worker IPC setup errors and retry with a fresh worker", async () => {
   const { directory, put } = await goProject();
   await put(
     "api.go",
@@ -135,11 +135,69 @@ import (
 )
 
 func init() {
+  if os.Getenv("TEST_FAIL_OPEN") == "" { return }
+  fmt.Println("initializer stdout")
+  fmt.Fprintln(os.Stderr, "GM_SHM_FULL from user code")
+  if err := os.WriteFile("failed-pid", []byte(fmt.Sprint(os.Getpid())), 0600); err != nil { panic(err) }
+  os.Unsetenv("GO_MAPPER_SHM_NAME")
+}
+
+func PID() int32 { return int32(os.Getpid()) }
+`,
+  );
+  await put(
+    "entry.ts",
+    `import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { PID } from "./api.go";
+
+process.env.TEST_FAIL_OPEN = "1";
+const results = await Promise.allSettled(Array.from({ length: 32 }, () => PID()));
+for (const result of results) {
+  assert.equal(result.status, "rejected");
+  assert.equal(result.reason, results[0].reason);
+  assert.equal(result.reason.code, "GM_IPC_OPEN");
+  assert.equal(result.reason.stage, "ipc.open");
+  assert.match(result.reason.message, /service name/);
+}
+const failed = Number(readFileSync("failed-pid", "utf8"));
+assert.throws(() => process.kill(failed, 0), { code: "ESRCH" });
+delete process.env.TEST_FAIL_OPEN;
+const pids = await Promise.all(Array.from({ length: 32 }, () => PID()));
+assert.equal(new Set(pids).size, 1);
+`,
+  );
+  const result = runNode(["--import", "go-content-mapper/register", "entry.ts"], { cwd: directory });
+  expect(result.status, result.stdout + result.stderr).toBe(0);
+  expect(result.stdout.trim()).toBe("initializer stdout");
+  expect(result.stderr).toContain("GM_SHM_FULL from user code");
+});
+
+test("concurrent callers share early exit and retry with one fresh worker", async () => {
+  const { directory, put } = await goProject();
+  await put(
+    "api.go",
+    `package fixture
+
+import (
+  "fmt"
+  "os"
+  "os/exec"
+  "runtime"
+)
+
+func init() {
   log, err := os.OpenFile("starts", os.O_APPEND|os.O_WRONLY, 0600)
   if err != nil { panic(err) }
   fmt.Fprintln(log, os.Getpid(), os.Getenv("GO_MAPPER_SHM_NAME"))
   log.Close()
-  if os.Getenv("TEST_EARLY_EXIT") != "" { os.Exit(17) }
+  if os.Getenv("TEST_EARLY_EXIT") != "" {
+    if runtime.GOOS == "linux" {
+      // A subprocess must not hold the startup pipe open after this worker exits.
+      if err := exec.Command("sh", "-c", "test ! -e /proc/self/fd/3").Run(); err != nil { panic(err) }
+    }
+    os.Exit(17)
+  }
 }
 
 func PID() int32 { return int32(os.Getpid()) }

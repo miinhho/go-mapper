@@ -5,7 +5,17 @@ package ipc
 
 /*
 #include <stdlib.h>
+#include <unistd.h>
 #include <go_mapper/ipc.h>
+
+#ifndef _WIN32
+#include <fcntl.h>
+// A subprocess launched by a package initializer could otherwise keep the
+// startup pipe open after the worker exits. Run before any Go initializer.
+__attribute__((constructor)) static void protect_startup_pipe(void) {
+    fcntl(3, F_SETFD, FD_CLOEXEC);
+}
+#endif
 */
 import "C"
 
@@ -29,6 +39,27 @@ type Server struct {
 	wakeMu sync.Mutex
 }
 
+var ErrSharedMemoryFull = errors.New("open worker service: insufficient space on /dev/shm")
+
+type StartupStatus byte
+
+const (
+	StartupOK        StartupStatus = 0
+	BindingsFailed   StartupStatus = 'B'
+	OpenFailed       StartupStatus = 'I'
+	SharedMemoryFull StartupStatus = 'M'
+)
+
+// Node reserves descriptor 3 for a single startup failure byte. On Windows it
+// is a C runtime descriptor, not a Win32 handle accepted by os.NewFile.
+// A successful start closes the pipe without writing. GM_CONNECT confirms readiness.
+func FinishStartup(status StartupStatus) {
+	if status != StartupOK {
+		C.write(3, unsafe.Pointer(&status), 1)
+	}
+	C.close(3)
+}
+
 func Open(name string) (*Server, error) {
 	if name == "" || strings.IndexByte(name, 0) >= 0 {
 		return nil, errors.New("invalid worker service name")
@@ -41,7 +72,7 @@ func Open(name string) (*Server, error) {
 	case C.GM_OK:
 		return &Server{handle: handle}, nil
 	case C.GM_SHM_FULL:
-		return nil, errors.New("open worker service: insufficient space on /dev/shm")
+		return nil, ErrSharedMemoryFull
 	default:
 		return nil, fmt.Errorf("open worker service: IPC status %d", status)
 	}

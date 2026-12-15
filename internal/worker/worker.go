@@ -15,14 +15,21 @@ import (
 func Serve(packages ...Package) error {
 	d, err := compile(packages...)
 	if err != nil {
+		ipc.FinishStartup(ipc.BindingsFailed)
 		return err
 	}
 	// The C API requires serialized ownership, not thread affinity. Only
 	// this goroutine accesses the server and its loans, except for Wake.
 	server, err := ipc.Open(os.Getenv("GO_MAPPER_SHM_NAME"))
 	if err != nil {
+		if errors.Is(err, ipc.ErrSharedMemoryFull) {
+			ipc.FinishStartup(ipc.SharedMemoryFull)
+		} else {
+			ipc.FinishStartup(ipc.OpenFailed)
+		}
 		return err
 	}
+	ipc.FinishStartup(ipc.StartupOK)
 	defer server.Close()
 
 	ctx, stop := context.WithCancel(context.Background())

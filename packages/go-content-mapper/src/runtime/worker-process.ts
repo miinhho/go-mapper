@@ -1,6 +1,5 @@
 import { resolveTimeouts, type TimeoutDefaults } from "../settings.js";
-import type { Writable } from "node:stream";
-import { spawn, type ChildProcessByStdio } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { Socket } from "node:net";
 import { openClient, type NativeClient } from "../platform/binding.js";
@@ -22,16 +21,44 @@ export interface WorkerSession {
   callTimeoutMs: number;
 }
 
-function monitor(
-  child: ChildProcessByStdio<Writable, null, null>,
-  controller: AbortController,
-  onExit: () => void,
-  shutdownMs: number,
-) {
-  child.stdin.on("error", () => {});
+// internal/ipc.FinishStartup writes at most one byte before the native handshake.
+function startupFailure(status: string) {
+  switch (status) {
+    case "B":
+      return Object.assign(new Error("Cannot prepare Go bindings. Rebuild the worker assets."), {
+        code: "GM_BINDINGS",
+        stage: "bindings",
+      });
+    case "I":
+      return Object.assign(
+        new Error("Cannot open the Go IPC service. Check the worker service name and permissions."),
+        {
+          code: "GM_IPC_OPEN",
+          stage: "ipc.open",
+        },
+      );
+    case "M":
+      return Object.assign(new Error("Insufficient shared memory for Go IPC. Check /dev/shm capacity."), {
+        code: "GM_SHM_FULL",
+        stage: "ipc.open",
+      });
+  }
+}
+
+function monitor(child: ChildProcess, controller: AbortController, onExit: () => void, shutdownMs: number) {
+  child.stdin?.on("error", () => {});
   let failure: Error | undefined;
+  const status = child.stdio[3];
+  status?.once("data", (data: Buffer) => {
+    failure ??= startupFailure(data.toString());
+    if (failure) {
+      controller.abort(failure);
+    }
+  });
+  // A broken diagnostic pipe still leaves the child exit code or signal.
+  status?.on("error", () => {});
   child.once("error", (error) => {
-    failure = error;
+    failure ??= error;
   });
   const closed = new Promise<void>((done) => {
     child.once("close", (code, signal) => {
@@ -43,7 +70,8 @@ function monitor(
   });
   const shutdown = async () => {
     child.ref();
-    child.stdin.end();
+    status?.destroy();
+    child.stdin?.end();
     // Go package init can block before the stdin watcher starts and ignore SIGTERM.
     const terminate = setTimeout(() => child.kill("SIGTERM"), Math.max(1, Math.floor(shutdownMs / 2)));
     const force = setTimeout(() => child.kill("SIGKILL"), shutdownMs);
@@ -91,7 +119,7 @@ export async function startWorker(
       cwd: process.cwd(),
       windowsHide: true,
       env: { ...process.env, GO_MAPPER_SHM_NAME: service },
-      stdio: ["pipe", "inherit", "inherit"],
+      stdio: ["pipe", "inherit", "inherit", "pipe"],
     });
     stop = monitor(
       child,
@@ -106,6 +134,7 @@ export async function startWorker(
     );
 
     await client.connect();
+    child.stdio[3]?.destroy();
     signal.throwIfAborted();
     const send = createClient(client);
     const startupMs = performance.now() - started;

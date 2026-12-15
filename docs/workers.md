@@ -47,6 +47,11 @@ The startup timeout includes the time Go spends running package initializers.
 If the worker fails to start, all calls waiting for it reject. The next call
 tries to start a new worker.
 
+If Go cannot open the IPC service, the error has `stage === "ipc.open"`.
+Check shared memory for `GM_SHM_FULL` and service permissions for
+`GM_IPC_OPEN`. If you see `GM_BINDINGS` at the `bindings` stage, rebuild
+the worker assets.
+
 Shutdown sends SIGTERM halfway through the grace period and SIGKILL at its end
 if the worker is still alive.
 

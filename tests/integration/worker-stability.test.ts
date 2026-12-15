@@ -7,8 +7,8 @@ import { analyzeRevision } from "../../packages/go-content-mapper/dist/compiler/
 import { buildWorker } from "../../packages/go-content-mapper/dist/compiler/worker-build.js";
 import { openClient, type NativeClient } from "../../packages/go-content-mapper/dist/platform/binding.js";
 import { nativeDirectory } from "../../packages/go-content-mapper/dist/platform/platform.js";
-import { protobufClient } from "../../packages/go-content-mapper/dist/runtime/client.js";
-import { invokeWorker, startWorker } from "../../packages/go-content-mapper/dist/runtime/worker-process.js";
+import { invokeWorker, protobufClient } from "../../packages/go-content-mapper/dist/runtime/client.js";
+import { startWorker } from "../../packages/go-content-mapper/dist/runtime/worker-process.js";
 import { expect, test } from "vitest";
 import { goProject, waitUntil } from "../support/go-project.js";
 import { runNode } from "../support/process.js";

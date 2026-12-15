@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { analyzeRevision } from "../../packages/go-content-mapper/dist/compiler/analyze.js";
 import { buildWorker } from "../../packages/go-content-mapper/dist/compiler/worker-build.js";
 import { startWorker } from "../../packages/go-content-mapper/dist/runtime/worker-process.js";
@@ -33,20 +33,26 @@ func init() {
   return { artifact, revision, path };
 }
 
-test("client setup failure after the handshake reaps the child before rejecting", async () => {
+test("only a successful startup reports process exit to the session owner", async () => {
   const { artifact, path } = await trackedWorker();
   try {
     const failure = new Error("client setup failed");
+    const onExit = vi.fn<() => void>();
     const opening = startWorker(
       artifact.binary,
       () => {
         throw failure;
       },
-      () => {},
+      onExit,
     );
     await expect(opening).rejects.toBe(failure);
+    expect(onExit).not.toHaveBeenCalled();
     const pid = Number(await readFile(path, "utf8"));
     expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: "ESRCH" }));
+
+    const session = await startWorker(artifact.binary, () => async () => undefined, onExit);
+    await Promise.all([session.stop(), session.stop()]);
+    expect(onExit).toHaveBeenCalledOnce();
   } finally {
     await artifact.remove();
   }

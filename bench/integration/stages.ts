@@ -5,8 +5,8 @@ import { FileDescriptorProtoSchema } from "@bufbuild/protobuf/wkt";
 
 import type { WorkerModule } from "../../packages/go-content-mapper/dist/contract.js";
 import { compileSignature } from "../../packages/go-content-mapper/dist/types/compile.js";
-import { protobufClient } from "../../packages/go-content-mapper/dist/runtime/client.js";
-import { invokeWorker, startWorker } from "../../packages/go-content-mapper/dist/runtime/worker-process.js";
+import { invokeWorker, protobufClient } from "../../packages/go-content-mapper/dist/runtime/client.js";
+import { startWorker } from "../../packages/go-content-mapper/dist/runtime/worker-process.js";
 
 import type { Sampling } from "../core/runner.ts";
 import { measureBatch } from "../core/measure.ts";

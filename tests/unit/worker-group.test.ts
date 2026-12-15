@@ -1,4 +1,5 @@
 import { dirname, resolve } from "node:path";
+import { setImmediate } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { create, toBinary } from "@bufbuild/protobuf";
 import { FieldDescriptorProto_Type, FileDescriptorProtoSchema } from "@bufbuild/protobuf/wkt";
@@ -99,6 +100,57 @@ test("late imports reuse a process and restart with the correct package and meth
   expect(stop).toHaveBeenCalledOnce();
   await expect(numbers("Echo", [1])).rejects.toThrow("closed");
   await expect(words("Echo", ["x"])).rejects.toThrow("closed");
+});
+
+test("idle cleanup skips active calls and finishes before the next launch", async () => {
+  const { start, stop, calls } = fakeProcesses();
+  const group = createWorkerGroup(() => "worker");
+  const echoNumber = group.bind(echo("int32"));
+  const first = echoNumber("Echo", [1]);
+  await group.releaseIdle();
+  await expect(first).resolves.toBe(1);
+  expect(stop).not.toHaveBeenCalled();
+
+  const closed = Promise.withResolvers<void>();
+  stop.mockReturnValueOnce(closed.promise);
+  const cleanup = group.releaseIdle();
+  expect(group.releaseIdle()).toBe(cleanup);
+  const next = Promise.all([echoNumber("Echo", [2]), echoNumber("Echo", [3])]);
+  await setImmediate();
+  expect(stop).toHaveBeenCalledOnce();
+  expect(start).toHaveBeenCalledOnce();
+  closed.resolve();
+  await expect(next).resolves.toEqual([2, 3]);
+  expect(calls).toEqual([
+    [1, 0],
+    [2, 0],
+    [2, 0],
+  ]);
+  await group.stop();
+  expect(stop).toHaveBeenCalledTimes(2);
+  await expect(echoNumber("Echo", [4])).rejects.toThrow("closed");
+});
+
+test("explicit close cancels a queued restart and waits for the retiring process", async () => {
+  const { start, stop } = fakeProcesses();
+  const group = createWorkerGroup(() => "worker");
+  await group.start();
+  const closed = Promise.withResolvers<void>();
+  stop.mockReturnValueOnce(closed.promise);
+  const cleanup = group.releaseIdle();
+  const queued = group.start();
+  expect(group.start()).toBe(queued);
+
+  const stopped = group.stop();
+  expect(group.stop()).toBe(stopped);
+  await expect(Promise.race([stopped, setImmediate("pending")])).resolves.toBe("pending");
+
+  closed.resolve();
+  await expect(queued).rejects.toThrow("closed");
+  await Promise.all([cleanup, stopped]);
+  await expect(group.start()).rejects.toThrow("closed");
+  expect(start).toHaveBeenCalledOnce();
+  expect(stop).toHaveBeenCalledOnce();
 });
 
 test("closing a ready group prevents calls waiting to resume from dispatching", async () => {

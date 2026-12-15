@@ -2,9 +2,31 @@ import { createRequire } from "node:module";
 import { dirname } from "node:path";
 import fc from "fast-check";
 import { expect, test, vi } from "vitest";
+import * as binding from "../../packages/go-content-mapper/src/platform/binding.js";
+import { invokeWorker } from "../../packages/go-content-mapper/src/runtime/client.js";
 import * as processManager from "../../packages/go-content-mapper/src/runtime/worker-process.js";
 import { createWorkerGroup } from "../../packages/go-content-mapper/src/runtime/worker-session.js";
 import { sampling } from "../support/property.ts";
+
+test("closing while opening the native client releases it without a handshake", async () => {
+  const worker = createWorkerGroup(() => "worker", "native");
+  const close = vi.fn<() => void>();
+  const connect = vi.fn<() => Promise<void>>();
+  using open = vi.spyOn(binding, "openClient").mockImplementation(() => {
+    void worker.stop();
+    return {
+      close,
+      connect,
+      send: vi.fn<binding.NativeClient["send"]>(),
+      cancel: vi.fn<binding.NativeClient["cancel"]>(),
+    };
+  });
+  await expect(worker.start()).rejects.toThrow("closed");
+  await worker.stop();
+  expect(open).toHaveBeenCalledOnce();
+  expect(connect).not.toHaveBeenCalled();
+  expect(close).toHaveBeenCalledOnce();
+});
 
 test("synchronous spawn failures release the client and preserve the shared failure", async () => {
   const native = dirname(createRequire(import.meta.url).resolve("../../native/bindings/node/mapper.node"));
@@ -121,9 +143,9 @@ test("overlapping calls settle on their own reply, deadline or worker exit", asy
           const first = Math.min(delay, deadline, shutdown - now);
           expected.push(first === delay ? String(i) : first === deadline ? "TimeoutError" : "worker exited");
           requests.push(
-            processManager
-              .invokeWorker(worker, String(i), { delay })
-              .catch((error: Error) => (error.name === "TimeoutError" ? error.name : error.message)),
+            invokeWorker(worker, String(i), { delay }).catch((error: Error) =>
+              error.name === "TimeoutError" ? error.name : error.message,
+            ),
           );
         }
         await vi.advanceTimersByTimeAsync(shutdown - now);

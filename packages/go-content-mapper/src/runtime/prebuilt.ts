@@ -31,12 +31,8 @@ function bind(
   return worker.bind(module, offset);
 }
 
-process.once("beforeExit", async () => {
-  const stopped = await Promise.allSettled([...workers.values()].map((worker) => worker.stop()));
-
-  for (const result of stopped) {
-    if (result.status === "rejected") {
-      process.emitWarning(result.reason);
-    }
+process.on("beforeExit", () => {
+  for (const worker of workers.values()) {
+    worker.releaseIdle()?.catch((error) => process.emitWarning(error));
   }
 });

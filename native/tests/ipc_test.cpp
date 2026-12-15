@@ -170,6 +170,7 @@ TEST_F(Session, FullStreamRejectsItemsAndTerminalRepliesWithoutBlockingOtherCall
     ASSERT_EQ(header, GM_REPLY_ITEM);
     ASSERT_EQ(size, 0u);
     ASSERT_EQ(gm_pending_release(pending[0]), GM_OK);
+    ASSERT_EQ(gm_server_wait(server, 100), GM_OK);
     ASSERT_EQ(gm_request_respond(stream, GM_REPLY_ITEM, &next, 1), GM_OK);
     ASSERT_EQ(gm_request_respond(stream, 1, nullptr, 0), GM_AGAIN);
     ASSERT_EQ(gm_pending_receive(pending[0], &header, &data, &size), GM_OK);
@@ -177,9 +178,55 @@ TEST_F(Session, FullStreamRejectsItemsAndTerminalRepliesWithoutBlockingOtherCall
     ASSERT_EQ(size, 1u);
     EXPECT_EQ(*data, next);
     ASSERT_EQ(gm_pending_release(pending[0]), GM_OK);
+    ASSERT_EQ(gm_server_wait(server, 100), GM_OK);
     ASSERT_EQ(gm_request_respond(stream, 1, nullptr, 0), GM_OK);
     ASSERT_EQ(gm_pending_receive(pending[0], &header, &data, &size), GM_OK);
     EXPECT_EQ(header, 1u);
+}
+
+TEST_F(Session, OnlyTheMatchingReleaseResumesALoan) {
+    for (size_t i = 0; i < 2; ++i) {
+        ASSERT_EQ(gm_client_send(client, 1, nullptr, 0, &pending[i]), GM_OK);
+        ASSERT_EQ(gm_server_receive(server, &requests[i], &header, &data, &size), GM_OK);
+        ASSERT_EQ(gm_request_respond(requests[i], GM_REPLY_ITEM, nullptr, 0), GM_OK);
+        ASSERT_EQ(gm_pending_receive(pending[i], &header, &data, &size), GM_OK);
+    }
+    ASSERT_EQ(gm_pending_release(pending[1]), GM_OK);
+    ASSERT_EQ(gm_server_wait(server, 100), GM_OK);
+    uint8_t* output = nullptr;
+    EXPECT_EQ(gm_request_loan(requests[0], 1024, &output), GM_AGAIN);
+    EXPECT_EQ(output, nullptr);
+    ASSERT_EQ(gm_request_respond(requests[1], 0, nullptr, 0), GM_OK);
+    ASSERT_EQ(gm_pending_release(pending[0]), GM_OK);
+    ASSERT_EQ(gm_server_wait(server, 100), GM_OK);
+    ASSERT_EQ(gm_request_loan(requests[0], 1024, &output), GM_OK);
+    ASSERT_NE(output, nullptr);
+}
+
+TEST_F(Session, AStaleReleaseCannotOverwriteAnItemInAReusedSlot) {
+    ASSERT_EQ(gm_client_send(client, 1, nullptr, 0, &pending[0]), GM_OK);
+    ASSERT_EQ(gm_server_receive(server, &requests[0], &header, &data, &size), GM_OK);
+    ASSERT_EQ(gm_request_respond(requests[0], GM_REPLY_ITEM, nullptr, 0), GM_OK);
+    ASSERT_EQ(gm_pending_receive(pending[0], &header, &data, &size), GM_OK);
+    ASSERT_EQ(gm_pending_release(pending[0]), GM_OK);
+    gm_pending_close(pending[0]);
+    pending[0] = nullptr;
+    gm_request_close(requests[0]);
+    requests[0] = nullptr;
+
+    // Deliver the previous reader's hint after this queue has filled.
+    ASSERT_EQ(gm_client_send(client, 1, nullptr, 0, &pending[1]), GM_OK);
+    ASSERT_EQ(gm_server_receive(server, &requests[1], &header, &data, &size), GM_OK);
+    ASSERT_EQ(gm_request_respond(requests[1], GM_REPLY_ITEM, nullptr, 0), GM_OK);
+    ASSERT_EQ(gm_server_wait(server, 100), GM_OK);
+    uint8_t* output = nullptr;
+    ASSERT_EQ(gm_request_loan(requests[1], 0, &output), GM_OK);
+    EXPECT_EQ(gm_request_commit(requests[1], 0), GM_AGAIN);
+    ASSERT_EQ(gm_pending_receive(pending[1], &header, &data, &size), GM_OK);
+    ASSERT_EQ(header, GM_REPLY_ITEM);
+    ASSERT_EQ(gm_pending_release(pending[1]), GM_OK);
+    ASSERT_EQ(gm_server_wait(server, 100), GM_OK);
+    ASSERT_EQ(gm_request_respond(requests[1], 0, nullptr, 0), GM_OK);
 }
 
 TEST_F(Session, CancelingWithBufferedItemsDoesNotPolluteReusedChannels) {
@@ -188,8 +235,9 @@ TEST_F(Session, CancelingWithBufferedItemsDoesNotPolluteReusedChannels) {
         ASSERT_EQ(gm_server_wait(server, 100), GM_OK);
         ASSERT_EQ(gm_server_receive(server, &requests[0], &header, &data, &size), GM_OK);
         ASSERT_EQ(gm_request_respond(requests[0], GM_REPLY_ITEM, nullptr, 0), GM_OK);
-        ASSERT_EQ(gm_pending_receive(pending[0], &header, &data, &size), GM_OK);
-        ASSERT_EQ(gm_request_respond(requests[0], GM_REPLY_ITEM, nullptr, 0), GM_OK);
+        if (i % 2) {
+            ASSERT_EQ(gm_pending_receive(pending[0], &header, &data, &size), GM_OK);
+        }
         gm_pending_close(pending[0]);
         pending[0] = nullptr;
         EXPECT_EQ(gm_server_wait(server, 100), GM_OK);

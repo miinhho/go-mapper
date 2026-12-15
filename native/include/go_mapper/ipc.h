@@ -80,8 +80,8 @@ int gm_request_status(gm_request* request);
 
 // Initialize every byte of the loan before committing. For a zero-length loan, *data is NULL.
 // The buffer expires on commit or close. gm_request_respond discards any unfinished loan.
-// GM_AGAIN from commit or respond means the receiver queue was full. The loan
-// has expired. Retry the same frame with a fresh loan after the next wake or timeout.
+// GM_AGAIN from loan, commit or respond means the receiver is busy. No loan
+// remains. Retry the same frame after gm_server_wait polls the release hints.
 int gm_request_loan(gm_request* request, size_t size, uint8_t** data);
 int gm_request_commit(gm_request* request, uint32_t code);
 int gm_request_respond(gm_request* request, uint32_t code, const uint8_t* data, size_t size);

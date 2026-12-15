@@ -2,6 +2,7 @@
 #include "events.hpp"
 #include "go_mapper/trace.hpp"
 
+#include <chrono>
 #include <cstring>
 #include <optional>
 
@@ -17,7 +18,27 @@ struct gm_request {
     iox2::ActiveRequest<ipc, Bytes, uint64_t, Bytes, uint32_t> active;
     Events& events;
     std::optional<iox2::ResponseMutUninit<ipc, Bytes, uint32_t>> loan;
+    size_t hint = 0;
     bool finished = false;
+
+    // One item fills the receiver queue. Suppress new loans until the
+    // reader releases it. A lost hint only delays a retry, and a stale
+    // one is harmless because the send still checks queue capacity.
+    using Clock = std::chrono::steady_clock;
+    struct Blocked {
+        uint64_t generation;
+        Clock::time_point retry;
+    };
+    std::optional<Blocked> blocked;
+
+    bool waiting_for_reader() const {
+        return blocked && blocked->generation == events.releases(hint) &&
+               Clock::now() < blocked->retry;
+    }
+
+    void pause() {
+        blocked = Blocked{events.releases(hint), Clock::now() + std::chrono::milliseconds(200)};
+    }
 };
 
 int gm_server_open(const char* name, gm_server** server) try {
@@ -99,10 +120,14 @@ int gm_server_receive(gm_server* server, gm_request** request, uint32_t* method,
         const int status = gm_request_respond(&handshake, 0, nullptr, 0);
         return status == GM_OK || status == GM_DISCONNECTED ? GM_AGAIN : status;
     }
+    const auto hint = release_id(active.user_header());
+    if (!hint || hint > GM_MAX_ACTIVE) {
+        return GM_ERROR;
+    }
     *method = static_cast<uint32_t>(active.user_header());
     *data = payload.data();
     *size = payload.number_of_bytes();
-    *request = new gm_request{std::move(active), *server->events, std::nullopt};
+    *request = new gm_request{std::move(active), *server->events, std::nullopt, hint};
     return GM_OK;
 } catch (...) {
     return GM_ERROR;
@@ -130,6 +155,10 @@ int gm_request_loan(gm_request* request, size_t size, uint8_t** data) try {
         return status;
     }
 
+    if (request->waiting_for_reader()) {
+        return GM_AGAIN;
+    }
+    request->blocked.reset();
     const auto budget = loan_budget(size);
     if (size && !budget) {
         return GM_SHM_FULL;
@@ -164,9 +193,16 @@ int gm_request_commit(gm_request* request, uint32_t code) try {
     GM_MARK(reply, request->active.user_header());
     auto sent = send(assume_init(std::move(response)));
     if (!sent.has_value()) {
-        return sent.error() == iox2::SendError::UnableToDeliver ? GM_AGAIN : GM_ERROR;
+        if (sent.error() != iox2::SendError::UnableToDeliver) {
+            return GM_ERROR;
+        }
+        request->pause();
+        return GM_AGAIN;
     }
     request->finished = code != GM_REPLY_ITEM;
+    if (!request->finished) {
+        request->pause();
+    }
     request->events.notify_peer();
     return GM_OK;
 } catch (...) {

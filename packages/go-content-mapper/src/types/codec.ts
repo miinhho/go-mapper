@@ -1,4 +1,5 @@
 import { dictionary, keyedMap, list } from "./collections.js";
+import { dynamic } from "./dynamic.js";
 import type { Field, RuntimeRules, Value, ValueType } from "./signature.js";
 import { checkedObject, mapKeyCheck, present, scalarCheck, type Path } from "./validation.js";
 
@@ -76,6 +77,8 @@ export function compileValue(type: ValueType, rules: RuntimeRules): Codec {
 
   function required(type: ValueType): Codec {
     switch (type.kind) {
+      case "dynamic":
+        return dynamic;
       case "ref": {
         const record = active.get(type.ref);
         if (!record) {

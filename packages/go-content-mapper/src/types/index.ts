@@ -45,6 +45,15 @@ export { uint8 as byte, int32 as rune };
 export type Time = string & Brand<"time">;
 export type Duration = bigint & Brand<"duration">;
 
+/** Data accepted by Go any and empty interfaces. Numbers decode as Go float64. */
+export type DynamicValue =
+  | null
+  | boolean
+  | string
+  | number
+  | DynamicValue[]
+  | { [key: string]: DynamicValue };
+
 interface TemporalResults {
   time: Time;
   duration: Duration;

@@ -144,6 +144,10 @@ func (w *typeWalk) mapType(typ types.Type, qualify types.Qualifier) (mappedType,
 		}
 	}
 	switch underlying := typ.Underlying().(type) {
+	case *types.Interface:
+		if underlying.Empty() {
+			return mappedType{value: contract.Value{Kind: "dynamic"}, depth: 1}, nil
+		}
 	case *types.Basic:
 		kind := types.Typ[underlying.Kind()].Name()
 		if _, ok := contract.Lookup(kind); ok {

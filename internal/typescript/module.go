@@ -242,6 +242,9 @@ func (w *moduleWriter) writeType(typ types.Type, wire contract.Value) {
 		}
 	}
 	switch wire.Kind {
+	case "dynamic":
+		w.WriteString("$go.DynamicValue")
+		return
 	case "time", "duration":
 		switch w.mode {
 		case "":

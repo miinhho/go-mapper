@@ -172,6 +172,8 @@ func (p compiler) compileValue(typ contract.Value, target reflect.Type, field pr
 			}
 		}
 		return conversion{}, fmt.Errorf("invalid struct reference %d for %v", typ.Ref, target)
+	case "dynamic":
+		return compileDynamic(target, field)
 	case "pointer":
 		if target.Kind() != reflect.Pointer || typ.Element == nil || typ.Element.Nullable() {
 			return conversion{}, fmt.Errorf("invalid pointer contract for %v", target)

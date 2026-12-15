@@ -16,6 +16,7 @@ export type ValueType =
   | Leaf
   | { kind: "slice" | "pointer"; element: ValueType }
   | { kind: "map"; key: MapKey; element: ValueType }
+  | { kind: "dynamic" }
   | { kind: "array"; length: number; element: ValueType }
   | { kind: "struct"; ref?: number; fields?: Field[] }
   | { kind: "ref"; ref: number };

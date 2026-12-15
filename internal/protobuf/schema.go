@@ -7,7 +7,9 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protodesc"
 	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/reflect/protoregistry"
 	"google.golang.org/protobuf/types/descriptorpb"
+	"google.golang.org/protobuf/types/known/structpb"
 
 	"github.com/miinhho/go-mapper/internal/contract"
 )
@@ -91,7 +93,15 @@ func Service(schema string) (protoreflect.ServiceDescriptor, error) {
 	if err := proto.Unmarshal(wire, &descriptor); err != nil {
 		return nil, err
 	}
-	file, err := protodesc.NewFile(&descriptor, nil)
+	// Only resolve the data types used in dynamic fields. Packages linked by
+	// the user's Go program must not change which imports the worker accepts.
+	var imports protoregistry.Files
+	if len(descriptor.Dependency) != 0 {
+		if err := imports.RegisterFile(structpb.File_google_protobuf_struct_proto); err != nil {
+			return nil, err
+		}
+	}
+	file, err := protodesc.NewFile(&descriptor, &imports)
 	if err != nil {
 		return nil, err
 	}
@@ -101,10 +111,15 @@ func Service(schema string) (protoreflect.ServiceDescriptor, error) {
 	return file.Services().Get(0), nil
 }
 
-// OptionalOnly reports whether messages in this closed schema have no required
-// fields. Imports and extensions can introduce messages outside this file.
+// OptionalOnly reports whether every reachable message has no required fields.
+// google.protobuf.Value and its children are proto3 messages.
 func OptionalOnly(file protoreflect.FileDescriptor) bool {
-	return file.Imports().Len() == 0 && optionalMessages(file.Messages())
+	for i := range file.Imports().Len() {
+		if file.Imports().Get(i).FileDescriptor != structpb.File_google_protobuf_struct_proto {
+			return false
+		}
+	}
+	return optionalMessages(file.Messages())
 }
 
 func optionalMessages(messages protoreflect.MessageDescriptors) bool {
@@ -135,6 +150,13 @@ func (messages structMessages) field(file *descriptorpb.FileDescriptorProto, nam
 		}
 		result.Type = descriptorpb.FieldDescriptorProto_TYPE_MESSAGE.Enum()
 		result.TypeName = proto.String(target)
+		return result, nil
+	case "dynamic":
+		if len(file.Dependency) == 0 {
+			file.Dependency = []string{structpb.File_google_protobuf_struct_proto.Path()}
+		}
+		result.Type = descriptorpb.FieldDescriptorProto_TYPE_MESSAGE.Enum()
+		result.TypeName = proto.String(".google.protobuf.Value")
 		return result, nil
 	case "pointer", "map", "slice", "array":
 		if value.Element == nil {

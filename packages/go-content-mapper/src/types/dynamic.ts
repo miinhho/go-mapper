@@ -1,0 +1,71 @@
+import { fromJson, isMessage, toJson } from "@bufbuild/protobuf";
+import { ValueSchema } from "@bufbuild/protobuf/wkt";
+import type { Codec } from "./codec.js";
+import type { DynamicValue } from "./index.js";
+import { checkedKey, checkedMap, type Path } from "./validation.js";
+
+// Snapshot getters once before handing the data to protobuf. Its JSON
+// converters accept class instances and numbers outside the safe range.
+function snapshot(value: unknown, path: Path, parents: Set<object>): DynamicValue {
+  if (value === null || typeof value === "boolean") {
+    return value;
+  }
+  if (typeof value === "number") {
+    if (!Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value))) {
+      throw new TypeError(`${path} must be finite and within the safe integer range`);
+    }
+    return value;
+  }
+  if (typeof value === "string" && value.isWellFormed()) {
+    return value;
+  }
+  if (typeof value !== "object") {
+    throw new TypeError(`${path} is not a supported dynamic value`);
+  }
+  path.checkDepth();
+  if (parents.has(value)) {
+    throw new TypeError(`${path} is cyclic`);
+  }
+  if (
+    Object.getOwnPropertySymbols(value).some((key) => Object.prototype.propertyIsEnumerable.call(value, key))
+  ) {
+    throw new TypeError(`${path} has a symbol key`);
+  }
+
+  parents.add(value);
+  if (Array.isArray(value)) {
+    const items: DynamicValue[] = [];
+    const size = value.length;
+    for (let i = 0; i < size; i++) {
+      path.parts.push(i);
+      if (!Object.hasOwn(value, i)) {
+        throw new TypeError(`${path} is required`);
+      }
+      items.push(snapshot(value[i], path, parents));
+      path.parts.pop();
+    }
+    parents.delete(value);
+    return items;
+  }
+
+  const entries = Object.entries(checkedMap(value, path)).map(([key, child]) => {
+    path.parts.push(checkedKey(key, path));
+    const result = snapshot(child, path, parents);
+    path.parts.pop();
+    return [key, result] as const;
+  });
+  parents.delete(value);
+  return Object.fromEntries(entries);
+}
+
+export const dynamic: Codec = {
+  encode(value, path) {
+    return fromJson(ValueSchema, snapshot(value, path, new Set()), { recursionLimit: path.maxDepth + 1 });
+  },
+  decode(value, path) {
+    if (!isMessage(value, ValueSchema)) {
+      throw new TypeError(`${path} must be a protobuf Value`);
+    }
+    return snapshot(toJson(ValueSchema, value), path, new Set());
+  },
+};

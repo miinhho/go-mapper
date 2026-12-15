@@ -1,0 +1,92 @@
+package codec
+
+import (
+	"math"
+	"reflect"
+	"strings"
+	"testing"
+
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/types/dynamicpb"
+
+	"github.com/miinhho/go-mapper/internal/contract"
+	"github.com/miinhho/go-mapper/internal/protobuf"
+)
+
+func TestDynamicValues(t *testing.T) {
+	typ := contract.Value{Kind: "dynamic"}
+	field := fieldFor(t, typ)
+	if !protobuf.OptionalOnly(field.ParentFile()) {
+		t.Fatal("dynamic messages contain only optional fields")
+	}
+	for _, target := range []reflect.Type{reflect.TypeFor[error](), reflect.TypeFor[string]()} {
+		if _, err := Compile(typ, target, field); err == nil {
+			t.Fatalf("dynamic codec accepted %v", target)
+		}
+	}
+	c, err := CompileArgument(typ, reflect.TypeFor[any](), field)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roundTrip := func(input any) (any, error) {
+		request := dynamicpb.NewMessage(field.ContainingMessage())
+		if err := c.Encode(request, reflect.ValueOf(&input).Elem()); err != nil {
+			return nil, err
+		}
+		data, err := proto.Marshal(request)
+		if err != nil {
+			return nil, err
+		}
+		received := dynamicpb.NewMessage(field.ContainingMessage())
+		if err := proto.Unmarshal(data, received); err != nil {
+			return nil, err
+		}
+		result, err := c.Decode(received)
+		return result.Interface(), err
+	}
+	cycle := map[string]any{}
+	cycle["self"] = cycle
+	for _, invalid := range []any{
+		math.Inf(1), math.NaN(), int64(1 << 53), uint64(math.MaxUint64), -float64(1 << 53),
+		"\xff", []byte("not text"), []int{1}, struct{}{}, map[string]any{"\xff": 1},
+		[]any{map[string]any{"nested": make(chan int)}}, cycle,
+	} {
+		if _, err := roundTrip(invalid); err == nil {
+			t.Fatalf("accepted invalid dynamic result %T", invalid)
+		}
+	}
+	const max = 1<<53 - 1
+	for _, tc := range []struct{ input, want any }{
+		{nil, nil}, {[]any(nil), nil}, {map[string]any(nil), nil},
+		{int64(-max), float64(-max)}, {uint64(max), float64(max)}, {float32(1.5), 1.5},
+		{map[string]any{"__proto__": []any{false, "", 0, nil, []any{}, map[string]any{}}},
+			map[string]any{"__proto__": []any{false, "", 0.0, nil, []any{}, map[string]any{}}}},
+	} {
+		got, err := roundTrip(tc.input)
+		if err != nil || !reflect.DeepEqual(got, tc.want) {
+			t.Fatalf("dynamic result = %#v, %v, want %#v", got, err, tc.want)
+		}
+	}
+}
+
+func TestRejectInvalidDynamicInput(t *testing.T) {
+	typ := contract.Value{Kind: "dynamic"}
+	field := fieldFor(t, typ)
+	c, err := Compile(typ, reflect.TypeFor[any](), field)
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := dynamicpb.NewMessage(field.ContainingMessage())
+	nested := msg.Mutable(field).Message()
+	if _, err := c.Decode(msg); err == nil || !strings.Contains(err.Error(), "missing dynamic value") {
+		t.Fatalf("empty oneof: %v", err)
+	}
+	number := nested.Descriptor().Fields().ByName("number_value")
+	for _, invalid := range []float64{1 << 53, math.Inf(-1), math.NaN()} {
+		nested.Set(number, protoreflect.ValueOfFloat64(invalid))
+		if _, err := c.Decode(msg); err == nil || !strings.Contains(err.Error(), "safe integer") {
+			t.Fatalf("decoded %v with error %v", invalid, err)
+		}
+	}
+}

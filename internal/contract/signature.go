@@ -70,7 +70,7 @@ type Field struct {
 	Value  Value  `json:"value"`
 }
 
-var nullableKinds = []string{"slice", "bytes", "pointer", "map"}
+var nullableKinds = []string{"slice", "bytes", "pointer", "map", "dynamic"}
 
 func (v Value) Nullable() bool {
 	return slices.Contains(nullableKinds, v.Kind)

@@ -1,5 +1,5 @@
 import { create, createFileRegistry, fromBinary, toBinary } from "@bufbuild/protobuf";
-import { FileDescriptorProtoSchema } from "@bufbuild/protobuf/wkt";
+import { FileDescriptorProtoSchema, file_google_protobuf_struct } from "@bufbuild/protobuf/wkt";
 import type { WorkerModule } from "../contract.js";
 import type { NativeClient } from "../platform/binding.js";
 import type { WorkerClient, WorkerSession } from "./worker-process.js";
@@ -8,14 +8,16 @@ const Reply = { complete: 0, item: 2 } as const;
 
 export function protobufClient(module: WorkerModule, native: NativeClient, offset = 0): WorkerClient {
   const descriptor = fromBinary(FileDescriptorProtoSchema, Buffer.from(module.schema, "base64"));
-  const service = createFileRegistry(descriptor, () => undefined).getService("gomapper.Worker");
+  const service = createFileRegistry(descriptor, (name) =>
+    name === file_google_protobuf_struct.proto.name ? file_google_protobuf_struct : undefined,
+  ).getService("gomapper.Worker");
   if (!service || service.methods.length !== module.signatures.length) {
     throw new Error("Inconsistent Go worker service");
   }
 
-  // Each map or nullable list item needs a wrapper and an entry. Allow
-  // the response and tuple envelopes outside the value's nesting budget.
-  const readOptions = { recursionLimit: 2 * module.rules.maxDepth + 2 };
+  // A dynamic object adds a Value, Struct and map entry at each level.
+  // Allow the response and tuple envelopes outside the nesting budget.
+  const readOptions = { recursionLimit: 3 * module.rules.maxDepth + 2 };
   const methods = new Map(module.signatures.map(({ name }, index) => [name, index]));
   return async (name, input, signal, onItem) => {
     signal.throwIfAborted();

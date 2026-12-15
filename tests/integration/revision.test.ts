@@ -5,6 +5,36 @@ import { expect, test } from "vitest";
 import { goProject } from "../support/go-project.js";
 import { runNode } from "../support/process.js";
 
+test.each([false, true])("rejects stale imported constants after a Go edit (sibling %s)", async (sibling) => {
+  const { directory, put } = await goProject();
+  const source = "package fixture\nconst Version = 1\n";
+  await put("helper.go", "package fixture\n");
+  const reader = "func Current() int32 { return Version }\n";
+  await put("api.go", (sibling ? "package fixture\n" : source) + reader);
+  if (sibling) {
+    await put("version.go", source);
+  }
+  const file = sibling ? "./version.go" : "./api.go";
+  await put(
+    "entry.ts",
+    `import assert from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
+import { Version } from "${file}";
+import { Current } from "./api.go";
+
+assert.equal(await Current(), Version);
+const path = new URL("${file}", import.meta.url);
+const old = readFileSync(path, "utf8");
+writeFileSync(path, old.replace("Version = 1", "Version = 2"));
+await assert.rejects(Current(), /Go constants changed.*Restart Node/);
+writeFileSync(path, old + "\\n");
+assert.equal(await Current(), Version);
+`,
+  );
+  const result = runNode(["--import", "go-content-mapper/register", join(directory, "entry.ts")]);
+  expect(result.status, result.stdout + result.stderr).toBe(0);
+});
+
 test("rejects a cold worker built from changed Go sources and recovers on the next call", async () => {
   const { directory, put } = await goProject();
   await put("api.go", "package fixture\nfunc Value() int32 { return 42 }\n");

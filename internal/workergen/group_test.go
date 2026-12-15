@@ -155,11 +155,11 @@ func Read() []ID { return nil }
 	if err := json.Unmarshal(payload, &decoded); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := BuildGroup([]Entry{decoded}); err != nil {
+	if _, err := BuildGroup([]Entry{decoded}, workerTools(t)); err != nil {
 		t.Fatalf("round-trip changed a matching entry: %v", err)
 	}
 	write(t, root, "lib.go", strings.Replace(src, "= UserID", "= ProductID", 1))
-	if _, err := BuildGroup([]Entry{decoded}); err == nil || !strings.Contains(err.Error(), "contract changed") {
+	if _, err := BuildGroup([]Entry{decoded}, workerTools(t)); err == nil || !strings.Contains(err.Error(), "contract changed") {
 		t.Fatalf("expected stale scalar identity error, got %v", err)
 	}
 }

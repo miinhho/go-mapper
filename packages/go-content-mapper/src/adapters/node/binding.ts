@@ -6,6 +6,7 @@ import { sourceStampReader } from "../../compiler/sources.js";
 import { buildWorker, type WorkerArtifact } from "../../compiler/worker-build.js";
 import type { RuntimeMetadata } from "../../contract.js";
 import { bindCalls, createWorker, isIterator, type Observer } from "../../runtime/worker-session.js";
+import { checkConstants } from "./constants.js";
 
 const packages = new Map<string, Revision>();
 // Replaced workers remain reachable until their calls finish and cleanup settles.
@@ -24,6 +25,7 @@ class Revision {
 
   constructor(analysis: RuntimeRevision) {
     const { file, module, stamp } = analysis;
+    checkConstants(file, module.constantDigest);
     this.dependencies = module.dependencies;
     this.readStamp = sourceStampReader(file, this.dependencies);
     this.stamp = stamp;

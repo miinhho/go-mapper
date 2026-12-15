@@ -21,15 +21,16 @@ type Node struct {
   Document json.RawMessage
 }
 
-func Nodes(root Node) iter.Seq[Node] {
-  return func(yield func(Node) bool) { yield(root) }
+func Nodes(root Node, visit func(UserID, Node)) iter.Seq[Node] {
+  return func(yield func(Node) bool) { visit(Root, root); yield(root) }
 }
 `,
   );
   await put(
     "src/main.ts",
     `import assert from "node:assert/strict";
-import { Root, Nodes } from "./tree.go";
+import { Root, Nodes, type Node, type UserID } from "./tree.go";
+import type { FromGo } from "go-content-mapper/types";
 
 const leaf = { Children: null, Metadata: null, Document: null };
 const tree = {
@@ -38,7 +39,12 @@ const tree = {
   Document: new TextEncoder().encode(" [1.000] "),
 };
 let count = 0;
-for await (const node of Nodes(tree)) {
+const visits: FromGo<Node>[] = [];
+for await (const node of Nodes(tree, (id: FromGo<UserID>, value) => {
+  assert.equal(id, Root);
+  visits.push(value);
+})) {
+  assert.deepEqual(visits, [node]);
   assert.deepEqual(node, tree);
   assert.deepEqual(node.Children?.get(Root), leaf);
   count++;

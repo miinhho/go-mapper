@@ -157,6 +157,7 @@ test("hover shows the Go result and scalar names without exposing brand internal
     "report.go",
     `package fixture
 type State int32
+const Active State = 1
 func Save(s State) State { return s }
 type Summary struct { Rows int32 }
 type SummaryInput struct { Count uint64 }
@@ -165,13 +166,13 @@ func Again(s Summary) Summary { return s }
 func Other() SummaryInput { return SummaryInput{} }
 `,
   );
-  const text = `import { Analyze, Again, Other, Save } from "./report.go";
+  const text = `import { Analyze, Again, Other, Save, Active } from "./report.go";
 const report = await Analyze();
 const rows = report.Rows;
 const other = await Other();
 await Again({Rows: 42});
 await Again(report);
-const state = await Save(1);
+const state = await Save(Active);
 console.log(rows, other.Count, state);
 `;
   await put("entry.ts", text);
@@ -197,6 +198,7 @@ console.log(rows, other.Count, state);
     expect(await hover(3, "other")).toBe("const other: SummaryInput");
     expect(await hover(4, "Again")).toContain('Again(s: import("./report.go").Summary)');
     expect(await hover(6, "state")).toBe("const state: State");
+    expect(await hover(6, "Active")).toContain("const Active: Active");
   } finally {
     await rpc.close();
   }

@@ -97,13 +97,18 @@ func Render(source analyzer.File) Module {
 		writer.function(fn)
 	}
 	for _, item := range source.Constants {
-		writer.WriteString("export declare const ")
-		writer.name(item.Name, item.Object)
-		writer.WriteString(": " + item.Literal)
 		if item.Value.Kind != "" {
-			writer.WriteString(" & ")
+			writer.WriteString("type " + item.Name + " = " + item.Literal + " & ")
 			writer.mode = `"output"`
 			writer.writeType(item.Object.Type(), item.Value)
+			writer.WriteString(";\n")
+		}
+		writer.WriteString("export declare const ")
+		writer.name(item.Name, item.Object)
+		if item.Value.Kind == "" {
+			writer.WriteString(": " + item.Literal)
+		} else {
+			writer.WriteString(": " + item.Name)
 		}
 		writer.WriteString(";\n")
 	}

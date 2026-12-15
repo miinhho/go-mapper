@@ -110,7 +110,7 @@ func (b *Binding) InvokeStream(ctx context.Context, input protoreflect.Message, 
 		}
 		return ctx.Err()
 	}}
-	defer e.finish()
+	defer func() { _ = e.finish() }()
 	progress := b.stream.progress
 	e.callback = reflect.MakeFunc(b.stream.callback, func(args []reflect.Value) []reflect.Value {
 		more := e.yield(args)

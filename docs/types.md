@@ -2,7 +2,7 @@
 
 ## Return values and errors
 
-Calling an imported Go function returns a promise. A non-nil trailing
+For ordinary Go functions, the call returns a promise. A non-nil trailing
 `error` rejects the promise. On success, the mapper omits the error.
 If several values remain, destructure them in declaration order.
 
@@ -43,6 +43,77 @@ supplies it so Go can observe [cancellation](workers.md#call-deadlines).
 Pass variadic arguments separately. For example, call
 `func Sum(ctx context.Context, values ...int32) int32` with
 `await Sum(1, 2, 3)`. Calling `await Sum()` passes a nil slice.
+
+## Iterating over Go results
+
+Use `for await` when a Go function returns `iter.Seq[T]` or
+`iter.Seq2[T, error]`. Each iteration gives you one value. A non-nil error
+stops the loop and throws at the point where you read the next value.
+
+```go
+// src/events.go
+package events
+
+import (
+    "context"
+    "iter"
+    "time"
+)
+
+func Ticks(ctx context.Context) iter.Seq[string] {
+    return func(yield func(string) bool) {
+        ticker := time.NewTicker(time.Second)
+        defer ticker.Stop()
+        for {
+            select {
+            case <-ctx.Done():
+                return
+            case t := <-ticker.C:
+                if !yield(t.Format(time.RFC3339)) {
+                    return
+                }
+            }
+        }
+    }
+}
+```
+
+```ts
+import { Ticks } from "./events.go";
+
+let remaining = 3;
+for await (const time of Ticks()) {
+  console.log(time);
+  if (--remaining === 0) break;
+}
+```
+
+Breaking out of the loop cancels the Go context. Check `ctx.Done()` when
+waiting for an event and stop producing values when `yield` returns
+`false`. If you call `next()` yourself, call `return()` when you stop
+reading.
+
+A subscription can wait indefinitely for its next event. Once you receive
+a value, request the next one within the [call timeout](workers.md#call-deadlines)
+or the mapper cancels the subscription. Finish one read before starting
+another. Each worker can serve up to 15 simultaneous streams.
+
+## Reporting progress
+
+To report progress while a function runs, give it a parameter such as
+`progress func(int32)`. Pass a callback in the corresponding argument
+position in TypeScript.
+
+```ts
+const total = await ImportRows(rows, (count) => {
+  console.log(`Imported ${count} rows`);
+});
+```
+
+The mapper runs callbacks in order and waits for an asynchronous callback
+to finish before delivering the next update. If the callback throws or
+rejects, the call rejects and the worker cancels the Go context. Go cannot
+use a callback's return value.
 
 ## Numeric values
 

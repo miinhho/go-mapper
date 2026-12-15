@@ -12,11 +12,11 @@ import * as api from "./stream.go";
 const pid = await PID();
 ${script}`);
   const result = runNode(["--import", "go-content-mapper/register", join(directory, "entry.ts")]);
-  expect(result.status, result.stdout + result.stderr).toBe(0);
+  return result;
 }
 
 test("iterators preserve order and byte ownership across pauses and surface terminal errors", async () => {
-  await exercise(
+  const result = await exercise(
     `
 import (
   "errors"
@@ -58,10 +58,11 @@ assert.deepEqual(items, [0]);
 assert.equal(await PID(), pid);
 `,
   );
+  expect(result.status, result.stdout + result.stderr).toBe(0);
 });
 
 test("subscriptions leave room for calls and release the producer on break and worker exit", async () => {
-  await exercise(
+  const result = await exercise(
     `
 import (
   "context"
@@ -111,10 +112,11 @@ await waiting;
 assert.notEqual(await PID(), pid);
 `,
   );
+  expect(result.status, result.stdout + result.stderr).toBe(0);
 });
 
 test("progress callbacks finish in order before the result and a failed callback cancels Go", async () => {
-  await exercise(
+  const result = await exercise(
     `
 import "context"
 
@@ -148,4 +150,5 @@ await api.WaitStopped();
 assert.equal(await PID(), pid);
 `,
   );
+  expect(result.status, result.stdout + result.stderr).toBe(0);
 });

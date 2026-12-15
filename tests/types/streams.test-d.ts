@@ -12,6 +12,6 @@ test("progress items and final results have independent output types", () => {
     (label: string, progress: (item: int32) => void, ...rest: string[]) => Promise<int64>
   >();
   // @ts-expect-error the progress callback receives an int32
-  Report("label", (value: string) => {});
+  Report("label", (_value: string) => {});
   expectTypeOf(RequiresReply.unsupportedGoExport).toMatchTypeOf<string>();
 });

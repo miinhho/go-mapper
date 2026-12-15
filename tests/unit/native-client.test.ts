@@ -8,7 +8,9 @@ import { expect, test } from "vitest";
 interface Client {
   connect(): Promise<unknown>;
   send(method: number, input: Uint8Array): Promise<{ code: number; data: Buffer }>;
-  cancel(call: Promise<unknown>): void;
+  stream(method: number, input: Uint8Array, token: object): Promise<unknown>;
+  next(token: object): Promise<unknown>;
+  cancel(call: object): void;
   close(): void;
 }
 
@@ -70,6 +72,43 @@ test("cancel identifies a single promise and remains safe after settlement", asy
   } finally {
     client.close();
   }
+});
+
+test("a stream accepts one read at a time and cancels by token", async () => {
+  const client = open(randomUUID());
+  const token = {};
+  const input = Buffer.alloc(0);
+  try {
+    expect(() => Reflect.apply(client.stream, client, [1, input])).toThrow(TypeError);
+    const first = client.stream(1, input, token);
+    const duplicate = client.stream(1, input, token);
+    const concurrent = client.next(token);
+    client.cancel(token);
+    await Promise.all([
+      expect(first).rejects.toMatchObject({ code: "GM_CANCELED" }),
+      expect(duplicate).rejects.toMatchObject({ code: "GM_BUSY" }),
+      expect(concurrent).rejects.toMatchObject({ code: "GM_BUSY" }),
+    ]);
+    await expect(client.next(token)).rejects.toMatchObject({ code: "GM_CLOSED" });
+    await expect(client.stream(1, input, token)).rejects.toMatchObject({ code: "GM_DISCONNECTED" });
+  } finally {
+    client.close();
+  }
+});
+
+test("streams reserve a slot and input space for ordinary calls", async () => {
+  const client = open(randomUUID());
+  const input = Buffer.alloc(1 << 20);
+  const streams = Array.from({ length: 15 }, () => client.stream(1, input, {}));
+  const overflow = client.stream(1, Buffer.alloc(0), {});
+  const ordinary = client.send(1, Buffer.alloc(input.length + 1));
+  client.close();
+  await Promise.all([
+    ...streams.map((stream) => expect(stream).rejects.toMatchObject({ code: "GM_CLOSED" })),
+    expect(overflow).rejects.toMatchObject({ code: "GM_BUSY" }),
+    expect(ordinary).rejects.toMatchObject({ code: "GM_CLOSED" }),
+    expect(client.next({})).rejects.toMatchObject({ code: "GM_CLOSED" }),
+  ]);
 });
 
 test("canceling the backlog tail preserves every other completion and releases its budget", async () => {

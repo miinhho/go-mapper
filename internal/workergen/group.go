@@ -16,10 +16,11 @@ import (
 )
 
 type Entry struct {
-	File       string               `json:"file"`
-	Package    string               `json:"package"`
-	Schema     string               `json:"schema"`
-	Signatures []contract.Signature `json:"signatures"`
+	File           string               `json:"file"`
+	Package        string               `json:"package"`
+	Schema         string               `json:"schema"`
+	Signatures     []contract.Signature `json:"signatures"`
+	ConstantDigest string               `json:"constantDigest,omitempty"`
 }
 
 type Group struct {
@@ -104,6 +105,9 @@ func BuildGroup(entries []Entry) (Group, error) {
 // Check the public contract in dispatch order. Identical protobuf schemas
 // can hide differences such as int8 vs int32, or renamed Go functions.
 func (e Entry) check(result Module) error {
+	if e.ConstantDigest != result.ConstantDigest {
+		return fmt.Errorf("constant exports changed for %s in combined workspace; rebuild or isolate %s", e.Package, e.File)
+	}
 	expected, err := json.Marshal(e.Signatures)
 	if err != nil {
 		return err

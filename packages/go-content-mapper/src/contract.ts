@@ -24,6 +24,7 @@ export interface SourceDependencies {
 }
 
 export interface RuntimeMetadata extends WorkerModule {
+  constantDigest?: string;
   package: string;
   worker: string;
   workspace: string;

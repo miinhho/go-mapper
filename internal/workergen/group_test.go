@@ -36,7 +36,10 @@ func analyzeEntry(t *testing.T, path string) Entry {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Entry{path, result.Package, result.Schema, result.Signatures}
+	return Entry{
+		File: path, Package: result.Package, Schema: result.Schema,
+		Signatures: result.Signatures, ConstantDigest: result.ConstantDigest,
+	}
 }
 
 func TestGroupWorkspace(t *testing.T) {
@@ -44,6 +47,7 @@ func TestGroupWorkspace(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	const src = `package parser
 
+const Version = "stable"
 type Summary struct { Name string }
 func Parse(x Summary) Summary { return x }
 `
@@ -160,5 +164,28 @@ func TestGroupRejectsChangedSignature(t *testing.T) {
 	write(t, root, "lib.go", "package lib\nfunc Read() int8 {return 1}")
 	if _, err := BuildGroup([]Entry{entry}); err == nil || !strings.Contains(err.Error(), "contract changed") {
 		t.Fatalf("expected stale entry error, got %v", err)
+	}
+}
+
+func TestGroupRejectsChangedSiblingConstant(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOPROXY", "off")
+	for _, version := range []string{"v1.0.0", "v1.1.0"} {
+		write(t, root, version+"/go.mod", "module dep.test/lib\ngo 1.26.0\n")
+		write(t, root, version+"/lib.go", "package lib\nconst Version = \""+version+"\"\n")
+	}
+	module := func(name, version string) Entry {
+		write(t, root, name+"/go.mod", "module app.test/"+name+"\ngo 1.26.0\n"+
+			"require dep.test/lib "+version+"\nreplace dep.test/lib "+version+" => ../"+version+"\n")
+		write(t, root, name+"/version.go", "package app\nimport \"dep.test/lib\"\nconst Version = lib.Version\n")
+		return analyzeEntry(t, write(t, root, name+"/api.go", "package app\nfunc Read() string { return Version }\n"))
+	}
+	first := module("first", "v1.0.0")
+	second := module("second", "v1.1.0")
+	// The combined workspace selects v1.1.0 for both packages. Read's
+	// signature and the app sources stay unchanged.
+	if _, err := BuildGroup([]Entry{first, second}); err == nil || !strings.Contains(err.Error(), "constant exports changed for app.test/first") {
+		t.Fatalf("expected stale sibling constant error, got %v", err)
 	}
 }

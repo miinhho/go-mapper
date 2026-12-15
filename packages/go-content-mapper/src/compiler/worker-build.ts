@@ -70,6 +70,7 @@ function program(packages: readonly RuntimeRevision[]): Program {
     file,
     package: module.package,
     schema: module.schema,
+    constantDigest: module.constantDigest,
     signatures: module.signatures,
   }));
   const output = execFileSync(analyzer(), ["--worker-group"], {

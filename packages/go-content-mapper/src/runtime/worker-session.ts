@@ -83,12 +83,27 @@ function lifecycle(getBinary: Binary, connect: ClientFactory, native?: string, d
   return { start, stop, release, signal };
 }
 
+export type Observer = { signal: AbortSignal; yieldItem: (item: unknown) => Promise<void> };
+type Dispatch = (name: string, args: readonly unknown[], observer?: Observer) => Promise<unknown>;
+
+export function isIterator({ stream }: WorkerModule["signatures"][number]) {
+  return stream !== undefined && stream.callback === undefined;
+}
+
+export function bindCalls(module: WorkerModule, dispatch: Dispatch): Call {
+  const iterators = new Set(module.signatures.filter(isIterator).map(({ name }) => name));
+  return (name, args) =>
+    iterators.has(name)
+      ? subscription((signal, yieldItem) => dispatch(name, args, { signal, yieldItem }))
+      : dispatch(name, args);
+}
+
 function bindPackage(
   module: WorkerModule,
   worker: ReturnType<typeof lifecycle>,
   acquire?: Acquire,
   offset?: number,
-): Call {
+): Dispatch {
   if (!module.rules) {
     throw new Error("Missing Go type rules. Rebuild the Go worker assets.");
   }
@@ -105,38 +120,35 @@ function bindPackage(
     }),
   );
 
-  return (name, args) => {
+  return async (name, args, observer) => {
     const method = codecs.get(name);
     if (!method) {
-      return Promise.reject(new Error("Missing Go export " + name));
+      throw new Error("Missing Go export " + name);
     }
     const { key, codec, stream } = method;
 
-    async function run(signal?: AbortSignal, yieldItem?: (item: unknown) => Promise<void>) {
-      const release = acquire?.();
-      try {
-        const index = stream?.callback;
-        const callback = index === undefined ? yieldItem : args[index];
-        let consumer;
-        const decode = codec.decodeItem;
-        if (decode) {
-          if (typeof callback !== "function") {
-            throw new TypeError(name + " requires a progress callback");
-          }
-          consumer = { accept: (item: unknown) => callback(decode(item)), subscription: signal };
+    const signal = observer?.signal;
+    const release = acquire?.();
+    try {
+      const index = stream?.callback;
+      const callback = index === undefined ? observer?.yieldItem : args[index];
+      let consumer;
+      const decode = codec.decodeItem;
+      if (decode) {
+        if (typeof callback !== "function") {
+          throw new TypeError(name + " requires a progress callback");
         }
-        // Encode before yielding control to the startup promise.
-        const inputs = codec.encode(args);
-        const session = signal ? await withAbort(signal, worker.start) : await worker.start();
-        worker.signal.throwIfAborted();
-        const result = await invokeWorker(session, key, inputs, consumer);
-        return codec.decode(result);
-      } finally {
-        release?.();
+        consumer = { accept: (item: unknown) => callback(decode(item)), subscription: signal };
       }
+      // Encode before yielding control to the startup promise.
+      const inputs = codec.encode(args);
+      const session = signal ? await withAbort(signal, worker.start) : await worker.start();
+      worker.signal.throwIfAborted();
+      const result = await invokeWorker(session, key, inputs, consumer);
+      return codec.decode(result);
+    } finally {
+      release?.();
     }
-
-    return stream && stream.callback === undefined ? subscription(run) : run();
   };
 }
 
@@ -204,7 +216,7 @@ export function createWorkerGroup(getBinary: Binary, native?: string, defaults?:
       throw new Error("Overlapping Go worker methods");
     }
 
-    const call = bindPackage(
+    const dispatch = bindPackage(
       module,
       worker,
       () => {
@@ -215,6 +227,7 @@ export function createWorkerGroup(getBinary: Binary, native?: string, defaults?:
       },
       offset,
     );
+    const call = bindCalls(module, dispatch);
     module.signatures.forEach(({ name }, index) => {
       routes.set(String(offset + index), { name, offset, module });
     });

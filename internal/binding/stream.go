@@ -62,6 +62,7 @@ type emission struct {
 	mu       sync.Mutex
 	callback reflect.Value
 	send     func(reflect.Value) error
+	cancel   context.CancelFunc
 	err      error
 }
 
@@ -69,6 +70,7 @@ func (e *emission) finish() error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.send = nil
+	e.cancel = nil
 	return e.err
 }
 
@@ -85,6 +87,9 @@ func (e *emission) yield(args []reflect.Value) (more bool) {
 	defer func() {
 		if recover() != nil {
 			e.err = ResultError{fmt.Errorf("stream item encoding panicked")}
+		}
+		if e.err != nil && e.cancel != nil {
+			e.cancel()
 		}
 	}()
 	e.err = e.send(args[0])
@@ -110,8 +115,14 @@ func (b *Binding) InvokeStream(ctx context.Context, input protoreflect.Message, 
 		}
 		return ctx.Err()
 	}}
-	defer func() { _ = e.finish() }()
 	progress := b.stream.progress
+	if progress && b.HasContext() {
+		// A progress callback has no return value to signal failure. Wake
+		// a target waiting on ctx.Done while preserving the emission error.
+		ctx, e.cancel = context.WithCancel(ctx)
+		defer e.cancel()
+	}
+	defer func() { _ = e.finish() }()
 	e.callback = reflect.MakeFunc(b.stream.callback, func(args []reflect.Value) []reflect.Value {
 		more := e.yield(args)
 		if progress {

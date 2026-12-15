@@ -130,6 +130,11 @@ func Count(start int32, progress func(int32)) int32 {
   return start + 20
 }
 
+func Invalid(ctx context.Context, progress func(string)) {
+  progress(string([]byte{0xff}))
+  <-ctx.Done()
+}
+
 func Watch(ctx context.Context, progress func(int32)) {
   defer close(stopped)
   progress(1)
@@ -148,6 +153,7 @@ await Promise.all([10, 100].map(async start => {
   assert.deepEqual(seen, Array.from({ length: 20 }, (_, i) => start + i));
   assert.equal(result, start + 20);
 }));
+await assert.rejects(api.Invalid(() => {}), /invalid UTF-8/);
 await assert.rejects(api.Watch(() => { throw new Error("stop here"); }), /stop here/);
 await api.WaitStopped();
 assert.equal(await PID(), pid);

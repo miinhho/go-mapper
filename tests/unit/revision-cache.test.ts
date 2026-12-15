@@ -125,13 +125,27 @@ test("renaming a module keeps existing and new imports on one package worker", a
   expect(build).toHaveBeenCalledTimes(2);
 });
 
+test("an iterator selects its revision on first read after a reload", async () => {
+  const { call, put, analyze, build, remove } = await fixture(true);
+  const events = () => call("Run", []) as AsyncIterableIterator<unknown>;
+  const dormant = events();
+  await put("new.go", "package fixture\n");
+  await events().next();
+  await expect(dormant.next()).resolves.toEqual({ done: true, value: undefined });
+  expect(analyze).toHaveBeenCalledOnce();
+  expect(build).toHaveBeenCalledOnce();
+  expect(remove).not.toHaveBeenCalled();
+});
+
 test("an iterator import reports the original analysis error on reload", async () => {
   const { call, put, analyze, build } = await fixture(true);
   await put("new.go", "package fixture\n");
   analyze.mockImplementationOnce(() => {
     throw new Error("invalid Go source");
   });
-  expect(() => call("Run", [])).toThrow("invalid Go source");
+  await expect((call("Run", []) as AsyncIterableIterator<unknown>).next()).rejects.toThrow(
+    "invalid Go source",
+  );
   expect(build).not.toHaveBeenCalled();
 });
 
@@ -141,7 +155,9 @@ test("a deleted iterator fails before starting a worker", async () => {
   const updated = revision();
   updated.module.signatures = [];
   analyze.mockReturnValue(updated);
-  expect(() => call("Run", [])).toThrow("Go export changed: Run");
+  await expect((call("Run", []) as AsyncIterableIterator<unknown>).next()).rejects.toThrow(
+    "Go export changed: Run",
+  );
   expect(build).not.toHaveBeenCalled();
 });
 
@@ -152,6 +168,9 @@ test.each([true, false])("reload preserves the imported call shape (iterator %s)
   updated.module.rules.scalars = { string: { family: "string" } };
   updated.module.signatures[0].stream = iterator ? undefined : { item: { kind: "string" } };
   analyze.mockReturnValue(updated);
-  await expect(async () => call("Run", [])).rejects.toThrow("Go export changed: Run");
+  const invocation = call("Run", []);
+  await expect("next" in invocation ? invocation.next() : invocation).rejects.toThrow(
+    "Go export changed: Run",
+  );
   expect(build).not.toHaveBeenCalled();
 });

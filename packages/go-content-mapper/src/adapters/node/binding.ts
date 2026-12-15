@@ -5,15 +5,11 @@ import { analyzeRevision, type RuntimeRevision } from "../../compiler/analyze.js
 import { sourceStampReader } from "../../compiler/sources.js";
 import { buildWorker, type WorkerArtifact } from "../../compiler/worker-build.js";
 import type { RuntimeMetadata } from "../../contract.js";
-import { createWorker } from "../../runtime/worker-session.js";
+import { bindCalls, createWorker, isIterator, type Observer } from "../../runtime/worker-session.js";
 
 const packages = new Map<string, Revision>();
 // Replaced workers remain reachable until their calls finish and cleanup settles.
 const revisions = new Set<Revision>();
-
-function isIterator({ stream }: RuntimeMetadata["signatures"][number]) {
-  return stream !== undefined && stream.callback === undefined;
-}
 
 class Revision {
   private readonly worker: ReturnType<typeof createWorker>;
@@ -55,13 +51,13 @@ class Revision {
     return this.stamp === this.readStamp();
   }
 
-  call(file: string, name: string, args: readonly unknown[], iterator: boolean) {
+  call(file: string, name: string, args: readonly unknown[], observer?: Observer) {
     const current = this.exports.get(name);
-    if (current?.file !== file || current.iterator !== iterator) {
+    if (current?.file !== file || current.iterator !== (observer !== undefined)) {
       throw new Error("Go export changed: " + name);
     }
 
-    return this.worker.call(name, args);
+    return this.worker.call(name, args, observer);
   }
 
   async measureStartup() {
@@ -141,19 +137,7 @@ export function bind({ path, stamp, module }: { path: string; stamp: string; mod
   }
 
   const current = () => currentRevision(directory, file);
-  const iterators = new Set(module.signatures.filter(isIterator).map(({ name }) => name));
-  const call = (name: string, args: readonly unknown[]) => {
-    const iterator = iterators.has(name);
-    try {
-      return current().call(file, name, args, iterator);
-    } catch (error) {
-      if (iterator) {
-        throw error;
-      }
-      return Promise.reject(error);
-    }
-  };
-  call.measureStartup = async () => current().measureStartup();
-
-  return call;
+  // An unread iterator can outlive a reload. Select its revision on the first next().
+  const call = bindCalls(module, async (name, args, observer) => current().call(file, name, args, observer));
+  return Object.assign(call, { measureStartup: async () => current().measureStartup() });
 }

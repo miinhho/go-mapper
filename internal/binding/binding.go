@@ -60,9 +60,10 @@ func (fn Function) Compile(method protoreflect.MethodDescriptor) (*Binding, erro
 		}
 	}
 	for i, param := range fn.Params {
-		c, err := codec.CompileArgument(param, t.In(b.paramIndex(i)), b.input.Fields().Get(i))
+		index := b.paramIndex(i)
+		c, err := codec.CompileArgument(param, t.In(index), b.input.Fields().Get(i))
 		if err != nil {
-			return nil, fmt.Errorf("parameter %d: %w", i+1, err)
+			return nil, fmt.Errorf("parameter %d: %w", index-b.paramOffset+1, err)
 		}
 		b.params = append(b.params, c)
 	}
@@ -169,11 +170,12 @@ func (b *Binding) invoke(ctx context.Context, input protoreflect.Message, stream
 		args[0] = reflect.ValueOf(ctx)
 	}
 	for i, param := range b.params {
+		index := b.paramIndex(i)
 		value, err := param.Decode(input)
 		if err != nil {
-			return nil, ArgumentError{fmt.Errorf("argument %d: %w", i+1, err)}
+			return nil, ArgumentError{fmt.Errorf("argument %d: %w", index-b.paramOffset+1, err)}
 		}
-		args[b.paramIndex(i)] = value
+		args[index] = value
 	}
 
 	if stream != nil && b.stream.progress {

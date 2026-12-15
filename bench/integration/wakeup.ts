@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
-import type { createWorker } from "../../packages/go-content-mapper/dist/runtime/worker-session.js";
 import type { Report } from "../core/report.ts";
 import { command } from "../core/runner.ts";
+import type { openPrebuilt } from "./calls.ts";
 
-type Worker = ReturnType<typeof createWorker>;
+type Worker = ReturnType<typeof openPrebuilt>;
 
 // Linux reports user and system CPU in clock ticks, including all worker threads.
 // The command name in field 2 can contain spaces and parentheses.

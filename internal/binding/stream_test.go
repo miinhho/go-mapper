@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"iter"
+	"net/netip"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -67,6 +69,59 @@ func TestIteratorCancelDuringYield(t *testing.T) {
 	})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
+	}
+}
+
+func TestFailedProgressCancelsTarget(t *testing.T) {
+	target := func(ctx context.Context, report func(string)) error {
+		report(string([]byte{0xff}))
+		if !errors.Is(ctx.Err(), context.Canceled) {
+			t.Fatal("failed progress did not cancel the function context")
+		}
+		report("ignored")
+		return ctx.Err()
+	}
+	sig := contract.Signature{
+		Context: true,
+		Stream:  &contract.Stream{Item: contract.Value{Kind: "string"}, Callback: new(0)},
+		Result:  contract.Value{Kind: "void"},
+	}
+	b, err := (Function{sig, target}).Compile(method(t, sig))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = b.InvokeStream(t.Context(), b.NewRequest(), func(*dynamicpb.Message) error {
+		t.Fatal("unexpected progress item")
+		return nil
+	})
+	var invalid ResultError
+	if !errors.As(err, &invalid) || !strings.Contains(err.Error(), "invalid UTF-8") {
+		t.Fatalf("expected the first conversion failure, got %v", err)
+	}
+	if t.Context().Err() != nil {
+		t.Fatal("canceled the parent request context")
+	}
+}
+
+func TestProgressArgumentPosition(t *testing.T) {
+	target := func(context.Context, func(int32), netip.Addr) { t.Fatal("target received invalid address") }
+	sig := contract.Signature{
+		Context: true,
+		Params:  []contract.Value{{Kind: "text"}},
+		Stream:  &contract.Stream{Item: contract.Value{Kind: "int32"}, Callback: new(0)},
+		Result:  contract.Value{Kind: "void"},
+	}
+	desc := method(t, sig)
+	b, err := (Function{sig, target}).Compile(desc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := b.NewRequest()
+	request.Set(desc.Input().Fields().Get(0), protoreflect.ValueOfString("invalid"))
+	_, err = b.InvokeStream(t.Context(), request, func(*dynamicpb.Message) error { return nil })
+	var invalid ArgumentError
+	if !errors.As(err, &invalid) || !strings.HasPrefix(err.Error(), "argument 2:") {
+		t.Fatalf("expected the public argument index after the callback, got %v", err)
 	}
 }
 

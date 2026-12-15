@@ -1,10 +1,29 @@
 import { expectTypeOf, test } from "vitest";
 import type { int32, int64 } from "go-content-mapper/types";
-import { Changes, Events, Report, RequiresReply } from "./streams.go";
+import { Changes, Events, Report, RequiresReply, Scan } from "./streams.go";
 
 test("iterators expose only the yielded values", () => {
   expectTypeOf(Changes()).toEqualTypeOf<AsyncIterable<int64 | null>>();
   expectTypeOf(Events()).toEqualTypeOf<AsyncIterable<int32>>();
+});
+
+test("callbacks and iteration infer every argument from the Go declaration", () => {
+  const items = Scan(
+    () => {},
+    "path",
+    (done, total, file) => {
+      expectTypeOf(done).toEqualTypeOf<int32>();
+      expectTypeOf(total).toEqualTypeOf<int32>();
+      expectTypeOf(file).toEqualTypeOf<string | null>();
+    },
+  );
+  expectTypeOf(items).toEqualTypeOf<AsyncIterable<int64>>();
+  Scan(
+    () => {},
+    "path",
+    // @ts-expect-error The final callback argument can be null.
+    (_done, _total, _file: string) => {},
+  );
 });
 
 test("progress items and final results have independent output types", () => {

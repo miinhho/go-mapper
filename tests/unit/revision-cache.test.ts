@@ -27,7 +27,7 @@ async function fixture(iterator = false) {
   };
   if (iterator) {
     module.rules.scalars = { string: { family: "string" } };
-    module.signatures[0].stream = { item: { kind: "string" } };
+    module.signatures[0].iterator = { kind: "string" };
   }
   const revision = () => ({
     file: path,
@@ -166,7 +166,7 @@ test.each([true, false])("reload preserves the imported call shape (iterator %s)
   await put("new.go", "package fixture\n");
   const updated = revision();
   updated.module.rules.scalars = { string: { family: "string" } };
-  updated.module.signatures[0].stream = iterator ? undefined : { item: { kind: "string" } };
+  updated.module.signatures[0].iterator = iterator ? undefined : { kind: "string" };
   analyze.mockReturnValue(updated);
   const invocation = call("Run", []);
   await expect("next" in invocation ? invocation.next() : invocation).rejects.toThrow(

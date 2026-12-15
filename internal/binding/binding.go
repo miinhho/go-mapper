@@ -18,15 +18,21 @@ type Function struct {
 	Target any
 }
 
+type parameter struct {
+	value    codec.Codec
+	callback *outputBinding
+}
+
 type Binding struct {
 	input, output protoreflect.MessageDescriptor
-	params        []codec.Codec
+	params        []parameter
 	paramOffset   int
 	call          func([]reflect.Value) []reflect.Value
 	results       []codec.Codec
 	tuple         protoreflect.FieldDescriptor
 	hasError      bool
-	stream        *streamBinding
+	callbacks     int
+	iterator      *outputBinding
 }
 
 func (fn Function) Compile(method protoreflect.MethodDescriptor) (*Binding, error) {
@@ -43,46 +49,49 @@ func (fn Function) Compile(method protoreflect.MethodDescriptor) (*Binding, erro
 		}
 		b.paramOffset = 1
 	}
-	count := len(fn.Params) + b.paramOffset
-	if fn.Stream != nil && fn.Stream.Callback != nil {
-		count++
-	}
-	if t.IsVariadic() != fn.Variadic || t.NumIn() != count || b.input.Fields().Len() != len(fn.Params) {
+	if t.IsVariadic() != fn.Variadic || t.NumIn() != len(fn.Params)+b.paramOffset {
 		return nil, fmt.Errorf("inconsistent parameters")
 	}
 	if fn.Variadic {
 		b.call = target.CallSlice
 	}
 
-	if fn.Stream != nil {
-		if err := b.compileStream(t, fn.Stream); err != nil {
-			return nil, err
-		}
-	}
+	outputs := fn.Outputs()
+	b.params = make([]parameter, len(fn.Params))
 	for i, param := range fn.Params {
-		index := b.paramIndex(i)
-		c, err := codec.CompileArgument(param, t.In(index), b.input.Fields().Get(i))
-		if err != nil {
-			return nil, fmt.Errorf("parameter %d: %w", index-b.paramOffset+1, err)
+		typ := t.In(i + b.paramOffset)
+		var err error
+		if param.Kind == "callback" {
+			b.params[i].callback, err = b.compileOutput(typ, outputs[b.callbacks], b.callbacks, false)
+			b.callbacks++
+		} else {
+			field := b.input.Fields().ByNumber(protoreflect.FieldNumber(i + 1))
+			b.params[i].value, err = codec.CompileArgument(param, typ, field)
 		}
-		b.params = append(b.params, c)
+		if err != nil {
+			return nil, fmt.Errorf("parameter %d: %w", i+1, err)
+		}
 	}
-
-	if err := b.compileResults(t, fn.Result); err != nil {
+	if b.input.Fields().Len() != len(fn.Params)-b.callbacks {
+		return nil, fmt.Errorf("inconsistent input fields")
+	}
+	if fn.Iterator != nil {
+		if t.NumOut() == 0 || t.Out(0).Kind() != reflect.Func || t.Out(0).NumIn() != 1 || t.Out(0).NumOut() != 0 {
+			return nil, fmt.Errorf("expected iterator")
+		}
+		var err error
+		b.iterator, err = b.compileOutput(t.Out(0).In(0), outputs[b.callbacks], b.callbacks, true)
+		if err != nil {
+			return nil, fmt.Errorf("iterator: %w", err)
+		}
+	}
+	if err := b.compileResults(t, fn.Result, len(outputs)); err != nil {
 		return nil, err
 	}
 	return b, nil
 }
 
-func (b *Binding) paramIndex(i int) int {
-	index := i + b.paramOffset
-	if b.stream != nil && b.stream.progress && index >= b.stream.index {
-		index++
-	}
-	return index
-}
-
-func (b *Binding) compileResults(t reflect.Type, result contract.Value) error {
+func (b *Binding) compileResults(t reflect.Type, result contract.Value, outputs int) error {
 	count := t.NumOut()
 	if count > 0 && t.Out(count-1) == reflect.TypeFor[error]() {
 		b.hasError = true
@@ -90,15 +99,12 @@ func (b *Binding) compileResults(t reflect.Type, result contract.Value) error {
 	}
 
 	fields := b.output.Fields()
-	finalFields := fields.Len()
-	if b.stream != nil {
-		finalFields--
-		if !b.stream.progress {
-			if count != 1 {
-				return fmt.Errorf("expected one iterator result")
-			}
-			count--
+	finalFields := fields.Len() - outputs
+	if b.iterator != nil {
+		if count != 1 {
+			return fmt.Errorf("expected one iterator result")
 		}
+		count--
 	}
 	if count == 0 && result.Kind == "void" && finalFields == 0 {
 		return nil
@@ -158,11 +164,7 @@ func (b *Binding) invoke(ctx context.Context, input protoreflect.Message, stream
 		return nil, ArgumentError{fmt.Errorf("unexpected input message")}
 	}
 
-	count := len(b.params) + b.paramOffset
-	if stream != nil && b.stream.progress {
-		count++
-	}
-	args := make([]reflect.Value, count)
+	args := make([]reflect.Value, len(b.params)+b.paramOffset)
 	if b.HasContext() {
 		if ctx == nil {
 			return nil, ArgumentError{fmt.Errorf("missing request context")}
@@ -170,36 +172,21 @@ func (b *Binding) invoke(ctx context.Context, input protoreflect.Message, stream
 		args[0] = reflect.ValueOf(ctx)
 	}
 	for i, param := range b.params {
-		index := b.paramIndex(i)
-		value, err := param.Decode(input)
+		index := i + b.paramOffset
+		if param.callback != nil {
+			args[index] = stream.callback(param.callback)
+			continue
+		}
+		value, err := param.value.Decode(input)
 		if err != nil {
-			return nil, ArgumentError{fmt.Errorf("argument %d: %w", index-b.paramOffset+1, err)}
+			return nil, ArgumentError{fmt.Errorf("argument %d: %w", i+1, err)}
 		}
 		args[index] = value
 	}
 
-	if stream != nil && b.stream.progress {
-		args[b.stream.index] = stream.callback
-	}
-	results := b.call(args)
-	if stream != nil && b.stream.progress {
-		if err := stream.finish(); err != nil {
-			return nil, err
-		}
-	}
-	if b.hasError {
-		if last := results[len(results)-1]; !last.IsNil() {
-			return nil, last.Interface().(error)
-		}
-	}
-	if stream != nil && !b.stream.progress {
-		if results[0].IsNil() {
-			return nil, ResultError{fmt.Errorf("nil iterator")}
-		}
-		results[0].Call([]reflect.Value{stream.callback})
-		if err := stream.finish(); err != nil {
-			return nil, err
-		}
+	results, err := b.callTarget(args, stream)
+	if err != nil {
+		return nil, err
 	}
 	output := dynamicpb.NewMessage(b.output)
 	var destination protoreflect.Message = output
@@ -216,4 +203,29 @@ func (b *Binding) invoke(ctx context.Context, input protoreflect.Message, stream
 		}
 	}
 	return output, nil
+}
+
+func (b *Binding) callTarget(args []reflect.Value, stream *emission) (results []reflect.Value, err error) {
+	if stream != nil {
+		defer func() {
+			// A target may return context.Canceled in response to a failed callback.
+			// Keep the original error and detach retained callbacks even on panic.
+			if failure := stream.finish(); failure != nil {
+				err = failure
+			}
+		}()
+	}
+	results = b.call(args)
+	if b.hasError {
+		if last := results[len(results)-1]; !last.IsNil() {
+			return nil, last.Interface().(error)
+		}
+	}
+	if b.iterator != nil && stream.failure() == nil {
+		if results[0].IsNil() {
+			return nil, ResultError{fmt.Errorf("nil iterator")}
+		}
+		results[0].Call([]reflect.Value{stream.callback(b.iterator)})
+	}
+	return results, nil
 }

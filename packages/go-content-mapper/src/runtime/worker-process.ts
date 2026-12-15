@@ -9,7 +9,7 @@ export type WorkerClient = (
   name: string,
   args: Record<string, unknown>,
   signal: AbortSignal,
-  onItem?: (value: unknown) => Promise<void>,
+  onItem?: (output: string, value: unknown) => Promise<void>,
 ) => Promise<unknown>;
 export type ClientFactory = (client: NativeClient) => WorkerClient;
 

@@ -86,8 +86,8 @@ function lifecycle(getBinary: Binary, connect: ClientFactory, native?: string, d
 export type Observer = { signal: AbortSignal; yieldItem: (item: unknown) => Promise<void> };
 type Dispatch = (name: string, args: readonly unknown[], observer?: Observer) => Promise<unknown>;
 
-export function isIterator({ stream }: WorkerModule["signatures"][number]) {
-  return stream !== undefined && stream.callback === undefined;
+export function isIterator({ iterator }: WorkerModule["signatures"][number]) {
+  return iterator !== undefined;
 }
 
 export function bindCalls(module: WorkerModule, dispatch: Dispatch): Call {
@@ -96,6 +96,30 @@ export function bindCalls(module: WorkerModule, dispatch: Dispatch): Call {
     iterators.has(name)
       ? subscription((signal, yieldItem) => dispatch(name, args, { signal, yieldItem }))
       : dispatch(name, args);
+}
+
+function bindOutputs(
+  name: string,
+  outputs: ReturnType<typeof compileSignature>["outputs"],
+  args: readonly unknown[],
+  observer?: Observer,
+) {
+  if (!outputs.length) {
+    return undefined;
+  }
+  const handlers = new Map<string, { iterator: boolean; accept(item: unknown): unknown }>();
+  for (const [index, { argument, decode }] of outputs.entries()) {
+    const iterator = argument === undefined;
+    const callback = iterator ? observer?.yieldItem : args[argument];
+    if (typeof callback !== "function") {
+      if (iterator) {
+        throw new TypeError(name + " requires an iterator");
+      }
+      throw new TypeError(name + " requires a callback at argument " + (argument + 1));
+    }
+    handlers.set("output" + index, { iterator, accept: (item) => callback(...decode(item)) });
+  }
+  return { outputs: handlers, subscription: observer?.signal };
 }
 
 function bindPackage(
@@ -113,10 +137,7 @@ function bindPackage(
   const codecs = new Map(
     module.signatures.map((signature, index) => {
       const key = offset === undefined ? signature.name : String(offset + index);
-      return [
-        signature.name,
-        { key, stream: signature.stream, codec: compileSignature(signature, module.rules) },
-      ] as const;
+      return [signature.name, { key, codec: compileSignature(signature, module.rules) }] as const;
     }),
   );
 
@@ -125,23 +146,14 @@ function bindPackage(
     if (!method) {
       throw new Error("Missing Go export " + name);
     }
-    const { key, codec, stream } = method;
+    const { key, codec } = method;
 
     const signal = observer?.signal;
     const release = acquire?.();
     try {
-      const index = stream?.callback;
-      const callback = index === undefined ? observer?.yieldItem : args[index];
-      let consumer;
-      const decode = codec.decodeItem;
-      if (decode) {
-        if (typeof callback !== "function") {
-          throw new TypeError(name + " requires a progress callback");
-        }
-        consumer = { accept: (item: unknown) => callback(decode(item)), subscription: signal };
-      }
-      // Encode before yielding control to the startup promise.
+      // Capture arguments and callbacks before yielding to worker startup.
       const inputs = codec.encode(args);
+      const consumer = bindOutputs(name, codec.outputs, args, observer);
       const session = signal ? await withAbort(signal, worker.start) : await worker.start();
       worker.signal.throwIfAborted();
       const result = await invokeWorker(session, key, inputs, consumer);

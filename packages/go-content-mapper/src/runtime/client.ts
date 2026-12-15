@@ -48,7 +48,11 @@ export function protobufClient(module: WorkerModule, native: NativeClient, offse
         if (!onItem || !token) {
           throw new Error("Unexpected stream item for " + name);
         }
-        await onItem(Object.hasOwn(message, "item") ? message.item : undefined);
+        const output = message.output as { case?: string; value?: unknown } | undefined;
+        if (!output?.case) {
+          throw new Error("Missing stream output for " + name);
+        }
+        await onItem(output.case, output.value);
         signal.throwIfAborted();
         pending = native.next(token);
       }
@@ -64,7 +68,7 @@ export function protobufClient(module: WorkerModule, native: NativeClient, offse
 }
 
 interface Consumer {
-  accept(item: unknown): unknown;
+  outputs: ReadonlyMap<string, { iterator: boolean; accept(item: unknown): unknown }>;
   // An event subscription can wait indefinitely while next() is pending.
   subscription?: AbortSignal;
 }
@@ -106,14 +110,18 @@ export async function invokeWorker(
 
   const onItem =
     consumer &&
-    (async (item: unknown) => {
+    (async (key: string, item: unknown) => {
+      const output = consumer.outputs.get(key);
+      if (!output) {
+        throw new Error("Unknown stream output " + key + " for " + name);
+      }
       timer ??= setTimeout(timeout, session.callTimeoutMs).unref();
       timer.refresh();
-      if (!consumer.subscription) {
+      if (!output.iterator) {
         timer.ref();
       }
       try {
-        await withAbort(signal, () => consumer.accept(item));
+        await withAbort(signal, () => output.accept(item));
       } catch (error) {
         // Callback errors can also have a code. Only transport errors retire a worker.
         deadline.abort(error);

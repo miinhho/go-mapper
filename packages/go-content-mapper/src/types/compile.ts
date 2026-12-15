@@ -1,17 +1,11 @@
-import { compileValue } from "./codec.js";
-import type { RuntimeRules, Signature } from "./signature.js";
+import { compileValue, type Codec } from "./codec.js";
+import type { RuntimeRules, Signature, Value, ValueType } from "./signature.js";
 import { checkedObject, Path, present } from "./validation.js";
 
-function compileResult(result: Signature["result"], rules: RuntimeRules) {
-  if (result.kind === "void") {
-    return undefined;
-  }
+type Slots = { value: ValueType }[];
 
-  if (result.kind !== "tuple") {
-    return compileValue(result, rules).decode;
-  }
-
-  const slots = result.fields.map(({ value }, index) => ({
+function compileSlots(fields: Slots, rules: RuntimeRules) {
+  const slots = fields.map(({ value }, index) => ({
     key: "field" + index,
     decode: compileValue(value, rules).decode,
   }));
@@ -27,24 +21,49 @@ function compileResult(result: Signature["result"], rules: RuntimeRules) {
   };
 }
 
-export function compileSignature({ name, params, result, variadic, stream }: Signature, rules: RuntimeRules) {
-  const callback = stream?.callback;
-  const inputs = params.map((param, i) => {
-    // The callback occupies a TypeScript argument but has no request field.
-    const index = callback !== undefined && i >= callback ? i + 1 : i;
-    return {
-      codec: compileValue(param, rules),
-      key: "arg" + i,
-      index,
-      path: "argument " + (index + 1),
-    };
-  });
+// A oneof must distinguish an emitted null from a missing output. Only a
+// single non-nullable value can occupy its own oneof field directly.
+function compileOutput(fields: Slots, rules: RuntimeRules) {
+  if (fields.length === 1 && !rules.nullable.includes(fields[0].value.kind)) {
+    const { decode } = compileValue(fields[0].value, rules);
+    return (value: unknown) => [decode(value, new Path("Go stream item"))];
+  }
+  const decode = compileSlots(fields, rules);
+  return (value: unknown) => decode(value, new Path("Go stream item"));
+}
+
+export function compileSignature(
+  { name, params, result, variadic, iterator }: Signature,
+  rules: RuntimeRules,
+) {
+  const inputs: { codec: Codec; key: string; index: number; path: string }[] = [];
+  const outputs: { argument?: number; decode: (value: unknown) => Value[] }[] = [];
+  for (const [index, param] of params.entries()) {
+    if (param.kind === "callback") {
+      outputs.push({ argument: index, decode: compileOutput(param.fields ?? [], rules) });
+    } else {
+      inputs.push({
+        codec: compileValue(param, rules),
+        key: "arg" + index,
+        index,
+        path: "argument " + (index + 1),
+      });
+    }
+  }
+  if (iterator) {
+    outputs.push({ decode: compileOutput([{ value: iterator }], rules) });
+  }
   const rest = variadic ? inputs.pop() : undefined;
-  const fixed = inputs.length + (callback === undefined ? 0 : 1);
-  const decodeItem = stream && compileValue(stream.item, rules).decode;
-  const decodeResult = compileResult(result, rules);
+  const fixed = params.length - (rest ? 1 : 0);
+  const decodeResult =
+    result.kind === "void"
+      ? undefined
+      : result.kind === "tuple"
+        ? compileSlots(result.fields, rules)
+        : compileValue(result, rules).decode;
 
   return {
+    outputs,
     encode(args: readonly unknown[]): Record<string, unknown> {
       if (args.length < fixed || (!rest && args.length > fixed)) {
         throw new TypeError(
@@ -69,8 +88,6 @@ export function compileSignature({ name, params, result, variadic, stream }: Sig
 
       return message;
     },
-
-    decodeItem: decodeItem && ((value: unknown) => decodeItem(value, new Path("Go stream item"))),
 
     decode(value: unknown) {
       return decodeResult?.(value, new Path("Go worker result"));

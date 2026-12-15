@@ -27,6 +27,9 @@ func Schema(functions []contract.Signature) (string, error) {
 		method := fmt.Sprintf("Call%d", i)
 		request := &descriptorpb.DescriptorProto{Name: proto.String(method + "Request")}
 		for index, value := range fn.Params {
+			if value.Kind == "callback" {
+				continue
+			}
 			arg, err := messages.field(file, fmt.Sprintf("arg%d", index), int32(index+1), value)
 			if err != nil {
 				return "", err
@@ -46,11 +49,25 @@ func Schema(functions []contract.Signature) (string, error) {
 			}
 			response.Field = []*descriptorpb.FieldDescriptorProto{result}
 		}
-		if fn.Stream != nil {
-			item, err := messages.field(file, "item", 2, fn.Stream.Item)
+		outputs := fn.Outputs()
+		if len(outputs) > 0 {
+			response.OneofDecl = []*descriptorpb.OneofDescriptorProto{{Name: proto.String("output")}}
+		}
+		for n, output := range outputs {
+			var value contract.Value
+			if output.Wrapped() {
+				value.Kind = "struct"
+				for _, arg := range output.Values {
+					value.Fields = append(value.Fields, contract.Field{Value: arg})
+				}
+			} else {
+				value = output.Values[0]
+			}
+			item, err := messages.field(file, fmt.Sprintf("output%d", n), int32(n+2), value)
 			if err != nil {
 				return "", err
 			}
+			item.OneofIndex = proto.Int32(0)
 			response.Field = append(response.Field, item)
 		}
 		file.MessageType = append(file.MessageType, request, response)

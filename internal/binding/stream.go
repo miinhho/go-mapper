@@ -13,122 +13,183 @@ import (
 	"github.com/miinhho/go-mapper/internal/contract"
 )
 
-type streamBinding struct {
-	progress bool
-	index    int
+type outputBinding struct {
 	callback reflect.Type
-	item     codec.Codec
+	wrapper  protoreflect.FieldDescriptor
+	values   []codec.Codec
+	iterator bool
 }
 
-func (b *Binding) Streaming() bool { return b.stream != nil }
+func (b *Binding) Streaming() bool { return b.callbacks != 0 || b.iterator != nil }
 
-func (b *Binding) compileStream(t reflect.Type, spec *contract.Stream) error {
-	s := &streamBinding{progress: spec.Callback != nil}
-	if s.progress {
-		if *spec.Callback < 0 || *spec.Callback >= t.NumIn()-b.paramOffset {
-			return fmt.Errorf("invalid progress callback index")
-		}
-		s.index = *spec.Callback + b.paramOffset
-		s.callback = t.In(s.index)
-		if s.callback.Kind() != reflect.Func || s.callback.IsVariadic() || s.callback.NumIn() != 1 || s.callback.NumOut() != 0 {
-			return fmt.Errorf("expected progress callback func(T)")
-		}
-	} else {
-		if t.NumOut() == 0 || t.Out(0).Kind() != reflect.Func || t.Out(0).NumIn() != 1 || t.Out(0).NumOut() != 0 {
-			return fmt.Errorf("expected iterator")
-		}
-		s.callback = t.Out(0).In(0)
-		if s.callback.Kind() != reflect.Func || s.callback.IsVariadic() || s.callback.NumOut() != 1 || s.callback.Out(0) != reflect.TypeFor[bool]() ||
-			(s.callback.NumIn() != 1 && (s.callback.NumIn() != 2 || s.callback.In(1) != reflect.TypeFor[error]())) {
-			return fmt.Errorf("invalid iterator yield signature")
-		}
+func (b *Binding) compileOutput(callback reflect.Type, spec contract.Output, index int, iterator bool) (*outputBinding, error) {
+	if callback.Kind() != reflect.Func || callback.IsVariadic() {
+		return nil, fmt.Errorf("expected non-variadic callback")
 	}
-	field := b.output.Fields().ByNumber(2)
-	if field == nil {
-		return fmt.Errorf("missing stream item field")
+	if iterator {
+		if callback.NumOut() != 1 || callback.Out(0) != reflect.TypeFor[bool]() ||
+			(callback.NumIn() != 1 && (callback.NumIn() != 2 || callback.In(1) != reflect.TypeFor[error]())) {
+			return nil, fmt.Errorf("invalid iterator yield signature")
+		}
+	} else if callback.NumIn() != len(spec.Values) || callback.NumOut() != 0 {
+		return nil, fmt.Errorf("expected callback with %d arguments and no results", len(spec.Values))
 	}
-	item, err := codec.Compile(spec.Item, s.callback.In(0), field)
-	if err != nil {
-		return fmt.Errorf("stream item: %w", err)
+
+	field := b.output.Fields().ByNumber(protoreflect.FieldNumber(index + 2))
+	if field == nil || field.ContainingOneof() == nil || field.ContainingOneof().Name() != "output" {
+		return nil, fmt.Errorf("missing output %d", index)
 	}
-	s.item = item
-	b.stream = s
-	return nil
+	out := &outputBinding{callback: callback, iterator: iterator}
+	if spec.Wrapped() {
+		if field.Kind() != protoreflect.MessageKind || field.Message().Fields().Len() != len(spec.Values) {
+			return nil, fmt.Errorf("inconsistent output wrapper")
+		}
+		out.wrapper = field
+	}
+	for i, value := range spec.Values {
+		if out.wrapper != nil {
+			field = out.wrapper.Message().Fields().ByNumber(protoreflect.FieldNumber(i + 1))
+		}
+		c, err := codec.Compile(value, callback.In(i), field)
+		if err != nil {
+			return nil, fmt.Errorf("output argument %d: %w", i+1, err)
+		}
+		out.values = append(out.values, c)
+	}
+	return out, nil
 }
 
-// A progress callback may run concurrently or be retained by user code.
-// Serialize writes and detach the emitter before returning a final response.
+func (out *outputBinding) prepare(desc protoreflect.MessageDescriptor, args []reflect.Value) (item *dynamicpb.Message, err error) {
+	if out.iterator && len(args) == 2 && !args[1].IsNil() {
+		return nil, args[1].Interface().(error)
+	}
+	defer func() {
+		if recover() != nil {
+			err = ResultError{fmt.Errorf("stream item encoding panicked")}
+		}
+	}()
+	item = dynamicpb.NewMessage(desc)
+	var message protoreflect.Message = item
+	if out.wrapper != nil {
+		// Select the output even for a zero-argument callback or a nil item.
+		message = message.Mutable(out.wrapper).Message()
+	}
+	for i, c := range out.values {
+		if err := c.Encode(message, args[i]); err != nil {
+			return nil, ResultError{fmt.Errorf("output argument %d: %w", i+1, err)}
+		}
+	}
+	return item, nil
+}
+
+// All callbacks and the iterator share one writer. A callback retained after
+// the call ends must no longer hold the request or reach the transport.
 type emission struct {
-	mu       sync.Mutex
-	callback reflect.Value
-	send     func(reflect.Value) error
-	cancel   context.CancelFunc
-	err      error
+	mu     sync.Mutex
+	active sync.WaitGroup
+	closed bool
+	output protoreflect.MessageDescriptor
+	ctx    context.Context
+	send   func(*dynamicpb.Message) error
+	cancel context.CancelFunc
+	err    error
+}
+
+func (e *emission) callback(out *outputBinding) reflect.Value {
+	return reflect.MakeFunc(out.callback, func(args []reflect.Value) []reflect.Value {
+		more := e.yield(out, args)
+		if out.iterator {
+			return []reflect.Value{reflect.ValueOf(more)}
+		}
+		return nil
+	})
+}
+
+func (e *emission) failure() error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.err
 }
 
 func (e *emission) finish() error {
 	e.mu.Lock()
-	defer e.mu.Unlock()
-	e.send = nil
-	e.cancel = nil
-	return e.err
-}
-
-func (e *emission) yield(args []reflect.Value) (more bool) {
+	e.closed = true
+	e.mu.Unlock()
+	// No new callbacks can start. Keep the writer alive for those encoding
+	// their arguments when the target returned.
+	e.active.Wait()
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.send == nil || e.err != nil {
+	e.ctx = nil
+	e.send = nil
+	e.cancel = nil
+	err := e.err
+	e.err = nil
+	return err
+}
+
+func (e *emission) yield(out *outputBinding, args []reflect.Value) bool {
+	e.mu.Lock()
+	if e.closed || e.err != nil {
+		e.mu.Unlock()
 		return false
 	}
-	if len(args) == 2 && !args[1].IsNil() {
-		e.err = args[1].Interface().(error)
+	e.active.Add(1)
+	e.mu.Unlock()
+	defer e.active.Done()
+
+	// MarshalText can invoke another callback on the same call.
+	var item *dynamicpb.Message
+	err := e.ctx.Err()
+	if err == nil {
+		item, err = out.prepare(e.output, args)
+	}
+
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.err != nil {
 		return false
 	}
-	defer func() {
-		if recover() != nil {
-			e.err = ResultError{fmt.Errorf("stream item encoding panicked")}
-		}
-		if e.err != nil && e.cancel != nil {
+	if err == nil {
+		err = e.deliver(item)
+	}
+	if err != nil {
+		e.err = err
+		if e.cancel != nil {
 			e.cancel()
 		}
-	}()
-	e.err = e.send(args[0])
+	}
 	return e.err == nil
 }
 
-// InvokeStream borrows each item until emit returns. The iterator may reuse
-// its buffers immediately after yield, so emit must consume them synchronously.
+func (e *emission) deliver(item *dynamicpb.Message) (err error) {
+	defer func() {
+		if recover() != nil {
+			err = ResultError{fmt.Errorf("stream item delivery panicked")}
+		}
+	}()
+	if err := e.ctx.Err(); err != nil {
+		return err
+	}
+	if err := e.send(item); err != nil {
+		return err
+	}
+	return e.ctx.Err()
+}
+
+// InvokeStream borrows each item until emit returns. The producer may reuse
+// its buffers immediately afterwards, so emit must consume them synchronously.
 func (b *Binding) InvokeStream(ctx context.Context, input protoreflect.Message, emit func(*dynamicpb.Message) error) (*dynamicpb.Message, error) {
 	if !b.Streaming() || ctx == nil || emit == nil {
 		return nil, ArgumentError{fmt.Errorf("expected stream, context and emitter")}
 	}
-	e := &emission{send: func(v reflect.Value) error {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		output := dynamicpb.NewMessage(b.output)
-		if err := b.stream.item.Encode(output, v); err != nil {
-			return ResultError{err}
-		}
-		if err := emit(output); err != nil {
-			return err
-		}
-		return ctx.Err()
-	}}
-	progress := b.stream.progress
-	if progress && b.HasContext() {
-		// A progress callback has no return value to signal failure. Wake
-		// a target waiting on ctx.Done while preserving the emission error.
+	e := &emission{output: b.output, send: emit}
+	if b.callbacks > 0 && b.HasContext() {
+		// A callback has no return value to signal failure. Wake a target
+		// waiting on ctx.Done while preserving the original emission error.
 		ctx, e.cancel = context.WithCancel(ctx)
 		defer e.cancel()
 	}
-	defer func() { _ = e.finish() }()
-	e.callback = reflect.MakeFunc(b.stream.callback, func(args []reflect.Value) []reflect.Value {
-		more := e.yield(args)
-		if progress {
-			return nil
-		}
-		return []reflect.Value{reflect.ValueOf(more)}
-	})
+	e.ctx = ctx
 	return b.invoke(ctx, input, e)
 }

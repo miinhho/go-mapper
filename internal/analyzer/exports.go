@@ -139,7 +139,7 @@ func analyzeFunction(pkg *Package, object *types.Func) (Function, error) {
 		if err != nil {
 			return Function{}, fmt.Errorf("iterator item: %w", err)
 		}
-		fn.Stream = &contract.Stream{Item: value}
+		fn.Iterator = &value
 		fn.Result = contract.Value{Kind: "void"}
 	} else {
 		fn.Result, err = walk.results(sig.Results(), qualifier)
@@ -157,18 +157,19 @@ func analyzeFunction(pkg *Package, object *types.Func) (Function, error) {
 			continue
 		}
 
-		if callback, ok := types.Unalias(param.Type()).(*types.Signature); ok {
-			if fn.Stream != nil {
-				return Function{}, fmt.Errorf("only one iterator or progress callback per function is supported")
+		if callback, ok := param.Type().Underlying().(*types.Signature); ok {
+			if callback.Variadic() || callback.Results().Len() != 0 {
+				return Function{}, fmt.Errorf("parameter #%d: callbacks must have fixed parameters and no results", i+1)
 			}
-			if callback.Variadic() || callback.Params().Len() != 1 || callback.Results().Len() != 0 {
-				return Function{}, fmt.Errorf("parameter #%d: progress callback must have signature func(T)", i+1)
+			wire := contract.Value{Kind: "callback"}
+			for j := range callback.Params().Len() {
+				value, err := walk.visit(callback.Params().At(j).Type(), qualifier)
+				if err != nil {
+					return Function{}, fmt.Errorf("parameter #%d callback argument #%d: %w", i+1, j+1, err)
+				}
+				wire.Fields = append(wire.Fields, contract.Field{Value: value})
 			}
-			value, err := walk.visit(callback.Params().At(0).Type(), qualifier)
-			if err != nil {
-				return Function{}, fmt.Errorf("progress item: %w", err)
-			}
-			fn.Stream = &contract.Stream{Item: value, Callback: new(len(fn.Params))}
+			fn.Params = append(fn.Params, wire)
 			continue
 		}
 		wire, err := walk.visit(param.Type(), qualifier)

@@ -18,4 +18,12 @@ func Report(ctx context.Context, label string, progress func(int32), rest ...str
 	return 1, ctx.Err()
 }
 
+func Scan(start func(), prefix string, report func(done, total int32, file *string)) iter.Seq[int64] {
+	return func(yield func(int64) bool) {
+		start()
+		report(0, 1, &prefix)
+		yield(1)
+	}
+}
+
 func RequiresReply(func(int32) bool) {}

@@ -8,14 +8,36 @@ type Signature struct {
 	Variadic bool    `json:"variadic,omitempty"`
 	Params   []Value `json:"params"`
 	Result   Value   `json:"result"`
-	Stream   *Stream `json:"stream,omitempty"`
+	Iterator *Value  `json:"iterator,omitempty"`
 	File     string  `json:"file,omitempty"`
 }
 
-type Stream struct {
-	Item Value `json:"item"`
-	// Callback is the public parameter index. Iterators have no callback.
-	Callback *int `json:"callback,omitempty"`
+// Output describes one arm of the response oneof. Callback arguments
+// share a frame so they are delivered together, even when all are nil.
+type Output struct {
+	Values []Value
+}
+
+func (o Output) Wrapped() bool {
+	return len(o.Values) != 1 || o.Values[0].Nullable()
+}
+
+// Outputs are numbered in declaration order, with iterator items last.
+func (s Signature) Outputs() []Output {
+	var outputs []Output
+	for _, param := range s.Params {
+		if param.Kind == "callback" {
+			values := make([]Value, len(param.Fields))
+			for i, field := range param.Fields {
+				values[i] = field.Value
+			}
+			outputs = append(outputs, Output{Values: values})
+		}
+	}
+	if s.Iterator != nil {
+		outputs = append(outputs, Output{Values: []Value{*s.Iterator}})
+	}
+	return outputs
 }
 
 type Value struct {

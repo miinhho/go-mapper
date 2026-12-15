@@ -9,12 +9,21 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/dynamicpb"
 
 	"github.com/miinhho/go-mapper/internal/contract"
 )
+
+func callback(values ...contract.Value) contract.Value {
+	param := contract.Value{Kind: "callback"}
+	for _, value := range values {
+		param.Fields = append(param.Fields, contract.Field{Value: value})
+	}
+	return param
+}
 
 func TestIteratorStopsOnError(t *testing.T) {
 	fail := errors.New("iterator failure")
@@ -26,8 +35,8 @@ func TestIteratorStopsOnError(t *testing.T) {
 		}, nil
 	}
 	sig := contract.Signature{
-		Stream: &contract.Stream{Item: contract.Value{Kind: "string"}},
-		Result: contract.Value{Kind: "void"},
+		Iterator: &contract.Value{Kind: "string"},
+		Result:   contract.Value{Kind: "void"},
 	}
 	desc := method(t, sig)
 	b, err := (Function{sig, target}).Compile(desc)
@@ -55,9 +64,9 @@ func TestIteratorCancelDuringYield(t *testing.T) {
 		}
 	}
 	sig := contract.Signature{
-		Context: true,
-		Stream:  &contract.Stream{Item: contract.Value{Kind: "int32"}},
-		Result:  contract.Value{Kind: "void"},
+		Context:  true,
+		Iterator: &contract.Value{Kind: "int32"},
+		Result:   contract.Value{Kind: "void"},
 	}
 	b, err := (Function{sig, target}).Compile(method(t, sig))
 	if err != nil {
@@ -83,7 +92,7 @@ func TestFailedProgressCancelsTarget(t *testing.T) {
 	}
 	sig := contract.Signature{
 		Context: true,
-		Stream:  &contract.Stream{Item: contract.Value{Kind: "string"}, Callback: new(0)},
+		Params:  []contract.Value{callback(contract.Value{Kind: "string"})},
 		Result:  contract.Value{Kind: "void"},
 	}
 	b, err := (Function{sig, target}).Compile(method(t, sig))
@@ -107,8 +116,7 @@ func TestProgressArgumentPosition(t *testing.T) {
 	target := func(context.Context, func(int32), netip.Addr) { t.Fatal("target received invalid address") }
 	sig := contract.Signature{
 		Context: true,
-		Params:  []contract.Value{{Kind: "text"}},
-		Stream:  &contract.Stream{Item: contract.Value{Kind: "int32"}, Callback: new(0)},
+		Params:  []contract.Value{callback(contract.Value{Kind: "int32"}), {Kind: "text"}},
 		Result:  contract.Value{Kind: "void"},
 	}
 	desc := method(t, sig)
@@ -125,6 +133,181 @@ func TestProgressArgumentPosition(t *testing.T) {
 	}
 }
 
+func TestCallbacksAndIteratorShareOutputOrder(t *testing.T) {
+	number := contract.Value{Kind: "int32"}
+	optional := contract.Value{Kind: "pointer", Element: &number}
+	sig := contract.Signature{
+		Params:   []contract.Value{callback(), number, callback(number, optional), callback(optional)},
+		Result:   contract.Value{Kind: "void"},
+		Iterator: &optional,
+	}
+	var retained func()
+	target := func(start func(), n int32, pair func(int32, *int32), optional func(*int32)) iter.Seq[*int32] {
+		retained = start
+		start()
+		return func(yield func(*int32) bool) {
+			pair(n, nil)
+			optional(nil)
+			if yield(nil) {
+				yield(&n)
+			}
+		}
+	}
+	desc := method(t, sig)
+	b, err := (Function{sig, target}).Compile(desc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := b.NewRequest()
+	req.Set(desc.Input().Fields().ByNumber(2), protoreflect.ValueOfInt32(7))
+	oneof := desc.Output().Oneofs().ByName("output")
+	var fields []protoreflect.FieldNumber
+	_, err = b.InvokeStream(t.Context(), req, func(msg *dynamicpb.Message) error {
+		field := msg.WhichOneof(oneof)
+		if field == nil {
+			t.Fatal("missing output")
+		}
+		fields = append(fields, field.Number())
+		payload := msg.Get(field).Message()
+		slots := payload.Descriptor().Fields()
+		switch len(fields) {
+		case 1:
+			if slots.Len() != 0 {
+				t.Fatal("expected a zero-argument callback")
+			}
+		case 2:
+			if payload.Get(slots.ByNumber(1)).Int() != 7 || payload.Has(slots.ByNumber(2)) {
+				t.Fatalf("pair = %v", payload)
+			}
+		case 3, 4:
+			if payload.Has(slots.ByNumber(1)) {
+				t.Fatalf("expected nil, got %v", payload)
+			}
+		case 5:
+			if payload.Get(slots.ByNumber(1)).Int() != 7 {
+				t.Fatalf("iterator item = %v", payload)
+			}
+		}
+		return nil
+	})
+	retained()
+	if err != nil || !slices.Equal(fields, []protoreflect.FieldNumber{2, 3, 4, 5, 5}) {
+		t.Fatalf("outputs = %v, error = %v", fields, err)
+	}
+}
+
+func TestFailedCallbackStopsAllOutputs(t *testing.T) {
+	number := contract.Value{Kind: "int32"}
+	sig := contract.Signature{
+		Context:  true,
+		Params:   []contract.Value{callback(), callback(number)},
+		Iterator: &number,
+		Result:   contract.Value{Kind: "void"},
+	}
+	target := func(ctx context.Context, start func(), report func(int32)) iter.Seq[int32] {
+		start()
+		if ctx.Err() == nil {
+			t.Fatal("target still active")
+		}
+		report(7)
+		return func(func(int32) bool) { t.Fatal("iterator started after callback failure") }
+	}
+	b, err := (Function{sig, target}).Compile(method(t, sig))
+	if err != nil {
+		t.Fatal(err)
+	}
+	failure := errors.New("disconnected")
+	sends := 0
+	_, err = b.InvokeStream(t.Context(), b.NewRequest(), func(*dynamicpb.Message) error {
+		sends++
+		return failure
+	})
+	if !errors.Is(err, failure) || sends != 1 {
+		t.Fatalf("sends = %d, error = %v", sends, err)
+	}
+}
+
+type streamNote struct{ report func() }
+
+func (n streamNote) MarshalText() ([]byte, error) {
+	n.report()
+	return []byte("note"), nil
+}
+
+func (*streamNote) UnmarshalText([]byte) error { return nil }
+
+func TestReentrantCallbackDuringMarshal(t *testing.T) {
+	sig := contract.Signature{
+		Params: []contract.Value{callback(contract.Value{Kind: "text"}), callback()},
+		Result: contract.Value{Kind: "void"},
+	}
+	target := func(send func(streamNote), report func()) {
+		send(streamNote{report: report})
+	}
+	desc := method(t, sig)
+	b, err := (Function{sig, target}).Compile(desc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oneof := desc.Output().Oneofs().ByName("output")
+	var fields []protoreflect.FieldNumber
+	_, err = b.InvokeStream(t.Context(), b.NewRequest(), func(message *dynamicpb.Message) error {
+		fields = append(fields, message.WhichOneof(oneof).Number())
+		return nil
+	})
+	if err != nil || !slices.Equal(fields, []protoreflect.FieldNumber{3, 2}) {
+		t.Fatalf("outputs = %v, error = %v", fields, err)
+	}
+	failure := errors.New("nested callback failed")
+	sends := 0
+	_, err = b.InvokeStream(t.Context(), b.NewRequest(), func(*dynamicpb.Message) error {
+		sends++
+		return failure
+	})
+	if !errors.Is(err, failure) || sends != 1 {
+		t.Fatalf("sends = %d, error = %v", sends, err)
+	}
+}
+
+func TestFinishWaitsForActiveMarshal(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		started := make(chan struct{})
+		resume := make(chan struct{})
+		target := func(send func(streamNote)) {
+			go send(streamNote{report: func() {
+				close(started)
+				<-resume
+			}})
+			<-started
+		}
+		sig := contract.Signature{
+			Params: []contract.Value{callback(contract.Value{Kind: "text"})},
+			Result: contract.Value{Kind: "void"},
+		}
+		b, err := (Function{sig, target}).Compile(method(t, sig))
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		sends := 0
+		go func() {
+			_, err := b.InvokeStream(t.Context(), b.NewRequest(), func(*dynamicpb.Message) error {
+				sends++
+				return nil
+			})
+			done <- err
+		}()
+		synctest.Wait()
+		if len(done) != 0 {
+			t.Error("target completed while a callback was still encoding")
+		}
+		close(resume)
+		if err := <-done; err != nil || sends != 1 {
+			t.Fatalf("sends = %d, error = %v", sends, err)
+		}
+	})
+}
+
 func TestProgressLifetime(t *testing.T) {
 	var retained func(int32)
 	target := func(ctx context.Context, first int32, send func(int32), last int32) (string, error) {
@@ -139,8 +322,7 @@ func TestProgressLifetime(t *testing.T) {
 	number := contract.Value{Kind: "int32"}
 	sig := contract.Signature{
 		Context: true,
-		Params:  []contract.Value{number, number},
-		Stream:  &contract.Stream{Item: number, Callback: new(1)},
+		Params:  []contract.Value{number, callback(number), number},
 		Result:  contract.Value{Kind: "string"},
 	}
 	desc := method(t, sig)

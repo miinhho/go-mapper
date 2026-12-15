@@ -11,9 +11,12 @@ test.each(["prebuilt", "esbuild"])("%s preserves iterator and progress bindings"
 
 import "iter"
 
-func Events(prefix string) iter.Seq[string] {
+func Events(start func(), prefix string, progress func(current, total int32)) iter.Seq[string] {
+  start()
   return func(yield func(string) bool) {
+    progress(0, 2)
     if yield(prefix + "1") {
+      progress(1, 2)
       yield(prefix + "2")
     }
   }
@@ -31,7 +34,12 @@ func Process(prefix string, progress func(string)) string {
     `import { Events, Process } from "./api.go";
 
 const events: string[] = [];
-for await (const event of Events("event-")) {
+const stream = Events(
+  () => events.push("start"),
+  "event-",
+  (current, total) => events.push(current + "/" + total),
+);
+for await (const event of stream) {
   events.push(event);
 }
 const progress: string[] = [];
@@ -56,7 +64,7 @@ console.log(JSON.stringify({ events, progress, result }));
   }
   const args = mode === "prebuilt" ? ["--import", "go-content-mapper/prebuilt"] : [];
   expect(JSON.parse(project.run([...args, "dist/main.js"]))).toEqual({
-    events: ["event-1", "event-2"],
+    events: ["start", "0/2", "event-1", "1/2", "event-2"],
     progress: ["job-1", "job-2"],
     result: "job-done",
   });

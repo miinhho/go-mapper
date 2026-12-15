@@ -96,7 +96,6 @@ func (w *moduleWriter) function(fn analyzer.Function) {
 		first = 1
 	}
 	names := paramNames(sig.Params(), first)
-	input := 0
 	for i := range names {
 		if i > 0 {
 			w.WriteString(", ")
@@ -112,16 +111,22 @@ func (w *moduleWriter) function(fn analyzer.Function) {
 			w.WriteString(names[i])
 		}
 		w.WriteString(": ")
-		if fn.Stream != nil && fn.Stream.Callback != nil && *fn.Stream.Callback == i {
+		wire := fn.Params[i]
+		if wire.Kind == "callback" {
+			params := param.Type().Underlying().(*types.Signature).Params()
 			w.mode = `"output"`
-			w.WriteString("(item: ")
-			w.writeType(param.Type().Underlying().(*types.Signature).Params().At(0).Type(), fn.Stream.Item)
+			w.WriteString("(")
+			for j, name := range paramNames(params, 0) {
+				if j > 0 {
+					w.WriteString(", ")
+				}
+				w.WriteString(name + ": ")
+				w.writeType(params.At(j).Type(), wire.Fields[j].Value)
+			}
 			w.WriteString(") => void")
 			w.mode = ""
 			continue
 		}
-		wire := fn.Params[input]
-		input++
 		if rest {
 			w.WriteString("globalThis.Array<")
 			w.writeType(param.Type().(*types.Slice).Elem(), *wire.Element)
@@ -131,10 +136,10 @@ func (w *moduleWriter) function(fn analyzer.Function) {
 		}
 	}
 	w.mode = `"output"`
-	if fn.Stream != nil && fn.Stream.Callback == nil {
+	if fn.Iterator != nil {
 		w.WriteString("): globalThis.AsyncIterable<")
 		seq := types.Unalias(sig.Results().At(0).Type()).(*types.Named)
-		w.writeType(seq.TypeArgs().At(0), fn.Stream.Item)
+		w.writeType(seq.TypeArgs().At(0), *fn.Iterator)
 		w.WriteString(">;\n")
 		return
 	}

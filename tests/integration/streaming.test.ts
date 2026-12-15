@@ -118,6 +118,56 @@ assert.notEqual(await PID(), pid);
   expect(result.status, result.stdout + result.stderr).toBe(0);
 });
 
+test("mixed outputs preserve nil, zero, ordering and cancellation across calls", async () => {
+  const result = await exercise(
+    `
+import (
+  "context"
+  "iter"
+)
+
+func Scan(ctx context.Context, start func(), label string, report func(int32, bool, *string), note func(*string)) iter.Seq[*string] {
+  start()
+  return func(yield func(*string) bool) {
+    report(0, false, nil)
+    note(nil)
+    if !yield(nil) { return }
+    report(1, true, &label)
+    note(&label)
+    if !yield(&label) { return }
+    if label == "stop" { <-ctx.Done() }
+  }
+}
+`,
+    `
+const scan = async (label) => {
+  const seen = [];
+  const items = api.Scan(
+    () => seen.push("start"),
+    label,
+    async (...args) => {
+      await Promise.resolve();
+      seen.push(args);
+    },
+    item => seen.push(["note", item])
+  );
+  assert.deepEqual(seen, []);
+  for await (const value of items) seen.push(["item", value]);
+  assert.deepEqual(seen, ["start", [0, false, null], ["note", null], ["item", null],
+    [1, true, label], ["note", label], ["item", label]]);
+};
+await Promise.all([scan("a"), scan("b")]);
+const failure = new Error("callback failed");
+const failed = api.Scan(() => {}, "stop", n => { if (n) throw failure; }, () => {})[Symbol.asyncIterator]();
+assert.equal((await failed.next()).value, null);
+await assert.rejects(failed.next(), error => error === failure);
+await scan("recovered");
+assert.equal(await PID(), pid);
+`,
+  );
+  expect(result.status, result.stdout + result.stderr).toBe(0);
+});
+
 test("progress callbacks finish in order before the result and a failed callback cancels Go", async () => {
   const result = await exercise(
     `

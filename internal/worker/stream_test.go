@@ -62,7 +62,7 @@ func nextFrame(t *testing.T, c *calls) completion {
 }
 
 func TestStreamRetriesBeforeReusingItemBuffer(t *testing.T) {
-	sig := contract.Signature{Name: "Read", Result: contract.Value{Kind: "void"}, Stream: &contract.Stream{Item: contract.Value{Kind: "bytes"}}}
+	sig := contract.Signature{Name: "Read", Result: contract.Value{Kind: "void"}, Iterator: &contract.Value{Kind: "bytes"}}
 	c, req := startStream(t, sig, func() iter.Seq[[]byte] {
 		return func(yield func([]byte) bool) {
 			buf := []byte{1}
@@ -112,7 +112,7 @@ func TestStreamRetriesBeforeReusingItemBuffer(t *testing.T) {
 }
 
 func TestDisconnectDuringYield(t *testing.T) {
-	sig := contract.Signature{Name: "Watch", Context: true, Result: contract.Value{Kind: "void"}, Stream: &contract.Stream{Item: contract.Value{Kind: "int32"}}}
+	sig := contract.Signature{Name: "Watch", Context: true, Result: contract.Value{Kind: "void"}, Iterator: &contract.Value{Kind: "int32"}}
 	stopped := make(chan bool, 1)
 	c, req := startStream(t, sig, func(ctx context.Context) iter.Seq[int32] {
 		return func(yield func(int32) bool) {
@@ -135,7 +135,7 @@ func TestDisconnectDuringYield(t *testing.T) {
 }
 
 func TestDisconnectBetweenLoanAndCommit(t *testing.T) {
-	sig := contract.Signature{Name: "Watch", Result: contract.Value{Kind: "void"}, Stream: &contract.Stream{Item: contract.Value{Kind: "int32"}}}
+	sig := contract.Signature{Name: "Watch", Result: contract.Value{Kind: "void"}, Iterator: &contract.Value{Kind: "int32"}}
 	stopped := make(chan bool, 1)
 	c, req := startStream(t, sig, func() iter.Seq[int32] {
 		return func(yield func(int32) bool) {
@@ -161,15 +161,18 @@ func TestDisconnectBetweenLoanAndCommit(t *testing.T) {
 
 func TestProgressAndResultUseSeparateFrames(t *testing.T) {
 	kind := contract.Value{Kind: "int32"}
-	index := 0
-	sig := contract.Signature{Name: "Work", Result: kind, Stream: &contract.Stream{Item: kind, Callback: &index}}
-	c, _ := startStream(t, sig, func(report func(int32)) int32 {
+	progress := contract.Value{Kind: "callback", Fields: []contract.Field{{Value: kind}}}
+	sig := contract.Signature{Name: "Work", Result: kind, Params: []contract.Value{{Kind: "callback"}, progress}}
+	c, _ := startStream(t, sig, func(start func(), report func(int32)) int32 {
+		start()
 		report(7)
 		return 8
 	})
-	for i, code := range []uint32{ipc.ReplyItem, 0} {
+	// Empty callback, scalar callback, then the final return value.
+	frames := [][]byte{{0x12, 0}, {0x18, 7}, {0x08, 8}}
+	for i, code := range []uint32{ipc.ReplyItem, ipc.ReplyItem, 0} {
 		out := new(streamRequest)
-		if err := c.send(nextFrame(t, c), out); err != nil || out.code != code || len(out.loan) == 0 {
+		if err := c.send(nextFrame(t, c), out); err != nil || out.code != code || !bytes.Equal(out.loan, frames[i]) {
 			t.Fatalf("frame %d: code %d, data %x, error %v", i, out.code, out.loan, err)
 		}
 	}

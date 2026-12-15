@@ -1,6 +1,7 @@
 package codec
 
 import (
+	"errors"
 	"math"
 	"reflect"
 	"strings"
@@ -55,6 +56,22 @@ func TestDynamicValues(t *testing.T) {
 		if _, err := roundTrip(invalid); err == nil {
 			t.Fatalf("accepted invalid dynamic result %T", invalid)
 		}
+	}
+	leaf := map[string]any{}
+	pair := []any{leaf, leaf}
+	used := contract.MaxRecursiveRecords - 2
+	if _, err := writeDynamic(pair, encodePath{budget: &expansion{records: used}}); !errors.Is(err, errExpansion) {
+		t.Fatalf("shared dynamic objects should count separately, got %v", err)
+	}
+	wide := []any{nil, nil}
+	if _, err := writeDynamic([]any{wide, wide}, encodePath{budget: &expansion{slots: contract.MaxRecursiveSlots - 5}}); !errors.Is(err, errSlots) {
+		t.Fatalf("shared nulls: %v", err)
+	}
+	if _, err := writeDynamic(map[string]any{"a": "x"}, encodePath{budget: &expansion{bytes: contract.MaxRecursiveBytes - 1}}); !errors.Is(err, errBytes) {
+		t.Fatalf("string key and value: %v", err)
+	}
+	if got, err := roundTrip(pair); err != nil || !reflect.DeepEqual(got, pair) {
+		t.Fatalf("shared dynamic objects = %#v, %v", got, err)
 	}
 	const max = 1<<53 - 1
 	for _, tc := range []struct{ input, want any }{

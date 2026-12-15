@@ -5,7 +5,14 @@ import { compileSignature } from "../../packages/go-content-mapper/src/types/com
 
 const echo = compileSignature(
   { name: "Echo", params: [{ kind: "dynamic" }], result: { kind: "dynamic" } },
-  { maxDepth: 128, scalars: {}, nullable: ["dynamic"] },
+  {
+    maxDepth: 128,
+    maxRecursiveSlots: 262144,
+    maxRecursiveBytes: 67108864,
+    maxRecursiveRecords: 65536,
+    scalars: {},
+    nullable: ["dynamic"],
+  },
 );
 
 test("dynamic data preserves prototype keys, fractions, signed zero and shared subtrees", () => {
@@ -64,4 +71,42 @@ test("dynamic conversion detects cycles, limits depth, and reads getters once", 
   ]);
   expect(echo.decode(arg0)).toEqual({ key: 1 });
   expect(reads).toBe(1);
+});
+
+test("shared arrays and objects consume the same budget across arguments", () => {
+  const value = { kind: "dynamic" } as const;
+  const codec = compileSignature(
+    { name: "Pair", params: [value, value], result: value },
+    {
+      maxDepth: 128,
+      maxRecursiveSlots: 262144,
+      maxRecursiveBytes: 67108864,
+      maxRecursiveRecords: 3,
+      scalars: {},
+      nullable: ["dynamic"],
+    },
+  );
+  const leaf = {};
+  const pair = [leaf, leaf];
+  expect(() => codec.encode([pair, leaf])).toThrow("argument 2 exceeds 3 recursive records");
+  expect(codec.decode(codec.encode([pair, null]).arg0)).toStrictEqual(pair);
+});
+
+test("dynamic records charge shared array slots and text including map keys", () => {
+  const value = { kind: "dynamic" } as const;
+  const codec = compileSignature(
+    { name: "Echo", params: [value], result: value },
+    {
+      maxDepth: 128,
+      maxRecursiveRecords: 10,
+      maxRecursiveSlots: 5,
+      maxRecursiveBytes: 3,
+      scalars: {},
+      nullable: ["dynamic"],
+    },
+  );
+  const wide = [null, null];
+  expect(() => codec.encode([[wide, wide]])).toThrow("fields and collection entries");
+  expect(() => codec.encode([{ a: "abc" }])).toThrow("bytes of text");
+  expect(() => codec.encode([{ a: "ab" }])).not.toThrow();
 });

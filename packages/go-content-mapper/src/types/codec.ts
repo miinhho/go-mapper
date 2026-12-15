@@ -78,7 +78,7 @@ export function compileValue(type: ValueType, rules: RuntimeRules): Codec {
   function required(type: ValueType): Codec {
     switch (type.kind) {
       case "dynamic":
-        return dynamic;
+        return dynamic(rules);
       case "ref": {
         const record = active.get(type.ref);
         if (!record) {

@@ -16,6 +16,10 @@ func Parse(data map[string]any) any {
 func Bad(reason string) any {
     switch reason {
     case "overflow": return uint64(1 << 53)
+    case "shared":
+        var tree any = map[string]any{}
+        for range 16 { tree = []any{tree, tree} }
+        return tree
     case "cycle":
         result := make([]any, 1)
         result[0] = result
@@ -46,6 +50,10 @@ assert.match(Reader.unsupportedGoExport, /unsupported Go type/);
 await assert.rejects(Echo({ value: 1n }), /argument 1/);
 await assert.rejects(Echo(2 ** 53), /safe integer/);
 await assert.rejects(Bad("overflow"), /safe integer/);
+let tree: DynamicValue = [];
+for (let i = 0; i < 16; i++) { tree = { left: tree, right: tree }; }
+await assert.rejects(Echo(tree), /recursive records/);
+await assert.rejects(Bad("shared"), /recursive records/);
 await assert.rejects(Bad("cycle"), /levels of nesting/);
 await assert.rejects(Bad("bytes"), /unsupported dynamic Go value/);
 assert.equal(await Echo(Number.MAX_SAFE_INTEGER), Number.MAX_SAFE_INTEGER);

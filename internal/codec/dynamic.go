@@ -27,8 +27,8 @@ func compileDynamic(target reflect.Type, field protoreflect.FieldDescriptor) (co
 			}
 			return nil
 		},
-		encode: func(value reflect.Value, depth int) (protoreflect.Value, error) {
-			result, err := writeDynamic(value.Interface(), depth)
+		encode: func(value reflect.Value, path encodePath) (protoreflect.Value, error) {
+			result, err := writeDynamic(value.Interface(), path)
 			if err != nil {
 				return protoreflect.Value{}, err
 			}
@@ -102,9 +102,14 @@ func readDynamic(msg protoreflect.Message, depth int) (any, error) {
 
 // structpb.NewValue also accepts []byte and json.Number, which would silently
 // turn into base64 strings or rounded doubles. Check each concrete type first.
-func writeDynamic(input any, depth int) (*structpb.Value, error) {
+func writeDynamic(input any, path encodePath) (*structpb.Value, error) {
 	switch value := input.(type) {
-	case nil, bool, string:
+	case nil, bool:
+		return structpb.NewValue(value)
+	case string:
+		if err := path.countBytes(len(value)); err != nil {
+			return nil, err
+		}
 		return structpb.NewValue(value)
 	case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64:
 		n := reflect.ValueOf(value).Convert(reflect.TypeFor[float64]()).Float()
@@ -116,12 +121,18 @@ func writeDynamic(input any, depth int) (*structpb.Value, error) {
 		if value == nil {
 			return structpb.NewNullValue(), nil
 		}
-		if depth >= contract.MaxValueDepth {
+		if path.depth >= contract.MaxValueDepth {
 			return nil, errDepth
+		}
+		if err := path.countRecord(); err != nil {
+			return nil, err
+		}
+		if err := path.countSlots(len(value)); err != nil {
+			return nil, err
 		}
 		items := make([]*structpb.Value, len(value))
 		for i, item := range value {
-			entry, err := writeDynamic(item, depth+1)
+			entry, err := writeDynamic(item, path.child())
 			if err != nil {
 				return nil, fmt.Errorf("element %d: %w", i, err)
 			}
@@ -132,15 +143,24 @@ func writeDynamic(input any, depth int) (*structpb.Value, error) {
 		if value == nil {
 			return structpb.NewNullValue(), nil
 		}
-		if depth >= contract.MaxValueDepth {
+		if path.depth >= contract.MaxValueDepth {
 			return nil, errDepth
+		}
+		if err := path.countRecord(); err != nil {
+			return nil, err
+		}
+		if err := path.countSlots(len(value)); err != nil {
+			return nil, err
 		}
 		fields := make(map[string]*structpb.Value, len(value))
 		for key, item := range value {
+			if err := path.countBytes(len(key)); err != nil {
+				return nil, err
+			}
 			if !utf8.ValidString(key) {
 				return nil, fmt.Errorf("invalid UTF-8 dynamic key")
 			}
-			field, err := writeDynamic(item, depth+1)
+			field, err := writeDynamic(item, path.child())
 			if err != nil {
 				return nil, fmt.Errorf("property %q: %w", key, err)
 			}

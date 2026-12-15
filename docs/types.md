@@ -197,6 +197,10 @@ as `int64` and pass a bigint. When returning a dynamic value from Go, use
 the same collection types. Use a concrete return type for a struct or a
 typed slice.
 
+Dynamic arrays and objects share the [limits for recursive structs](#structs)
+on node counts, entries and payload bytes. If two properties point to the same array, the mapper
+copies and counts it twice.
+
 ## Structs
 
 Recursive structs can represent trees. For a field such as

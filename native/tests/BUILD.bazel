@@ -1,4 +1,13 @@
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+cc_binary(
+    name = "observe",
+    srcs = ["observe.cpp"],
+    tags = ["manual"],
+    visibility = ["//:__pkg__"],
+    deps = ["//native:ipc", "@iceoryx2//:iceoryx2-cxx-static"],
+)
 
 cc_test(
     name = "unit",

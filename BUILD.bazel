@@ -224,5 +224,6 @@ _STRESS = [":stress_sources"] + glob(["stress/fixture/**"])
     ("bench", "bench/run.ts", _BENCH + ["//bench/native:echo"]),
     ("bench-pair", "bench/pair.ts", _BENCH),
     ("stress", "stress/run.ts", _STRESS),
+    ("probe-worker", "stress/discovery.ts", _STRESS + ["//native/tests:observe"]),
     ("stress-shm", "stress/containers.ts", _STRESS + [":container_sources", "//tools/release:packages"]),
 ]]

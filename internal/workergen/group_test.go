@@ -42,6 +42,14 @@ func analyzeEntry(t *testing.T, path string) Entry {
 	}
 }
 
+func workerTools(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	write(t, dir, "go.mod", "module mapper.test/tools\ngo 1.26.0\n")
+	write(t, dir, "go.sum", "")
+	return dir
+}
+
 func TestGroupWorkspace(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("GOWORK", "off")
@@ -66,7 +74,7 @@ func Parse(x Summary) Summary { return x }
 
 	check := func(t *testing.T) *modfile.WorkFile {
 		t.Helper()
-		group, err := BuildGroup(entries)
+		group, err := BuildGroup(entries, workerTools(t))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -99,7 +107,7 @@ func Parse(x Summary) Summary { return x }
 		for _, module := range []string{"a", "z"} {
 			write(t, root, module+"/go.work", "go 1.26.0\nuse .\n")
 		}
-		if _, err := BuildGroup(entries); err == nil || !strings.Contains(err.Error(), "shared go.work") || !strings.Contains(err.Error(), "isolate") {
+		if _, err := BuildGroup(entries, workerTools(t)); err == nil || !strings.Contains(err.Error(), "shared go.work") || !strings.Contains(err.Error(), "isolate") {
 			t.Fatalf("expected conflicting workspaces with isolation hint, got %v", err)
 		}
 	})
@@ -107,7 +115,7 @@ func Parse(x Summary) Summary { return x }
 		for _, module := range []string{"a", "z"} {
 			write(t, root, module+"/go.mod", "module "+module+".test/parser\ngo 1.26.0\nreplace dep.test/lib => ./local\n")
 		}
-		if _, err := BuildGroup(entries); err == nil || !strings.Contains(err.Error(), "isolate") || !strings.Contains(err.Error(), "dep.test/lib") {
+		if _, err := BuildGroup(entries, workerTools(t)); err == nil || !strings.Contains(err.Error(), "isolate") || !strings.Contains(err.Error(), "dep.test/lib") {
 			t.Fatalf("expected replacement conflict with isolation hint, got %v", err)
 		}
 	})
@@ -162,7 +170,7 @@ func TestGroupRejectsChangedSignature(t *testing.T) {
 	write(t, root, "go.mod", "module changed.test/lib\ngo 1.26.0\n")
 	entry := analyzeEntry(t, write(t, root, "lib.go", "package lib\nfunc Read() int32 {return 1}"))
 	write(t, root, "lib.go", "package lib\nfunc Read() int8 {return 1}")
-	if _, err := BuildGroup([]Entry{entry}); err == nil || !strings.Contains(err.Error(), "contract changed") {
+	if _, err := BuildGroup([]Entry{entry}, workerTools(t)); err == nil || !strings.Contains(err.Error(), "contract changed") {
 		t.Fatalf("expected stale entry error, got %v", err)
 	}
 }
@@ -185,7 +193,18 @@ func TestGroupRejectsChangedSiblingConstant(t *testing.T) {
 	second := module("second", "v1.1.0")
 	// The combined workspace selects v1.1.0 for both packages. Read's
 	// signature and the app sources stay unchanged.
-	if _, err := BuildGroup([]Entry{first, second}); err == nil || !strings.Contains(err.Error(), "constant exports changed for app.test/first") {
+	if _, err := BuildGroup([]Entry{first, second}, workerTools(t)); err == nil || !strings.Contains(err.Error(), "constant exports changed for app.test/first") {
 		t.Fatalf("expected stale sibling constant error, got %v", err)
+	}
+
+	// Neither consumer requires the upgrade. Only the worker does.
+	tools := workerTools(t)
+	write(t, tools, "go.mod", "module mapper.test/tools\ngo 1.26.0\nrequire dep.test/lib v1.1.0\nreplace dep.test/lib v1.1.0 => "+modfile.AutoQuote(filepath.Join(root, "v1.1.0"))+"\n")
+	write(t, root, "other/go.mod", "module app.test/other\ngo 1.26.0\n")
+	other := analyzeEntry(t, write(t, root, "other/api.go", "package other\nfunc Answer() int32 { return 42 }\n"))
+	for _, entries := range [][]Entry{{first}, {first, other}} {
+		if _, err := BuildGroup(entries, tools); err == nil || !strings.Contains(err.Error(), "constant exports changed for app.test/first") {
+			t.Fatalf("expected worker dependency drift with %d packages, got %v", len(entries), err)
+		}
 	}
 }

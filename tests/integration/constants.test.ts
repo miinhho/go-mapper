@@ -4,6 +4,7 @@ import { build as bundle } from "esbuild";
 import { goModulePlugin } from "go-content-mapper/esbuild";
 import { expect, test } from "vitest";
 import { consumer } from "../support/consumer.js";
+import { runNode } from "../support/process.js";
 
 test("a typed constant can identify a record in a streamed map", async () => {
   const { put, tsc, dev } = await consumer();
@@ -103,4 +104,38 @@ const Unknown = 1i
     expect(await readdir(join(directory, "bundle"))).toEqual(["main.js"]);
     expect(run(["bundle/main.js"])).toBe(current);
   }
+});
+
+test("a single worker rejects constants changed by its own module requirements", async () => {
+  const { directory, mod, put } = await consumer();
+  await put(
+    "go.mod",
+    mod +
+      `require golang.org/x/mod v0.0.0
+replace golang.org/x/mod v0.0.0 => ./original
+replace golang.org/x/mod => ./upgraded
+`,
+  );
+  for (const version of ["original", "upgraded"]) {
+    await put(version + "/go.mod", "module golang.org/x/mod\ngo 1.26.0\n");
+    await put(version + "/version.go", `package mod\nconst Version = "${version}"\n`);
+  }
+  await put(
+    "src/api.go",
+    `package api
+import "golang.org/x/mod"
+const Version = mod.Version
+func Read() string { return Version }
+`,
+  );
+  await put(
+    "src/main.ts",
+    `import assert from "node:assert/strict";
+import { Version, Read } from "./api.go";
+assert.equal(Version, "original");
+await Read();`,
+  );
+  const result = runNode(["--import", "go-content-mapper/register", "src/main.ts"], { cwd: directory });
+  expect(result.status).not.toBe(0);
+  expect(result.stderr).toContain("constant exports changed for example.org/service/src");
 });

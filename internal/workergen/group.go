@@ -64,7 +64,7 @@ func workerPrefix(entries []Entry) (string, error) {
 	return prefix, nil
 }
 
-func BuildGroup(entries []Entry) (Group, error) {
+func BuildGroup(entries []Entry, tools string) (Group, error) {
 	prefix, err := workerPrefix(entries)
 	if err != nil {
 		return Group{}, err
@@ -79,7 +79,8 @@ func BuildGroup(entries []Entry) (Group, error) {
 	if err != nil {
 		return Group{}, err
 	}
-	sources, err := loadGroup(work, files)
+	workspaceText := includeWorker(work)
+	sources, err := loadGroup(workspaceText, files, tools, prefix)
 	if err != nil {
 		return Group{}, fmt.Errorf("cannot combine %s; isolate packages with conflicting Go dependencies: %w", strings.Join(dirs, ", "), err)
 	}
@@ -99,14 +100,14 @@ func BuildGroup(entries []Entry) (Group, error) {
 	if err != nil {
 		return Group{}, err
 	}
-	return Group{prefix, worker, includeWorker(work)}, nil
+	return Group{prefix, worker, workspaceText}, nil
 }
 
 // Check the public contract in dispatch order. Identical protobuf schemas
 // can hide differences such as int8 vs int32, or renamed Go functions.
 func (e Entry) check(result Module) error {
 	if e.ConstantDigest != result.ConstantDigest {
-		return fmt.Errorf("constant exports changed for %s in combined workspace; rebuild or isolate %s", e.Package, e.File)
+		return fmt.Errorf("constant exports changed for %s in the worker workspace; align Go dependency versions and rebuild %s", e.Package, e.File)
 	}
 	expected, err := json.Marshal(e.Signatures)
 	if err != nil {
@@ -117,19 +118,40 @@ func (e Entry) check(result Module) error {
 		return err
 	}
 	if e.Package != result.Package || e.Schema != result.Schema || !bytes.Equal(actual, expected) {
-		return fmt.Errorf("worker contract changed for %s in combined workspace; rebuild or isolate %s", e.Package, e.File)
+		return fmt.Errorf("worker contract changed for %s in worker workspace; rebuild or isolate %s", e.Package, e.File)
 	}
 	return nil
 }
 
-func loadGroup(work *modfile.WorkFile, files []string) ([]analyzer.Source, error) {
+func loadGroup(work string, files []string, tools, prefix string) ([]analyzer.Source, error) {
 	dir, err := os.MkdirTemp("", "go-mapper-group-")
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
+	// The worker is itself a main module. Its requirements can change
+	// version selection even for a single imported package.
+	for _, name := range []string{"go.mod", "go.sum"} {
+		data, err := os.ReadFile(filepath.Join(tools, name))
+		if err != nil {
+			return nil, err
+		}
+		if name == "go.mod" {
+			mod, err := modfile.Parse(name, data, nil)
+			if err != nil {
+				return nil, err
+			}
+			if err := mod.AddModuleStmt(prefix + "/gomapperworker"); err != nil {
+				return nil, err
+			}
+			data = modfile.Format(mod.Syntax)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
+			return nil, err
+		}
+	}
 	path := filepath.Join(dir, "go.work")
-	if err := os.WriteFile(path, modfile.Format(work.Syntax), 0600); err != nil {
+	if err := os.WriteFile(path, []byte(work), 0600); err != nil {
 		return nil, err
 	}
 	return analyzer.LoadWorkspace(path, files)

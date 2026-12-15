@@ -52,11 +52,14 @@ func analyze(session *analyzer.Loader, req request, revision string) (any, error
 }
 
 func WorkerGroup(input io.Reader, output io.Writer) error {
-	var entries []workergen.Entry
-	if err := json.NewDecoder(input).Decode(&entries); err != nil {
+	var req struct {
+		Entries []workergen.Entry
+		Tools   string
+	}
+	if err := json.NewDecoder(input).Decode(&req); err != nil {
 		return err
 	}
-	group, err := workergen.BuildGroup(entries)
+	group, err := workergen.BuildGroup(req.Entries, req.Tools)
 	if err != nil {
 		return err
 	}

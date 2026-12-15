@@ -61,7 +61,7 @@ function program(packages: readonly RuntimeRevision[]): Program {
   if (!first) {
     throw new Error("Cannot build an empty Go worker");
   }
-  if (packages.length === 1) {
+  if (packages.length === 1 && !first.module.constantDigest) {
     const { package: prefix, workspace, worker } = first.module;
     return { prefix, workspace, worker };
   }
@@ -74,7 +74,7 @@ function program(packages: readonly RuntimeRevision[]): Program {
     signatures: module.signatures,
   }));
   const output = execFileSync(analyzer(), ["--worker-group"], {
-    input: JSON.stringify(inputs),
+    input: JSON.stringify({ entries: inputs, tools }),
     cwd: dirname(first.file),
     env: goEnvironment(),
     encoding: "utf8",

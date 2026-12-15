@@ -96,6 +96,20 @@ test("a stream accepts one read at a time and cancels by token", async () => {
   }
 });
 
+test("a canceled stream can be replaced before the dispatcher runs", async () => {
+  const client = open(randomUUID());
+  const token = {};
+  const input = Buffer.alloc(0);
+  const first = client.stream(1, input, token);
+  client.cancel(token);
+  const replacement = client.stream(1, input, token);
+  client.close();
+  await Promise.all([
+    expect(first).rejects.toMatchObject({ code: "GM_CANCELED" }),
+    expect(replacement).rejects.toMatchObject({ code: "GM_CLOSED" }),
+  ]);
+});
+
 test("streams reserve a slot and input space for ordinary calls", async () => {
   const client = open(randomUUID());
   const input = Buffer.alloc(1 << 20);

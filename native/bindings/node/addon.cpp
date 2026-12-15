@@ -198,13 +198,20 @@ struct Session : std::enable_shared_from_this<Session> {
         }
     }
 
-    Pending* find(Napi::Value key) {
-        for (auto& request : calls) {
-            if (request.matches(env, key)) {
-                return &request;
-            }
+    auto find(Napi::Value key) {
+        return std::find_if(calls.begin(), calls.end(),
+                            [&](const auto& item) { return item.matches(env, key); });
+    }
+
+    void release(std::list<Pending>::iterator it) {
+        auto& backlog = it->streaming ? streams : unary;
+        --backlog.count;
+        backlog.bytes -= it->input_size;
+        if (it->handle) {
+            --in_flight;
         }
-        return nullptr;
+        napi_delete_reference(env, it->token);
+        calls.erase(it);
     }
 
     void schedule(uint64_t delay) {
@@ -215,17 +222,33 @@ struct Session : std::enable_shared_from_this<Session> {
     }
 
     void cancel(Napi::Value key) {
-        if (auto* request = find(key)) {
+        auto request = find(key);
+        if (request == calls.end()) {
+            return;
+        }
+        if (!request->streaming) {
             request->canceled = true;
             schedule(0);
+            return;
+        }
+
+        // An iterator can be replaced before the next event loop turn. Return
+        // its slot before rejecting a read, whose hooks can reenter this client.
+        auto demand = std::move(request->demand);
+        release(request);
+        if (demand || calls.size() > in_flight) {
+            schedule(0);
+        }
+        if (demand) {
+            demand->Reject(failure(env, "GM_CANCELED", "Go call canceled").Value());
         }
     }
 
     Napi::Value next(const Napi::CallbackInfo& info) {
         // Promise hooks can close the client or start another read.
         auto result = Napi::Promise::Deferred::New(env);
-        auto* request = find(info[0]);
-        if (closed || !request || !request->streaming || request->canceled) {
+        auto request = find(info[0]);
+        if (closed || request == calls.end() || !request->streaming) {
             result.Reject(failure(env, "GM_CLOSED", "Go stream closed").Value());
         } else if (request->demand) {
             result.Reject(failure(env, "GM_BUSY", "A Go stream read is already pending").Value());
@@ -273,7 +296,7 @@ struct Session : std::enable_shared_from_this<Session> {
         auto& backlog = streaming ? streams : unary;
         // Reserve a request slot for short-lived calls, including when streams are queued.
         if (closed || calls.size() >= capacity || !backlog.accepts(input.ByteLength()) ||
-            (streaming && (streams.count >= GM_MAX_ACTIVE - 1 || find(info[2])))) {
+            (streaming && (streams.count >= GM_MAX_ACTIVE - 1 || find(info[2]) != calls.end()))) {
             auto reason = closed ? failure(environment, "GM_CLOSED", "Go client closed")
                                  : failure(environment, "GM_BUSY", "Go client backlog is full");
             result.Reject(reason.Value());
@@ -388,14 +411,7 @@ struct Session : std::enable_shared_from_this<Session> {
             auto demand = std::exchange(it->demand, std::nullopt);
             auto frame = std::exchange(it->frame, Frame{});
             if (canceled || frame.status != GM_OK || frame.code != GM_REPLY_ITEM) {
-                auto& backlog = it->streaming ? streams : unary;
-                --backlog.count;
-                backlog.bytes -= it->input_size;
-                if (it->handle) {
-                    --in_flight;
-                }
-                napi_delete_reference(env, it->token);
-                calls.erase(it);
+                release(it);
             }
             if (demand) {
                 GM_MARK(deliver, method);

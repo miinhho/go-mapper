@@ -143,6 +143,25 @@ For `float32`, the mapper rounds to single precision. It rejects a finite
 input if rounding would produce infinity or turn a nonzero value into
 zero. Both float types accept explicit infinities and NaN.
 
+## Importing constants
+
+Import an exported Go constant by name and use it directly.
+
+```ts
+import { Active, SaveState } from "./status.go";
+
+await SaveState(Active);
+```
+
+A constant has its declared Go type. For example, if `Active` has type
+`State` and `State` is defined as `int32`, you can also call `SaveState(42)`.
+The constants do not restrict `State` to a fixed set of values.
+
+Untyped integers become JavaScript numbers within the safe integer range
+and bigints outside it. An untyped floating-point constant must be exactly
+representable as a JavaScript number. To choose how a fraction should be
+rounded, give the constant a Go type such as `float64`.
+
 ## Defined scalar types
 
 If Go declares `type UserID int64` and `type ProductID int64`, you can

@@ -396,7 +396,7 @@ test("recursive expansion includes nullable entries and the bytes copied at each
     ref: 1,
     fields: [
       { name: "items", value: { kind: "slice", element: ref } },
-      { name: "byKey", value: { kind: "map", element: ref } },
+      { name: "byKey", value: { kind: "map", key: { kind: "string" }, element: ref } },
       { name: "data", value: { kind: "bytes" } },
       { name: "text", value: { kind: "string" } },
     ],
@@ -424,4 +424,21 @@ test("recursive expansion includes nullable entries and the bytes copied at each
   ).toThrow("fields and collection entries");
   expect(() => codec.encode([{ ...pair, text: "!" }, []])).toThrow("bytes of text");
   expect(() => codec.encode([{ ...pair, data: new Uint8Array(1) }, []])).toThrow("bytes of text");
+});
+
+test("typed map entries count even when their recursive values are null", () => {
+  const rows: ValueType = {
+    kind: "map",
+    key: { kind: "int32" },
+    element: { kind: "pointer", element: { kind: "ref", ref: 1 } },
+  };
+  const node: ValueType = { kind: "struct", ref: 1, fields: [{ name: "rows", value: rows }] };
+  const codec = bind(
+    { name: "Send", params: [node], result: { kind: "void" } },
+    { ...rules, maxRecursiveSlots: 2 },
+  );
+  const table = new Map([[1, null]]);
+  expect(() => codec.encode([{ rows: table }])).not.toThrow();
+  table.set(2, null);
+  expect(() => codec.encode([{ rows: table }])).toThrow("fields and collection entries");
 });

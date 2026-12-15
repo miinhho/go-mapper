@@ -86,7 +86,7 @@ func TestRecursiveDataBudget(t *testing.T) {
 	link := contract.Value{Kind: "ref", Ref: 1}
 	ptr := contract.Value{Kind: "pointer", Element: &link}
 	typ := contract.Value{Kind: "struct", Ref: 1, Fields: []contract.Field{
-		{GoName: "Children", Name: "Children", Index: []int{0}, Value: contract.Value{Kind: "map", Element: &ptr}},
+		{GoName: "Children", Name: "Children", Index: []int{0}, Value: contract.Value{Kind: "map", Key: &contract.Value{Kind: "string"}, Element: &ptr}},
 		{GoName: "Data", Name: "Data", Index: []int{1}, Value: contract.Value{Kind: "bytes"}},
 		{GoName: "Text", Name: "Text", Index: []int{2}, Value: contract.Value{Kind: "string"}},
 	}}

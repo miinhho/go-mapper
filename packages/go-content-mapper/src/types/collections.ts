@@ -76,6 +76,7 @@ export function keyedMap(check: (key: unknown, path: Path) => Key, element: Code
       }
 
       // Snapshot the entries before reading any element getters that could mutate the map.
+      path.countSlots(Reflect.get(Map.prototype, "size", value));
       const entries = Array.from(iterator);
       const values = entries.map(([rawKey, item]) => {
         const key = check(rawKey, path);

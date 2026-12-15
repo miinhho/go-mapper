@@ -9,6 +9,8 @@ so you can keep using returned values after the worker exits.
 Development with `go-content-mapper/register` starts one worker per Go
 package. Production builds group packages into a single worker by default.
 The first call starts the worker and runs its package initializers.
+Workers inherit stdout and stderr from Node. Reading stdin returns EOF,
+so pass input to Go functions as arguments.
 
 For example, if two packages import the same Go counter, each gets its own
 counter during development. In a shared production worker they increment

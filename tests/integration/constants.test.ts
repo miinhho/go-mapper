@@ -5,6 +5,49 @@ import { goModulePlugin } from "go-content-mapper/esbuild";
 import { expect, test } from "vitest";
 import { consumer } from "../support/consumer.js";
 
+test("a typed constant can identify a record in a streamed map", async () => {
+  const { put, tsc, dev } = await consumer();
+  await put(
+    "src/tree.go",
+    `package tree
+import ("encoding/json"; "iter")
+
+type UserID int64
+const Root UserID = 9007199254740993
+type Node struct {
+  Children map[UserID]*Node
+  Metadata any
+  Document json.RawMessage
+}
+
+func Nodes(root Node) iter.Seq[Node] {
+  return func(yield func(Node) bool) { yield(root) }
+}
+`,
+  );
+  await put(
+    "src/main.ts",
+    `import assert from "node:assert/strict";
+import { Root, Nodes } from "./tree.go";
+
+const leaf = { Children: null, Metadata: null, Document: null };
+const tree = {
+  Children: new Map([[Root, leaf]]),
+  Metadata: { count: 3.5 },
+  Document: new TextEncoder().encode(" [1.000] "),
+};
+let count = 0;
+for await (const node of Nodes(tree)) {
+  assert.deepEqual(node, tree);
+  assert.deepEqual(node.Children?.get(Root), leaf);
+  count++;
+}
+console.log(count);`,
+  );
+  tsc();
+  expect(dev()).toBe("1");
+});
+
 test("constant-only imports work without a worker and refresh on rebuild", async () => {
   const { directory, put, run, tsc, dev, build } = await consumer();
   await put(

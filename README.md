@@ -1,4 +1,8 @@
-# Go Content Mapper
+<p align="center">
+  <img src="docs/go-mapper.svg" width="160" height="160" alt="">
+</p>
+
+<h1 align="center">Go Content Mapper</h1>
 
 Import Go functions directly into TypeScript with automatic type inference
 and native Go execution.

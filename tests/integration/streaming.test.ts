@@ -6,11 +6,14 @@ import { runNode } from "../support/process.js";
 async function exercise(go: string, script: string) {
   const { directory, put } = await goProject();
   await put("stream.go", "package fixture\n" + go);
-  await put("entry.ts", `import assert from "node:assert/strict";
+  await put(
+    "entry.ts",
+    `import assert from "node:assert/strict";
 import { PID, Crash } from "./api.go";
 import * as api from "./stream.go";
 const pid = await PID();
-${script}`);
+${script}`,
+  );
   const result = runNode(["--import", "go-content-mapper/register", join(directory, "entry.ts")]);
   return result;
 }

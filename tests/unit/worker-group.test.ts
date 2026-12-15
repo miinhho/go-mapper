@@ -401,3 +401,13 @@ test("unsubscribe while building a shared worker does not block or cancel other 
   expect(await other).toBe(42);
   expect(native.stream).not.toHaveBeenCalled();
 });
+test("progress argument positions include the callback while request fields skip it", async () => {
+  const { native, call } = streamGroup();
+  const callback = () => {};
+  await expect(call("Progress", [callback])).rejects.toThrow("Progress needs 2 arguments");
+  await expect(call("Progress", [callback, "bad"])).rejects.toThrow("argument 2 must be int32");
+  expect(native.stream).not.toHaveBeenCalled();
+  native.stream.mockResolvedValue(complete);
+  await call("Progress", [callback, 7]);
+  expect([...native.stream.mock.calls[0][1]]).toEqual([8, 7]);
+});

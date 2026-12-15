@@ -126,7 +126,7 @@ function bindPackage(
           consumer = { accept: (item: unknown) => callback(decode(item)), subscription: signal };
         }
         // Encode before yielding control to the startup promise.
-        const inputs = codec.encode(index === undefined ? args : args.filter((_, i) => i !== index));
+        const inputs = codec.encode(args);
         const session = signal ? await withAbort(signal, worker.start) : await worker.start();
         worker.signal.throwIfAborted();
         const result = await invokeWorker(session, key, inputs, consumer);

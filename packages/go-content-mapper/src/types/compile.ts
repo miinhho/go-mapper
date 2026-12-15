@@ -28,13 +28,19 @@ function compileResult(result: Signature["result"], rules: RuntimeRules) {
 }
 
 export function compileSignature({ name, params, result, variadic, stream }: Signature, rules: RuntimeRules) {
-  const inputs = params.map((param, i) => ({
-    codec: compileValue(param, rules),
-    key: "arg" + i,
-    path: "argument " + (i + 1),
-  }));
+  const callback = stream?.callback;
+  const inputs = params.map((param, i) => {
+    // The callback occupies a TypeScript argument but has no request field.
+    const index = callback !== undefined && i >= callback ? i + 1 : i;
+    return {
+      codec: compileValue(param, rules),
+      key: "arg" + i,
+      index,
+      path: "argument " + (index + 1),
+    };
+  });
   const rest = variadic ? inputs.pop() : undefined;
-  const fixed = inputs.length;
+  const fixed = inputs.length + (callback === undefined ? 0 : 1);
   const decodeItem = stream && compileValue(stream.item, rules).decode;
   const decodeResult = compileResult(result, rules);
 
@@ -49,10 +55,9 @@ export function compileSignature({ name, params, result, variadic, stream }: Sig
       const path = new Path();
       const message: Record<string, unknown> = {};
 
-      for (let i = 0; i < fixed; i++) {
-        const input = inputs[i];
+      for (const input of inputs) {
         path.root = input.path;
-        message[input.key] = input.codec.encode(args[i], path);
+        message[input.key] = input.codec.encode(args[input.index], path);
       }
 
       if (rest) {

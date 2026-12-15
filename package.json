@@ -15,6 +15,7 @@
     "go-content-mapper": "workspace:*",
     "oxfmt": "0.82.0",
     "oxlint": "1.97.0",
+    "oxlint-tsgolint": "7.0.2009",
     "testcontainers": "12.2.2",
     "typescript": "7.1.1-rc",
     "vitest": "5.1.2"

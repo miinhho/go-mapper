@@ -20,6 +20,11 @@ export function registrationSource(imports: GoImport[]) {
     entries.set(key, binding);
   }
 
-  const ordered = [...entries].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  const ordered = [...entries].sort(([a], [b]) => {
+    if (a === b) {
+      return 0;
+    }
+    return a < b ? -1 : 1;
+  });
   return `export default new Map(${JSON.stringify(ordered)});\n`;
 }

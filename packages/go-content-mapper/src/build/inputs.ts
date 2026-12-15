@@ -21,6 +21,17 @@ function* outputs(directory: string): Generator<string> {
   }
 }
 
+function sourceExtensions(outputExtension: string) {
+  switch (outputExtension) {
+    case ".mjs":
+      return [".mts"];
+    case ".cjs":
+      return [".cts"];
+    default:
+      return [".ts", ".tsx"];
+  }
+}
+
 // Prefer the standard tsc extension pair. SWC can also emit .mjs from .ts,
 // so keep nonstandard pairs as a fallback for a custom output extension.
 function sourcesFor(
@@ -32,7 +43,7 @@ function sourcesFor(
 ) {
   const extension = extname(output);
   const stem = relative(out, output).slice(0, -extension.length);
-  const native = extension === ".mjs" ? [".mts"] : extension === ".cjs" ? [".cts"] : [".ts", ".tsx"];
+  const native = sourceExtensions(extension);
   const extensions = [".ts", ".tsx", ".mts", ".cts"];
   if (allowJs) {
     native.push(extension);

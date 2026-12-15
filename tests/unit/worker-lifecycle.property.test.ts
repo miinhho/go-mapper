@@ -143,7 +143,13 @@ test("overlapping calls settle on their own reply, deadline or worker exit", asy
           now += gap * 3;
           const delay = latency * 3 + 1;
           const first = Math.min(delay, deadline, shutdown - now);
-          expected.push(first === delay ? String(i) : first === deadline ? "TimeoutError" : "worker exited");
+          if (first === delay) {
+            expected.push(String(i));
+          } else if (first === deadline) {
+            expected.push("TimeoutError");
+          } else {
+            expected.push("worker exited");
+          }
           requests.push(
             invokeWorker(worker, String(i), { delay }).catch((error: Error) =>
               error.name === "TimeoutError" ? error.name : error.message,

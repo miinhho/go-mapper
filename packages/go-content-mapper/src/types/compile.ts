@@ -32,6 +32,16 @@ function compileOutput(fields: Slots, rules: RuntimeRules) {
   return (value: unknown) => decode(value, new Path(rules.maxDepth, "Go stream item", 1));
 }
 
+function compileResult(result: Signature["result"], rules: RuntimeRules) {
+  if (result.kind === "void") {
+    return undefined;
+  }
+  if (result.kind === "tuple") {
+    return compileSlots(result.fields, rules);
+  }
+  return compileValue(result, rules).decode;
+}
+
 export function compileSignature(
   { name, params, result, variadic, iterator }: Signature,
   rules: RuntimeRules,
@@ -55,12 +65,7 @@ export function compileSignature(
   }
   const rest = variadic ? inputs.pop() : undefined;
   const fixed = params.length - (rest ? 1 : 0);
-  const decodeResult =
-    result.kind === "void"
-      ? undefined
-      : result.kind === "tuple"
-        ? compileSlots(result.fields, rules)
-        : compileValue(result, rules).decode;
+  const decodeResult = compileResult(result, rules);
 
   return {
     outputs,

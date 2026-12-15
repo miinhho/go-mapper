@@ -96,6 +96,17 @@ func Render(source analyzer.File) Module {
 	for _, fn := range source.Functions {
 		writer.function(fn)
 	}
+	for _, item := range source.Constants {
+		writer.WriteString("export declare const ")
+		writer.name(item.Name, item.Object)
+		writer.WriteString(": " + item.Literal)
+		if item.Value.Kind != "" {
+			writer.WriteString(" & ")
+			writer.mode = `"output"`
+			writer.writeType(item.Object.Type(), item.Value)
+		}
+		writer.WriteString(";\n")
+	}
 	for _, item := range source.Unsupported {
 		writer.WriteString("export declare const ")
 		writer.name(item.Name, item.Object)

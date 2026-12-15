@@ -15,10 +15,10 @@ registerHooks({
     const path = fileURLToPath(file);
     const {
       stamp,
-      module: { names, unsupported, ...module },
+      module: { names, constants, unsupported, ...module },
     } = analyzeRevision(path);
     const source = moduleSource(
-      { names, unsupported },
+      { names, constants, unsupported },
       {
         imports: `import { bind } from ${JSON.stringify(runtime)};`,
         expression: `bind(${JSON.stringify({ path, stamp, module })})`,

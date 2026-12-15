@@ -21,6 +21,7 @@ var workerTemplate = template.Must(template.New("worker").Parse(workerSource))
 type Module struct {
 	Rules        contract.Rules         `json:"rules"`
 	Names        []string               `json:"names"`
+	Constants    []analyzer.Constant    `json:"constants,omitempty"`
 	Unsupported  []analyzer.Unsupported `json:"unsupported,omitempty"`
 	Signatures   []contract.Signature   `json:"signatures"`
 	Package      string                 `json:"package"`
@@ -31,11 +32,12 @@ type Module struct {
 }
 
 func analyze(pkg *analyzer.Package, file *ast.File) (Module, []contract.Value, error) {
-	functions, unsupported := pkg.Functions(file)
+	functions, constants, unsupported := pkg.Exports(file)
 	result := Module{
 		Rules:       contract.RuntimeRules(),
 		Package:     pkg.PkgPath,
 		Unsupported: unsupported,
+		Constants:   constants,
 		Names:       analyzer.ExportNames(functions),
 	}
 	for _, source := range pkg.Syntax {

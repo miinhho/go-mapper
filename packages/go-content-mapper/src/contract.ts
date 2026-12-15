@@ -2,6 +2,7 @@ import type { RuntimeRules, Signature } from "./types/signature.js";
 
 export interface ModuleExports {
   names: string[];
+  constants?: { name: string; literal: string }[];
   unsupported?: { name: string; reason: string }[];
 }
 

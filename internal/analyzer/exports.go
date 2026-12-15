@@ -18,9 +18,9 @@ type Function struct {
 }
 
 type Unsupported struct {
-	Name   string      `json:"name"`
-	Reason string      `json:"reason"`
-	Object *types.Func `json:"-"`
+	Name   string       `json:"name"`
+	Reason string       `json:"reason"`
+	Object types.Object `json:"-"`
 }
 
 func ExportNames(functions []Function) []string {
@@ -197,6 +197,7 @@ type File struct {
 	Fset         *token.FileSet
 	Declarations []Declaration
 	Functions    []Function
+	Constants    []Constant
 	Unsupported  []Unsupported
 }
 
@@ -209,7 +210,7 @@ type Declaration struct {
 // function signatures but should not walk every unrelated exported type.
 func (pkg *Package) Analyze(file *ast.File) File {
 	result := File{Path: pkg.Fset.PositionFor(file.Pos(), false).Filename, Types: pkg.Types, Fset: pkg.Fset}
-	result.Functions, result.Unsupported = pkg.Functions(file)
+	result.Functions, result.Constants, result.Unsupported = pkg.Exports(file)
 	for _, decl := range file.Decls {
 		group, ok := decl.(*ast.GenDecl)
 		if !ok || group.Tok != token.TYPE {

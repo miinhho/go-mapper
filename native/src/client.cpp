@@ -10,6 +10,7 @@ using namespace mapper;
 struct gm_client {
     Node node;
     std::unique_ptr<Events> events;
+    iox2::PortFactoryRequestResponse<ipc, Bytes, uint64_t, Bytes, uint32_t> factory;
     iox2::Client<ipc, Bytes, uint64_t, Bytes, uint32_t> port;
     std::array<bool, GM_MAX_ACTIVE> reserved{};
 };
@@ -41,7 +42,8 @@ int gm_client_open(const char* name, gm_client** client) try {
         if (!port.has_value()) {
             return GM_ERROR;
         }
-        *out = new gm_client{std::move(node), std::move(events), std::move(port.value())};
+        *out = new gm_client{std::move(node), std::move(events), std::move(factory.value()),
+                             std::move(port.value())};
         return GM_OK;
     });
 } catch (...) {
@@ -105,9 +107,12 @@ int gm_client_send(gm_client* client, uint64_t method, const uint8_t* data, size
                                                                                 : GM_ERROR;
     }
     if (!sent.value().number_of_server_connections()) {
-        // Before the worker joins, only the internal handshake can wait for
-        // the startup notification or the dispatcher's recovery timer.
-        return method == GM_CONNECT ? GM_AGAIN : GM_DISCONNECTED;
+        // Zero recipients can also mean the server queue still holds canceled
+        // requests. Only a missing server disconnects an established session.
+        if (method == GM_CONNECT || client->factory.dynamic_config().number_of_servers()) {
+            return GM_AGAIN;
+        }
+        return GM_DISCONNECTED;
     }
 
     *pending = new gm_pending{std::move(sent.value()), std::nullopt, *client->events, *slot};

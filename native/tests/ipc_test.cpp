@@ -375,6 +375,28 @@ TEST_F(Session, DroppingRequestDisconnectsThePendingCall) {
     EXPECT_EQ(gm_pending_receive(pending[0], &header, &data, &size), GM_DISCONNECTED);
 }
 
+TEST_F(Session, CanceledRequestsCanFillTheQueueWithoutDisconnectingTheWorker) {
+    for (uint32_t i = 0; i < GM_MAX_ACTIVE; ++i) {
+        ASSERT_EQ(gm_client_send(client, i, nullptr, 0, &pending[0]), GM_OK);
+        gm_pending_close(pending[0]);
+        pending[0] = nullptr;
+    }
+
+    const uint8_t input = 17;
+    ASSERT_EQ(gm_client_send(client, 1234, &input, 1, &pending[0]), GM_AGAIN);
+    ASSERT_EQ(pending[0], nullptr);
+    // The first receive drains canceled requests without invoking user code.
+    ASSERT_EQ(gm_server_receive(server, &requests[0], &header, &data, &size), GM_AGAIN);
+    ASSERT_EQ(gm_client_send(client, 1234, &input, 1, &pending[0]), GM_OK);
+    ASSERT_EQ(gm_server_receive(server, &requests[0], &header, &data, &size), GM_OK);
+    EXPECT_EQ(header, 1234u);
+    ASSERT_EQ(gm_request_respond(requests[0], 0, data, size), GM_OK);
+    ASSERT_EQ(gm_pending_receive(pending[0], &header, &data, &size), GM_OK);
+    ASSERT_EQ(size, 1u);
+    EXPECT_EQ(*data, input);
+    EXPECT_EQ(gm_server_receive(server, &requests[1], &header, &data, &size), GM_AGAIN);
+}
+
 TEST_F(Session, OverloadDoesNotEvictEarlierRequests) {
     for (uint32_t i = 0; i < GM_MAX_ACTIVE; ++i) {
         ASSERT_EQ(gm_client_send(client, i, nullptr, 0, &pending[i]), GM_OK);
@@ -407,6 +429,7 @@ TEST_F(Session, ServiceHasOneOwnerAndCanBeRecreated) {
     gm_server_close(server);
     server = nullptr;
     ASSERT_EQ(gm_client_open(name.c_str(), &client), GM_OK);
+    EXPECT_EQ(gm_client_send(client, 1, nullptr, 0, &pending[0]), GM_DISCONNECTED);
     EXPECT_EQ(gm_client_send(client, GM_CONNECT, nullptr, 0, &pending[0]), GM_AGAIN);
     ASSERT_EQ(gm_server_open(name.c_str(), &server), GM_OK);
     // Consume the startup hint before submitting. Progress requires no second hint.

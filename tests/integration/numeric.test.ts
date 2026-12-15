@@ -7,6 +7,8 @@ test("packed declarations preserve Go numeric results while accepting primitives
     "src/values.go",
     `package values
 type Count = uint16
+type UserID int64
+func User(id UserID) UserID { return id }
 type Sample struct {
  A int8
  B int16
@@ -28,7 +30,7 @@ func Point(n rune) rune {return n}
   await put(
     "src/main.ts",
     `import assert from "node:assert/strict";
-import { Add, Echo, Large, Octet, Point, type Sample } from "./values.go";
+import { Add, Echo, Large, Octet, Point, User, type Sample } from "./values.go";
 import {int32,uint8,type uint16,type uint64,type int8,type float32} from "go-content-mapper/types";
 export const inferred = await Add(10,20);
 const n: int32 = inferred;
@@ -36,6 +38,10 @@ const primitive: number = n;
 const b: uint8 = await Octet(255);
 const r: int32 = await Point(65);
 const high: uint64 = await Large(18446744073709551615n);
+export const id = await User(9007199254740993n);
+assert.equal(id,9007199254740993n);
+await assert.rejects(User(1n<<63n),{name:"TypeError",message:/argument 1/});
+assert.equal(await User(-1n),-1n);
 const input:Sample={A:-128,B:-32768,C:65535,D:4294967295,E:high,F:1n,G:0.1,H:-0,I:[127]};
 const out=await Echo(input);
 const sample:Sample=out;
@@ -65,9 +71,10 @@ console.log("ok");`,
   tsc("--declaration", "--emitDeclarationOnly");
   await put(
     "dist/check.mts",
-    `import { inferred } from "./main.js";
-import type { int32, uint8 } from "go-content-mapper/types";
+    `import { inferred, id } from "./main.js";
+import type { int32, int64, uint8 } from "go-content-mapper/types";
 const count: int32 = inferred;
+const user: int64 = id;
 // @ts-expect-error the inferred result retains its specific Go brand
 const wrong: uint8 = inferred;`,
   );

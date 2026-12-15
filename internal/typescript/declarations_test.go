@@ -77,6 +77,26 @@ func Echo(id ID) ID { return id }
 	}
 }
 
+func TestDefinedScalarIdentity(t *testing.T) {
+	result := Render(analyzeSource(t, `package rows
+type UserID int64
+type ID = UserID
+type ProductID int64
+type order struct { Customer ID; Products []ProductID }
+func Echo(o order) order { return o }
+`))
+	for _, want := range []string{
+		`$go.Defined<$go.int64, "rows.UserID", _$Mode>`,
+		`$go.Defined<$go.int64, "rows.ProductID", _$Mode>`,
+		` = UserIDInput<_$Mode>;`,
+		`"Customer": ID; "Products": globalThis.Array<ProductID> | null;`,
+	} {
+		if !strings.Contains(result.Text, want) {
+			t.Fatalf("missing %q in %s", want, result.Text)
+		}
+	}
+}
+
 func TestContextAndResultPositions(t *testing.T) {
 	const source = `package rows
 import "context"

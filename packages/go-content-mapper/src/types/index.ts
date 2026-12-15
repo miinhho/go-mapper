@@ -1,7 +1,9 @@
 import { numericCheck } from "./numbers.js";
 
 declare const goType: unique symbol;
-type Brand<K extends NumericKind | "time" | "duration"> = { readonly [goType]: K };
+export interface Brand<K extends NumericKind | "time" | "duration"> {
+  readonly [goType]: K;
+}
 
 // Concrete intersections keep the Go name visible to the language service.
 export type int8 = number & Brand<"int8">;
@@ -74,7 +76,18 @@ interface NumericResults {
   float64: float64;
 }
 
-type Widen<T> = T extends bigint ? bigint : T extends string ? string : number;
+type Widen<T> = T extends bigint ? bigint : T extends string ? string : T extends boolean ? boolean : number;
+
+declare const definedType: unique symbol;
+
+export interface Definition<ID extends string> {
+  readonly [definedType]: ID;
+}
+
+// An optional identity admits plain literals but excludes values branded by another Go definition.
+export type Defined<Base, ID extends string, Mode extends "input" | "output"> = Mode extends "input"
+  ? Widen<Base> & Partial<Definition<ID>>
+  : Base & Definition<ID>;
 
 export type Temporal<K extends keyof TemporalResults, Mode extends "input" | "output"> = Mode extends "input"
   ? Widen<TemporalResults[K]>

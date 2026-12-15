@@ -297,6 +297,16 @@ func (w *moduleWriter) writeType(typ types.Type, wire contract.Value) {
 	default:
 		primitive := primitiveName(wire.Kind)
 		switch {
+		case wire.ScalarID != "":
+			base := primitive
+			if primitive == "number" || primitive == "bigint" {
+				base = "$go." + wire.Kind
+			}
+			mode := w.mode
+			if mode == "" {
+				mode = `"input"`
+			}
+			w.WriteString("$go.Defined<" + base + ", " + quoteTS(wire.ScalarID) + ", " + mode + ">")
 		case w.mode == "" || (primitive != "number" && primitive != "bigint"):
 			w.WriteString(primitive)
 		case w.mode == `"output"`:

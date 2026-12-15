@@ -163,7 +163,11 @@ func (w *typeWalk) mapType(typ types.Type, qualify types.Qualifier) (mappedType,
 	case *types.Basic:
 		kind := types.Typ[underlying.Kind()].Name()
 		if _, ok := contract.Lookup(kind); ok {
-			return mappedType{value: contract.Value{Kind: kind}, depth: 1}, nil
+			value := contract.Value{Kind: kind}
+			if named, ok := types.Unalias(typ).(*types.Named); ok {
+				value.ScalarID = types.TypeString(named, nil)
+			}
+			return mappedType{value: value, depth: 1}, nil
 		}
 	case *types.Slice:
 		element, err := w.subtree(underlying.Elem(), qualify)

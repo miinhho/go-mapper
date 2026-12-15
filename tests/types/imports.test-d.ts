@@ -1,7 +1,7 @@
 import { expectTypeOf, test } from "vitest";
 import type { Duration, Time, int32, int64 } from "go-content-mapper/types";
 import { Add, EchoInt64, EchoSlice } from "../fixtures/arithmetic/math.go";
-import { RoundTrip, Clock } from "../fixtures/native_result/shape.go";
+import { RoundTrip, Clock, type Count } from "../fixtures/native_result/shape.go";
 import { EchoDelay, RecordBatch } from "./batch.go";
 
 test("plain inputs and precise branded results", () => {
@@ -14,7 +14,8 @@ test("plain inputs and precise branded results", () => {
 
 test("nested output fields retain the declared Go width", () => {
   type Output = Awaited<ReturnType<typeof RoundTrip>>;
-  expectTypeOf<NonNullable<Output["items"]>[number]["count"]>().toEqualTypeOf<int64>();
+  expectTypeOf<NonNullable<Output["items"]>[number]["count"]>().toEqualTypeOf<Count<"output">>();
+  expectTypeOf<Count<"output">>().toMatchTypeOf<int64>();
   expectTypeOf<Output["mask"]>().toEqualTypeOf<int32[] | null>();
 });
 

@@ -143,6 +143,15 @@ For `float32`, the mapper rounds to single precision. It rejects a finite
 input if rounding would produce infinity or turn a nonzero value into
 zero. Both float types accept explicit infinities and NaN.
 
+## Defined scalar types
+
+If Go declares `type UserID int64` and `type ProductID int64`, you can
+pass a bigint literal such as `42n` to either parameter. Once a function
+returns a `UserID`, TypeScript rejects it where a `ProductID` is expected,
+including inside a struct or slice. An alias such as `type ID = UserID`
+still accepts the same values as `UserID`. Types declared separately in
+different packages remain distinct even when their names match.
+
 ## Time values
 
 Pass a `time.Time` as an RFC 3339 string such as

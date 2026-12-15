@@ -20,6 +20,7 @@ Preserve the developer experience of importing ordinary Go from TypeScript. Keep
 
 - Branch from and target the repository's default branch unless explicitly instructed otherwise.
 - Link changes to their issue. Verify acceptance criteria before closing linked issues.
+- When creating or updating issues and PRs, apply relevant existing labels. Check linked issues for labels that also fit the PR. If none fit, skip labeling. Create labels only on request.
 - Before merging, review the integrated diff, resolve findings, check the latest CI and review results, and record verification. Verify the PR base and exact head immediately before merging.
 - Do not publish packages without explicit authorization.
 

@@ -1,5 +1,5 @@
 import { expectTypeOf, test } from "vitest";
-import type { int64 } from "go-content-mapper/types";
+import type { FromGo, int64 } from "go-content-mapper/types";
 import { User as otherUser } from "../fixtures/other/identity.go";
 import {
   LabelFor,
@@ -9,6 +9,8 @@ import {
   User,
   type ID,
   type UserID,
+  type ProductID,
+  type Order,
   type TagID,
   type Visible,
 } from "./identity.go";
@@ -17,8 +19,14 @@ test("defined Go scalars admit primitives and preserve identity through aliases 
   const user = await User(9007199254740993n);
   const product = await Product(2n);
   expectTypeOf(user).toMatchTypeOf<int64>();
-  expectTypeOf(user).toEqualTypeOf<ID<"output">>();
-  expectTypeOf(user).toEqualTypeOf<UserID<"output">>();
+  expectTypeOf(user).toEqualTypeOf<FromGo<ID>>();
+  expectTypeOf(user).toEqualTypeOf<FromGo<UserID>>();
+  expectTypeOf<keyof Order>().toEqualTypeOf<"User" | "Products">();
+  const annotated: UserID = 1n;
+  User(annotated);
+  expectTypeOf<UserID>().not.toMatchTypeOf<ProductID>();
+  expectTypeOf(product).not.toMatchTypeOf<UserID>();
+  expectTypeOf(annotated).not.toMatchTypeOf<FromGo<UserID>>();
   User(user);
   const order = await Store({ User: user, Products: [product, 3n] });
   Store(order);
@@ -49,7 +57,7 @@ test("string and boolean definitions have independent identities", async () => {
   LabelFor(label);
   Status(enabled);
   // @ts-expect-error different defined string types
-  LabelFor("red" as TagID<"output">);
+  LabelFor("red" as FromGo<TagID>);
   // @ts-expect-error different defined boolean types
-  Status(false as Visible<"output">);
+  Status(false as FromGo<Visible>);
 });

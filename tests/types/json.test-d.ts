@@ -1,9 +1,10 @@
 import { expectTypeOf, test } from "vitest";
-import { JSONValues } from "./json.go";
+import { JSONValues, type JSONValue } from "./json.go";
 
 test("Go JSON values use bytes for raw documents and strings for numbers and custom JSON", () => {
   type Values = [Uint8Array | null, string, string];
-  expectTypeOf(JSONValues).parameters.toEqualTypeOf<Values>();
+  expectTypeOf(JSONValues).parameters.toEqualTypeOf<[Uint8Array | null, string, JSONValue]>();
+  expectTypeOf<JSONValue>().toMatchTypeOf<string>();
   expectTypeOf(JSONValues(null, "1.00", "null")).resolves.toEqualTypeOf<Values>();
 
   // @ts-expect-error raw JSON uses UTF-8 bytes

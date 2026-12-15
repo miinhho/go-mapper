@@ -93,11 +93,13 @@ test("named Go types and renamed fields resolve to declarations across sibling f
   const types = 'package fixture\n// 진단 결과\ntype Diagnostic struct {\n\tLine int32 `json:"line"`\n}\n';
   const entry = `import { Inspect, MapCount, NativeCount, Pass } from "./inspection.go";
 import type { Diagnostic } from "./diagnostic.go";
+import type { FromGo, int32 } from "go-content-mapper/types";
 const inferred = await Inspect();
 const line: number = inferred.line;
 const explicit: Diagnostic = inferred;
 const count: bigint = await NativeCount(1n);
-const passed: Diagnostic = await Pass(inferred);
+const passed: FromGo<Diagnostic> = await Pass(inferred);
+const lineResult: int32 = passed.line;
 `;
   await put("diagnostic.go", types);
   await put(
@@ -122,7 +124,7 @@ func MapCount(value map[float64]int) int { return len(value) }
 
     for (const [line, spelling, originalLine, column, length] of [
       [1, "Diagnostic", 2, 5, 10],
-      [3, ".line", 3, 1, 4],
+      [4, ".line", 3, 1, 4],
     ] as const) {
       const character = entry.split("\n")[line].indexOf(spelling) + 1;
       const links = await rpc.request<Location[]>("textDocument/definition", {
@@ -154,6 +156,8 @@ test("hover shows the Go result and scalar names without exposing brand internal
   await put(
     "report.go",
     `package fixture
+type State int32
+func Save(s State) State { return s }
 type Summary struct { Rows int32 }
 type SummaryInput struct { Count uint64 }
 func Analyze() Summary { return Summary{} }
@@ -161,13 +165,14 @@ func Again(s Summary) Summary { return s }
 func Other() SummaryInput { return SummaryInput{} }
 `,
   );
-  const text = `import { Analyze, Again, Other } from "./report.go";
+  const text = `import { Analyze, Again, Other, Save } from "./report.go";
 const report = await Analyze();
 const rows = report.Rows;
 const other = await Other();
 await Again({Rows: 42});
 await Again(report);
-console.log(rows, other.Count);
+const state = await Save(1);
+console.log(rows, other.Count, state);
 `;
   await put("entry.ts", text);
   const rpc = await editor(workspace);
@@ -190,6 +195,8 @@ console.log(rows, other.Count);
     expect(await hover(2, "Rows")).toMatch(/: int32$/);
     expect(await hover(2, "rows")).toBe("const rows: int32");
     expect(await hover(3, "other")).toBe("const other: SummaryInput");
+    expect(await hover(4, "Again")).toContain('Again(s: import("./report.go").Summary)');
+    expect(await hover(6, "state")).toBe("const state: State");
   } finally {
     await rpc.close();
   }

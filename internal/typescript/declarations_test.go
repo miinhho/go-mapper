@@ -37,7 +37,7 @@ func TestDeclarationPositionsAndSharedTypes(t *testing.T) {
 		t.Fatal("alias and original should share field analysis")
 	}
 	result := Render(analysis)
-	if !strings.Contains(result.Text, `{ "X": $go.Numeric<"int32", _$Mode>; "label": string; };`) || !strings.Contains(result.Text, ` = RowInput<_$Mode>;`) || !strings.Contains(result.Text, `Promise<Alias>`) {
+	if !strings.Contains(result.Text, `{ "X": $go.Numeric<"int32", _$Mode>; "label": string; };`) || !strings.Contains(result.Text, ` = (_$Mode extends "output" ? Row : RowInput);`) || !strings.Contains(result.Text, `Promise<Alias>`) {
 		t.Fatal(result.Text)
 	}
 	for _, span := range result.Mappings {
@@ -71,8 +71,8 @@ func (id *ID) UnmarshalText(b []byte) error { id.raw = string(b); return nil }
 func Echo(id ID) ID { return id }
 `
 	result := Render(analyzeSource(t, source))
-	if !strings.Contains(result.Text, " = string;\nexport type { IDInput as ID }") ||
-		!strings.Contains(result.Text, "function Echo(id: IDInput): globalThis.Promise<ID>") {
+	if !strings.Contains(result.Text, " = string;\ntype ID = _$Shape$ID<\"output\">;\ntype IDInput = $go.GoType<_$Shape$ID<\"input\">, ID>;\nexport type { IDInput as ID }") ||
+		!strings.Contains(result.Text, `function Echo(id: import("./rows.go").ID): globalThis.Promise<ID>`) {
 		t.Fatal(result.Text)
 	}
 }
@@ -88,7 +88,7 @@ func Echo(o order) order { return o }
 	for _, want := range []string{
 		`$go.Defined<$go.int64, "rows.UserID", _$Mode>`,
 		`$go.Defined<$go.int64, "rows.ProductID", _$Mode>`,
-		` = UserIDInput<_$Mode>;`,
+		` = (_$Mode extends "output" ? UserID : UserIDInput);`,
 		`"Customer": ID; "Products": globalThis.Array<ProductID> | null;`,
 	} {
 		if !strings.Contains(result.Text, want) {
@@ -135,10 +135,10 @@ func Pair(l Left, r Right) (Right, Left) { return r,l }
 `
 	result := Render(analyzeSource(t, source))
 	for _, want := range []string{
-		`"Right": RightInput<_$Mode> | null`,
-		`"Left": LeftInput<_$Mode> | null`,
+		`"Right": (_$Mode extends "output" ? Right : RightInput) | null`,
+		`"Left": (_$Mode extends "output" ? Left : LeftInput) | null`,
 		`function Tree(p: _$Record0 | null): globalThis.Promise<_$Record0<"output"> | null>`,
-		`"Next": _$Record0<_$Mode> | null`,
+		`"Next": _$Record0<_$Mode | "output"> | null`,
 	} {
 		if !strings.Contains(result.Text, want) {
 			t.Fatalf("missing %q in %s", want, result.Text)

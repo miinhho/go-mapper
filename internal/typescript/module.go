@@ -63,23 +63,33 @@ func Render(source analyzer.File) Module {
 	for _, decl := range source.Declarations {
 		object := decl.Object
 		name := object.Name()
-		// Keep the generic input shape importable by its original Go name.
-		// A separate local result alias gives the language service a concrete
-		// name for the branded instantiation without duplicating field mappings.
-		input := writer.inputName(name)
+		// Render field mappings once. Only the private shape needs a mode.
+		shape := "_$Shape$" + name
 		writer.WriteString("type ")
-		writer.name(input, object)
+		writer.name(shape, object)
 		writer.WriteString(modeParameter)
 		typ := object.Type().Underlying()
 		if alias, ok := object.Type().(*types.Alias); ok {
 			typ = alias.Rhs()
 		}
 		if decl.Value.Ref != 0 {
-			writer.refs[decl.Value.Ref] = input
+			writer.refs[decl.Value.Ref] = shape
 		}
 		writer.writeType(typ, decl.Value)
 		delete(writer.refs, decl.Value.Ref)
-		writer.WriteString(";\nexport type { " + input + " as ")
+		writer.WriteString(";\n")
+		writer.WriteString("type " + name + " = ")
+		if decl.Value.ScalarID != "" {
+			// A concrete intersection keeps the Go name in editor hovers.
+			writer.WriteString(scalarBase(decl.Value) + " & $go.Definition<" + quoteTS(decl.Value.ScalarID) + ">")
+		} else {
+			writer.WriteString(shape + `<"output">`)
+		}
+		writer.WriteString(";\n")
+		input := writer.inputName(name)
+		writer.WriteString("type ")
+		writer.name(input, object)
+		writer.WriteString(" = $go.GoType<" + shape + `<"input">, ` + name + ">;\nexport type { " + input + " as ")
 		writer.name(name, object)
 		writer.WriteString(" };\n")
 	}
@@ -220,23 +230,36 @@ func primitiveName(kind string) string {
 	}
 }
 
+func scalarBase(wire contract.Value) string {
+	primitive := primitiveName(wire.Kind)
+	if primitive == "number" || primitive == "bigint" {
+		return "$go." + wire.Kind
+	}
+	return primitive
+}
+
 func (w *moduleWriter) writeType(typ types.Type, wire contract.Value) {
 	if object := analyzer.TypeObject(typ); object != nil && object.Exported() && object.Pkg() == w.source.Types {
 		path := w.source.Fset.PositionFor(object.Pos(), false).Filename
 		if filepath.Dir(path) == filepath.Dir(w.source.Path) && strings.HasSuffix(path, ".go") {
 			name := object.Name()
-			ref := w.inputName(name)
-			if path != w.source.Path {
-				ref = "import(" + quoteTS("./"+filepath.Base(path)) + ")." + name
+			input, output := w.inputName(name), name
+			// Refer to the public export in signatures, including same-file inputs.
+			if path != w.source.Path || w.mode == "" {
+				input = "import(" + quoteTS("./"+filepath.Base(path)) + ")." + name
+				output = "$go.FromGo<" + input + ">"
+				if w.mode == `"output"` {
+					w.results[name] = output
+					output = name
+				}
 			}
 			switch w.mode {
 			case `"output"`:
-				w.results[name] = ref + `<"output">`
-				w.WriteString(name)
+				w.WriteString(output)
 			case "":
-				w.WriteString(ref)
+				w.WriteString(input)
 			default:
-				w.WriteString(ref + "<" + w.mode + ">")
+				w.WriteString("(" + w.mode + ` extends "output" ? ` + output + " : " + input + ")")
 			}
 			return
 		}
@@ -298,15 +321,11 @@ func (w *moduleWriter) writeType(typ types.Type, wire contract.Value) {
 		primitive := primitiveName(wire.Kind)
 		switch {
 		case wire.ScalarID != "":
-			base := primitive
-			if primitive == "number" || primitive == "bigint" {
-				base = "$go." + wire.Kind
-			}
 			mode := w.mode
 			if mode == "" {
 				mode = `"input"`
 			}
-			w.WriteString("$go.Defined<" + base + ", " + quoteTS(wire.ScalarID) + ", " + mode + ">")
+			w.WriteString("$go.Defined<" + scalarBase(wire) + ", " + quoteTS(wire.ScalarID) + ", " + mode + ">")
 		case w.mode == "" || (primitive != "number" && primitive != "bigint"):
 			w.WriteString(primitive)
 		case w.mode == `"output"`:
@@ -322,8 +341,13 @@ func (w *moduleWriter) writeType(typ types.Type, wire contract.Value) {
 
 func (w *moduleWriter) writeRecordName(name string) {
 	w.WriteString(name)
-	if w.mode != "" {
-		w.WriteString("<" + w.mode + ">")
+	switch w.mode {
+	case `"output"`:
+		w.WriteString(`<"output">`)
+	case "_$Mode":
+		// A private recursive record has no public alias. Its input must
+		// accept results even when TypeScript compares the mode directly.
+		w.WriteString(`<_$Mode | "output">`)
 	}
 }
 

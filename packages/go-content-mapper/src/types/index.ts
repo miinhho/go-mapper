@@ -1,5 +1,13 @@
 import { numericCheck } from "./numbers.js";
 
+declare const fromGo: unique symbol;
+
+// Only one member carries the result marker, keeping the symbol out of keyof.
+export type GoType<T, Result> = T | (T & { readonly [fromGo]: Result });
+
+/** The value returned by Go for an imported Go type, including scalar brands. */
+export type FromGo<T> = T extends { readonly [fromGo]: infer Result } ? Result : never;
+
 declare const goType: unique symbol;
 export interface Brand<K extends NumericKind | "time" | "duration"> {
   readonly [goType]: K;

@@ -1,11 +1,12 @@
 import { expectTypeOf, test } from "vitest";
-import type { int32, int64, uint8 } from "go-content-mapper/types";
+import type { FromGo, int32, int64, uint8 } from "go-content-mapper/types";
 import { Flags, Label, Lookup, Read, Save, type Count, type Reading } from "./records.go";
 
 test("concrete Go generic instances and aliases preserve their own field types", () => {
   const input: Reading = { value: 1 };
-  expectTypeOf(Read(input)).resolves.toEqualTypeOf<{ value: Count<"output"> }>();
-  expectTypeOf<Count<"output">>().toMatchTypeOf<int32>();
+  expectTypeOf(Read(input)).resolves.toEqualTypeOf<FromGo<Reading>>();
+  expectTypeOf(Read(input)).resolves.toEqualTypeOf<{ value: FromGo<Count> }>();
+  expectTypeOf<FromGo<Count>>().toMatchTypeOf<int32>();
   expectTypeOf(Label).toEqualTypeOf<(box: { value: string }) => Promise<{ value: string }>>();
 
   // @ts-expect-error the alias is bound to Count, not string
@@ -38,7 +39,7 @@ test("promotion respects tags and nullable embedded pointers", () => {
   const input = { id: 2n, value: 1, header: { Name: "row" }, Parent: null, Total: null };
   expectTypeOf(Save(input)).resolves.toEqualTypeOf<{
     id: int64;
-    value: Count<"output">;
+    value: FromGo<Count>;
     header: { Name: string };
     Parent: { Address: string } | null;
     Total: string | null;

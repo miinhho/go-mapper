@@ -26,4 +26,11 @@ func Scan(start func(), prefix string, report func(done, total int32, file *stri
 	}
 }
 
+func Orders(order Order, report func(UserID, Order)) iter.Seq[Order] {
+	return func(yield func(Order) bool) {
+		report(order.User, order)
+		yield(order)
+	}
+}
+
 func RequiresReply(func(int32) bool) {}

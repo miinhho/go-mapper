@@ -1,6 +1,7 @@
 import { expectTypeOf, test } from "vitest";
-import type { int32, int64 } from "go-content-mapper/types";
-import { Changes, Events, Report, RequiresReply, Scan } from "./streams.go";
+import type { FromGo, int32, int64 } from "go-content-mapper/types";
+import type { Order, UserID } from "./identity.go";
+import { Changes, Events, Orders, Report, RequiresReply, Scan } from "./streams.go";
 
 test("iterators expose only the yielded values", () => {
   expectTypeOf(Changes()).toEqualTypeOf<AsyncIterable<int64 | null>>();
@@ -24,6 +25,16 @@ test("callbacks and iteration infer every argument from the Go declaration", () 
     // @ts-expect-error The final callback argument can be null.
     (_done, _total, _file: string) => {},
   );
+});
+
+test("callbacks and iterators preserve imported Go identities", () => {
+  const order: Order = { User: 1n, Products: [2n] };
+  const items = Orders(order, (id, saved) => {
+    expectTypeOf(id).toEqualTypeOf<FromGo<UserID>>();
+    expectTypeOf(saved).toEqualTypeOf<FromGo<Order>>();
+    expectTypeOf(saved).toMatchTypeOf<Order>();
+  });
+  expectTypeOf(items).toEqualTypeOf<AsyncIterable<FromGo<Order>>>();
 });
 
 test("progress items and final results have independent output types", () => {

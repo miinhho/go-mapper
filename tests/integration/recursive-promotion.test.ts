@@ -16,12 +16,13 @@ func Echo(x C) C { return x }
   await put(
     "src/main.ts",
     `import assert from "node:assert/strict";
+import type { FromGo } from "go-content-mapper/types";
 import { Echo, type C } from "./records.go";
 
 const leaf = { Next: null, Link: null };
 const branch = { Next: leaf, Link: null, Label: "child" };
 const root = { Next: { Next: null, Link: branch }, Link: branch, Count: 3 };
-const result: C<"output"> = await Echo(root);
+const result: FromGo<C> = await Echo(root);
 assert.deepEqual(result, root);
 assert.equal(result.Next?.Link?.Label, "child");
 if (false) {

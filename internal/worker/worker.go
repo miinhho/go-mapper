@@ -61,12 +61,14 @@ type calls struct {
 	dispatcher *dispatcher
 	server     *ipc.Server
 	active     map[*ipc.Request]context.CancelFunc
+	blocked    map[*ipc.Request]completion
 	done       chan completion
 	running    int
 	waiting    atomic.Bool
 }
 
 func (c *calls) release(req *ipc.Request) {
+	delete(c.blocked, req)
 	if cancel := c.active[req]; cancel != nil {
 		cancel()
 	}
@@ -87,18 +89,47 @@ func (c *calls) releaseAbandoned() error {
 	return nil
 }
 
-func (c *calls) finish(result completion) error {
+func (c *calls) deliver(result completion) error {
+	return c.send(result, result.request)
+}
+
+func (c *calls) send(result completion, req responder) error {
 	pickedUp := traceNow()
-	c.running--
-	if _, waiting := c.active[result.request]; !waiting {
+	err := result.send(req, c.dispatcher.encode)
+	if errors.Is(err, ipc.ErrBackpressure) {
+		if c.blocked == nil {
+			c.blocked = make(map[*ipc.Request]completion)
+		}
+		c.blocked[result.request] = result
 		return nil
 	}
-	defer c.release(result.request)
-	err := result.send(result.request, c.dispatcher.encode)
+	c.release(result.request)
+	if errors.Is(err, ipc.ErrDisconnected) {
+		return nil
+	}
 	if err == nil && result.output != nil {
 		c.trace.record(result, pickedUp, traceNow())
 	}
 	return err
+}
+
+// A wake can represent several reads or an unrelated request. Try each
+// blocked request once, then return to receiving and checking cancellation.
+func (c *calls) retryBlocked() error {
+	for _, result := range c.blocked {
+		if err := c.deliver(result); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c *calls) finish(result completion) error {
+	c.running--
+	if _, waiting := c.active[result.request]; !waiting {
+		return nil
+	}
+	return c.deliver(result)
 }
 
 func (c *calls) finishReady() error {
@@ -112,18 +143,20 @@ func (c *calls) finishReady() error {
 	return nil
 }
 
+func (c *calls) reject(req *ipc.Request, reason string) error {
+	c.active[req] = nil
+	return c.deliver(completion{request: req, response: failure(reason, ipc.MaxPayload)})
+}
+
 func (c *calls) start(ctx context.Context, req *ipc.Request) error {
 	if c.running == maxRunning {
-		defer req.Close()
-		return req.Respond(1, []byte("Go worker busy: too many unfinished calls"))
+		return c.reject(req, "Go worker busy: too many unfinished calls")
 	}
 
 	started := traceNow()
 	call, err := c.dispatcher.prepare(req.Method, req.Data)
 	if err != nil {
-		defer req.Close()
-		reply := failure(err.Error(), ipc.MaxPayload)
-		return reply.send(req, c.dispatcher.encode)
+		return c.reject(req, err.Error())
 	}
 
 	prepared := traceNow()
@@ -176,21 +209,29 @@ func (d *dispatcher) run(ctx context.Context, server *ipc.Server) (runErr error)
 	const cancellationCheck = 10 * time.Millisecond
 	const idleCheck = 100 * time.Millisecond
 	var nextCheck time.Time
+	woke := false
 
 	for {
 		if ctx.Err() != nil {
 			return nil
 		}
-		if err := c.finishReady(); err != nil {
-			return err
-		}
-		if len(c.active) > 0 && time.Now().After(nextCheck) {
+		check := len(c.active) > 0 && time.Now().After(nextCheck)
+		if check {
 			if err := c.releaseAbandoned(); err != nil {
 				return err
 			}
 			nextCheck = time.Now().Add(cancellationCheck)
 		}
+		if woke || check {
+			woke = false
+			if err := c.retryBlocked(); err != nil {
+				return err
+			}
+		}
 
+		if err := c.finishReady(); err != nil {
+			return err
+		}
 		if len(c.active) < ipc.MaxActive {
 			req, err := server.Receive()
 			if err != nil {
@@ -225,5 +266,6 @@ func (d *dispatcher) run(ctx context.Context, server *ipc.Server) (runErr error)
 		if err != nil {
 			return err
 		}
+		woke = true
 	}
 }

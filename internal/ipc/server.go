@@ -31,6 +31,12 @@ type Server struct {
 
 var ErrSharedMemoryFull = errors.New("open worker service: insufficient space on /dev/shm")
 
+// ErrBackpressure consumes the current loan. Retry with a fresh loan after Wait.
+var ErrBackpressure = errors.New("worker response queue full")
+
+// ErrDisconnected means the client abandoned a response before publication.
+var ErrDisconnected = errors.New("worker request disconnected")
+
 func Open(name string) (*Server, error) {
 	if name == "" || strings.IndexByte(name, 0) >= 0 {
 		return nil, errors.New("invalid worker service name")
@@ -128,6 +134,8 @@ func (r *Request) Loan(size int) ([]byte, bool, error) {
 	}
 	var data *C.uint8_t
 	switch status := C.gm_request_loan(r.handle, C.size_t(size), &data); status {
+	case C.GM_AGAIN:
+		return nil, false, ErrBackpressure
 	case C.GM_OK:
 		if data == nil && size != 0 {
 			return nil, false, errors.New("missing worker response buffer")
@@ -160,8 +168,13 @@ func (r *Request) rejectLoan() error {
 }
 
 func responseStatus(status C.int) error {
-	// A caller can abandon the request while its Go function is running.
-	if status == C.GM_OK || status == C.GM_DISCONNECTED {
+	if status == C.GM_AGAIN {
+		return ErrBackpressure
+	}
+	if status == C.GM_DISCONNECTED {
+		return ErrDisconnected
+	}
+	if status == C.GM_OK {
 		return nil
 	}
 	return fmt.Errorf("send worker response: IPC status %d", status)

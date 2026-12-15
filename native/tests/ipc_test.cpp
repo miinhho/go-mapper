@@ -124,6 +124,81 @@ TEST_F(Session, ADirectLoanIsPublishedOnlyOnceAtCommit) {
     EXPECT_EQ(data[length - 1], 43);
 }
 
+TEST_F(Session, ReleasingAnItemKeepsTheRequestAliveUntilTheTerminalReply) {
+    ASSERT_EQ(gm_client_send(client, 1, nullptr, 0, &pending[0]), GM_OK);
+    ASSERT_EQ(gm_server_wait(server, 100), GM_OK);
+    ASSERT_EQ(gm_server_receive(server, &requests[0], &header, &data, &size), GM_OK);
+    auto* request = requests[0];
+    auto* call = pending[0];
+    EXPECT_EQ(gm_pending_release(call), GM_INVALID);
+    for (uint8_t i = 0; i < 100; ++i) {
+        ASSERT_EQ(gm_request_respond(request, GM_REPLY_ITEM, &i, 1), GM_OK);
+        ASSERT_EQ(gm_pending_receive(call, &header, &data, &size), GM_OK);
+        EXPECT_EQ(header, GM_REPLY_ITEM);
+        ASSERT_EQ(size, 1u);
+        EXPECT_EQ(*data, i);
+        EXPECT_EQ(gm_pending_receive(call, &header, &data, &size), GM_INVALID);
+        ASSERT_EQ(gm_pending_release(call), GM_OK);
+        ASSERT_EQ(gm_server_wait(server, 100), GM_OK);
+        EXPECT_EQ(gm_pending_receive(call, &header, &data, &size), GM_AGAIN);
+    }
+
+    ASSERT_EQ(gm_request_respond(request, 0, nullptr, 0), GM_OK);
+    EXPECT_EQ(gm_request_respond(request, GM_REPLY_ITEM, nullptr, 0), GM_INVALID);
+    gm_request_close(request);
+    requests[0] = nullptr;
+    ASSERT_EQ(gm_pending_receive(call, &header, &data, &size), GM_OK);
+    EXPECT_EQ(header, 0u);
+    EXPECT_EQ(gm_pending_release(call), GM_INVALID);
+}
+
+TEST_F(Session, FullStreamRejectsItemsAndTerminalRepliesWithoutBlockingOtherCalls) {
+    for (size_t i = 0; i < 2; ++i) {
+        ASSERT_EQ(gm_client_send(client, 1, nullptr, 0, &pending[i]), GM_OK);
+        ASSERT_EQ(gm_server_receive(server, &requests[i], &header, &data, &size), GM_OK);
+    }
+    auto* stream = requests[0];
+    ASSERT_EQ(gm_request_respond(stream, GM_REPLY_ITEM, nullptr, 0), GM_OK);
+    const uint8_t next = 21;
+    ASSERT_EQ(gm_request_respond(stream, GM_REPLY_ITEM, &next, 1), GM_AGAIN);
+    EXPECT_EQ(gm_request_commit(stream, GM_REPLY_ITEM), GM_INVALID);
+    ASSERT_EQ(gm_request_respond(requests[1], 0, nullptr, 0), GM_OK);
+    ASSERT_EQ(gm_pending_receive(pending[1], &header, &data, &size), GM_OK);
+    EXPECT_EQ(header, 0u);
+
+    ASSERT_EQ(gm_pending_receive(pending[0], &header, &data, &size), GM_OK);
+    ASSERT_EQ(header, GM_REPLY_ITEM);
+    ASSERT_EQ(size, 0u);
+    ASSERT_EQ(gm_pending_release(pending[0]), GM_OK);
+    ASSERT_EQ(gm_request_respond(stream, GM_REPLY_ITEM, &next, 1), GM_OK);
+    ASSERT_EQ(gm_request_respond(stream, 1, nullptr, 0), GM_AGAIN);
+    ASSERT_EQ(gm_pending_receive(pending[0], &header, &data, &size), GM_OK);
+    ASSERT_EQ(header, GM_REPLY_ITEM);
+    ASSERT_EQ(size, 1u);
+    EXPECT_EQ(*data, next);
+    ASSERT_EQ(gm_pending_release(pending[0]), GM_OK);
+    ASSERT_EQ(gm_request_respond(stream, 1, nullptr, 0), GM_OK);
+    ASSERT_EQ(gm_pending_receive(pending[0], &header, &data, &size), GM_OK);
+    EXPECT_EQ(header, 1u);
+}
+
+TEST_F(Session, CancelingWithBufferedItemsDoesNotPolluteReusedChannels) {
+    for (size_t i = 0; i < 4 * GM_MAX_ACTIVE; ++i) {
+        ASSERT_EQ(gm_client_send(client, 1, nullptr, 0, &pending[0]), GM_OK);
+        ASSERT_EQ(gm_server_wait(server, 100), GM_OK);
+        ASSERT_EQ(gm_server_receive(server, &requests[0], &header, &data, &size), GM_OK);
+        ASSERT_EQ(gm_request_respond(requests[0], GM_REPLY_ITEM, nullptr, 0), GM_OK);
+        ASSERT_EQ(gm_pending_receive(pending[0], &header, &data, &size), GM_OK);
+        ASSERT_EQ(gm_request_respond(requests[0], GM_REPLY_ITEM, nullptr, 0), GM_OK);
+        gm_pending_close(pending[0]);
+        pending[0] = nullptr;
+        EXPECT_EQ(gm_server_wait(server, 100), GM_OK);
+        EXPECT_EQ(gm_request_status(requests[0]), GM_DISCONNECTED);
+        gm_request_close(requests[0]);
+        requests[0] = nullptr;
+    }
+}
+
 TEST_F(Session, AnErrorReplyReplacesAnUnfinishedLoan) {
     ASSERT_EQ(gm_client_send(client, 1, nullptr, 0, &pending[0]), GM_OK);
     ASSERT_EQ(gm_server_receive(server, &requests[0], &header, &data, &size), GM_OK);

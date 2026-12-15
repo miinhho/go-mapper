@@ -17,7 +17,7 @@ struct gm_request {
     iox2::ActiveRequest<ipc, Bytes, uint64_t, Bytes, uint32_t> active;
     Events& events;
     std::optional<iox2::ResponseMutUninit<ipc, Bytes, uint32_t>> loan;
-    bool responded = false;
+    bool finished = false;
 };
 
 int gm_server_open(const char* name, gm_server** server) try {
@@ -27,11 +27,15 @@ int gm_server_open(const char* name, gm_server** server) try {
             return GM_ERROR;
         }
 
+        // The server retains the callback. Never block the dispatcher on a slow reader.
+        static iox2::BackpressureHandler on_full{[](const iox2::BackpressureInfo&) {
+            return iox2::BackpressureAction::DiscardDataAndFail;
+        }};
         auto port = factory.value()
                         .server_builder()
                         .initial_max_slice_len(1024)
                         .allocation_strategy(iox2::AllocationStrategy::PowerOfTwo)
-                        .backpressure_strategy(iox2::BackpressureStrategy::DiscardData)
+                        .set_backpressure_handler(&on_full)
                         .max_loaned_responses_per_request(1)
                         .create();
         if (!port.has_value()) {
@@ -105,7 +109,7 @@ int gm_server_receive(gm_server* server, gm_request** request, uint32_t* method,
 }
 
 int gm_request_status(gm_request* request) try {
-    if (!request || request->responded) {
+    if (!request || request->finished) {
         return GM_INVALID;
     }
     return request->active.is_connected() ? GM_OK : GM_DISCONNECTED;
@@ -159,10 +163,10 @@ int gm_request_commit(gm_request* request, uint32_t code) try {
     response.user_header_mut() = code;
     GM_MARK(reply, request->active.user_header());
     auto sent = send(assume_init(std::move(response)));
-    request->responded = sent.has_value();
-    if (!request->responded) {
-        return GM_ERROR;
+    if (!sent.has_value()) {
+        return sent.error() == iox2::SendError::UnableToDeliver ? GM_AGAIN : GM_ERROR;
     }
+    request->finished = code != GM_REPLY_ITEM;
     request->events.notify_peer();
     return GM_OK;
 } catch (...) {
@@ -186,7 +190,7 @@ int gm_request_respond(gm_request* request, uint32_t code, const uint8_t* data, 
 }
 
 void gm_request_close(gm_request* request) {
-    auto* dropped = request && !request->responded ? &request->events : nullptr;
+    auto* dropped = request && !request->finished ? &request->events : nullptr;
     delete request;
     if (dropped) {
         dropped->notify_peer();

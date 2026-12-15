@@ -142,8 +142,27 @@ int gm_pending_receive(gm_pending* pending, uint32_t* code, const uint8_t** data
     return GM_ERROR;
 }
 
+int gm_pending_release(gm_pending* pending) {
+    if (!pending || !pending->response || pending->response->user_header() != GM_REPLY_ITEM) {
+        return GM_INVALID;
+    }
+    pending->response.reset();
+    pending->events.notify_peer();
+    return GM_OK;
+}
+
 void gm_pending_close(gm_pending* pending) {
-    auto* canceled = pending && !pending->response ? &pending->events : nullptr;
+    if (!pending) {
+        return;
+    }
+    auto* canceled = !pending->response || pending->response->user_header() == GM_REPLY_ITEM
+                         ? &pending->events
+                         : nullptr;
+    if (canceled) {
+        // A closed iceoryx2 channel can still hold its queued payload until reuse.
+        pending->response.reset();
+        (void)pending->pending.receive();
+    }
     delete pending;
     if (canceled) {
         canceled->notify_peer();

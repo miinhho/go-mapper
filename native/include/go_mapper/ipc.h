@@ -26,6 +26,9 @@ enum {
     GM_MAX_ACTIVE = 16
 };
 
+// Items keep the request open. All other reply codes are terminal.
+#define GM_REPLY_ITEM UINT32_C(2)
+
 // Reserved response header for a worker that could not back its loan.
 #define GM_REPLY_SHM_FULL UINT32_MAX
 
@@ -61,19 +64,24 @@ int gm_client_send(gm_client* client, uint64_t method, const uint8_t* data, size
                    gm_pending** pending);
 
 // On GM_AGAIN, retry receive on the same handle without resending the request.
-// On GM_OK, the reply bytes remain valid until gm_pending_close.
+// On GM_OK, the reply bytes remain valid until gm_pending_release or gm_pending_close.
+// Release each item before receiving again. Close after the terminal reply or to cancel.
 int gm_pending_receive(gm_pending* pending, uint32_t* code, const uint8_t** data, size_t* size);
+int gm_pending_release(gm_pending* pending);
 void gm_pending_close(gm_pending* pending);
 
 // GM_AGAIN means no application request was returned. The server handles GM_CONNECT internally.
 // On GM_OK, the request bytes remain valid until gm_request_close.
-// Send at most one reply and close the request even if the client disconnects.
+// Send zero or more GM_REPLY_ITEM frames followed by one terminal reply.
+// Close the request even if the client disconnects.
 int gm_server_receive(gm_server* server, gm_request** request, uint32_t* method,
                       const uint8_t** data, size_t* size);
 int gm_request_status(gm_request* request);
 
 // Initialize every byte of the loan before committing. For a zero-length loan, *data is NULL.
 // The buffer expires on commit or close. gm_request_respond discards any unfinished loan.
+// GM_AGAIN from commit or respond means the receiver queue was full. The loan
+// has expired. Retry the same frame with a fresh loan after the next wake or timeout.
 int gm_request_loan(gm_request* request, size_t size, uint8_t** data);
 int gm_request_commit(gm_request* request, uint32_t code);
 int gm_request_respond(gm_request* request, uint32_t code, const uint8_t* data, size_t size);

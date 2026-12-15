@@ -107,7 +107,7 @@ const passed: Diagnostic = await Pass(inferred);
 func Inspect() Diagnostic { return Diagnostic{Line: 1} }
 func NativeCount(value int) int { return value }
 func Pass(value Diagnostic) Diagnostic { return value }
-func MapCount(value map[int]int) int { return len(value) }
+func MapCount(value map[float64]int) int { return len(value) }
 `,
   );
   await put("entry.ts", entry);
@@ -143,7 +143,7 @@ func MapCount(value map[int]int) int { return len(value) }
     });
     const issues = await errors();
     expect(issues.map(({ code }) => Number(code))).toEqual([2345, 2322, 2349]);
-    expect(issues[2].message).toMatch(/parameter value: unsupported Go type map\[int\]int/);
+    expect(issues[2].message).toContain("parameter value: unsupported map key float64");
   } finally {
     await rpc.close();
   }

@@ -3,7 +3,6 @@ package codec
 import (
 	"fmt"
 	"reflect"
-	"unicode/utf8"
 
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/dynamicpb"
@@ -18,7 +17,7 @@ func (p compiler) compileCollection(typ contract.Value, target reflect.Type, des
 	}
 	items := fields.Get(0)
 	if typ.Kind == "map" {
-		return p.compileMap(*typ.Element, target, desc, items)
+		return p.compileMap(typ, target, desc, items)
 	}
 	array := typ.Kind == "array"
 	if array {
@@ -103,17 +102,17 @@ func (p compiler) compileItem(typ contract.Value, target reflect.Type, items pro
 	}, nil
 }
 
-func (p compiler) compileMap(elem contract.Value, target reflect.Type, desc protoreflect.MessageDescriptor, items protoreflect.FieldDescriptor) (conversion, error) {
+func (p compiler) compileMap(typ contract.Value, target reflect.Type, desc protoreflect.MessageDescriptor, items protoreflect.FieldDescriptor) (conversion, error) {
 	entry := items.Message()
 	keyType := target.Key()
-	if keyType.Kind() != reflect.String || entry == nil || entry.Fields().Len() != 2 {
+	if !typ.Key.IsMapKey() || entry == nil || entry.Fields().Len() != 2 {
 		return conversion{}, fmt.Errorf("invalid map entry for %v", target)
 	}
-	keyField := entry.Fields().Get(1)
-	if !keyField.HasPresence() || keyField.Kind() != protoreflect.StringKind {
-		return conversion{}, fmt.Errorf("expected string map key")
+	keyCodec, err := p.compile(*typ.Key, keyType, entry.Fields().Get(1))
+	if err != nil {
+		return conversion{}, fmt.Errorf("map key: %w", err)
 	}
-	child, err := p.compile(elem, target.Elem(), entry.Fields().Get(0))
+	child, err := p.compile(*typ.Element, target.Elem(), entry.Fields().Get(0))
 	if err != nil {
 		return conversion{}, err
 	}
@@ -125,26 +124,20 @@ func (p compiler) compileMap(elem contract.Value, target reflect.Type, desc prot
 			}
 			list := input.Message().Get(items).List()
 			out.Set(reflect.MakeMapWithSize(target, list.Len()))
-			// SetMapIndex copies the key. Reuse its typed slot for named strings too.
+			// SetMapIndex copies the key, so all entries can share a typed slot.
 			key := reflect.New(keyType).Elem()
 			for i := range list.Len() {
 				msg := list.Get(i).Message()
-				if !msg.Has(keyField) {
-					return fmt.Errorf("missing map key at %d", i)
+				if err := keyCodec.read(msg, key, depth+1); err != nil {
+					return fmt.Errorf("map key at %d: %w", i, err)
 				}
-
-				text := msg.Get(keyField).String()
-				if !utf8.ValidString(text) {
-					return fmt.Errorf("invalid UTF-8 map key at %d", i)
-				}
-				key.SetString(text)
 				if out.MapIndex(key).IsValid() {
-					return fmt.Errorf("duplicate map key %q", text)
+					return fmt.Errorf("duplicate map key %v", msg.Get(keyCodec.field))
 				}
 
 				value := reflect.New(child.target).Elem()
 				if err := child.read(msg, value, depth+1); err != nil {
-					return fmt.Errorf("map key %q: %w", text, err)
+					return fmt.Errorf("map key %v: %w", msg.Get(keyCodec.field), err)
 				}
 				out.SetMapIndex(key, value)
 			}
@@ -161,18 +154,15 @@ func (p compiler) compileMap(elem contract.Value, target reflect.Type, desc prot
 			list := wrapper.Mutable(items).List()
 			iter := value.MapRange()
 			for iter.Next() {
-				key := iter.Key().String()
-				if err := path.countBytes(len(key)); err != nil {
-					return protoreflect.Value{}, err
-				}
-				if !utf8.ValidString(key) {
-					return protoreflect.Value{}, fmt.Errorf("invalid UTF-8 map key")
+				key, err := keyCodec.encode(iter.Key(), path.child())
+				if err != nil {
+					return protoreflect.Value{}, fmt.Errorf("map key: %w", err)
 				}
 				slot, err := child.slot(iter.Value(), path.child())
 				if err != nil {
-					return protoreflect.Value{}, fmt.Errorf("map key %q: %w", key, err)
+					return protoreflect.Value{}, fmt.Errorf("map key %v: %w", key, err)
 				}
-				list.Append(wrap([]protoreflect.Value{slot, protoreflect.ValueOfString(key)}))
+				list.Append(wrap([]protoreflect.Value{slot, key}))
 			}
 			return protoreflect.ValueOfMessage(wrapper), nil
 		},

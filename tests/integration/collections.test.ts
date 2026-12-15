@@ -7,6 +7,7 @@ test("collections retain length, key names and nulls across a packed worker", as
     "src/collections.go",
     `package collections
 type Row struct { ID int32 }
+type TicketID int64
 type Data struct {
  Bytes []byte
  Blobs [][]byte
@@ -22,12 +23,14 @@ func Pointer(n *int32) *int32 {return n}
 func Zero(a [0]string) [0]string {return a}
 func Bad(n **int32) **int32 {return n}
 func Transform(rows []map[string][]byte) []map[string][]byte {return rows}
+func Tickets(rows map[TicketID]map[bool]*Row) map[TicketID]map[bool]*Row {return rows}
+func Names(ids map[uint64]string) map[uint64]string {return ids}
 `,
   );
   await put(
     "src/main.ts",
     `import assert from "node:assert/strict";
-import { Echo, Bytes, IsNil, Pointer, Zero, Bad, Transform, type Data } from "./collections.go";
+import { Echo, Bytes, IsNil, Pointer, Zero, Bad, Transform, Tickets, Names, type Data } from "./collections.go";
 import type {int16,int32} from "go-content-mapper/types";
 function check(ok:boolean) {if(!ok)throw Error("check failed");}
 const bytes = new Uint8Array([0,128,255]);
@@ -52,6 +55,20 @@ check((await Zero([])).length===0);
 check(Bad.unsupportedGoExport.includes("unsupported"));
 const maps=await Transform([null,{}, {a:null,b:new Uint8Array()}]);
 check(maps![0]===null && maps![2]!.a===null && maps![2]!.b!.length===0);
+const tickets = new Map([
+  [-(1n << 63n), new Map([[false, null], [true, {ID: 4}]])],
+  [0n, null],
+]);
+assert.deepEqual(await Tickets(tickets), tickets);
+assert.equal(await Tickets(null), null);
+assert.deepEqual(await Tickets(new Map()), new Map());
+const names = new Map([[0n, ""], [(1n << 64n) - 1n, "max"]]);
+assert.deepEqual(await Names(names), names);
+await assert.rejects(Names(new Map([[1n << 64n, "overflow"]])), /uint64/);
+// @ts-expect-error A number cannot carry every uint64 key.
+await assert.rejects(Names(new Map([[1, "lossy"]])), /uint64/);
+// @ts-expect-error Object keys are strings.
+await assert.rejects(Names({"1": "text"}), /Map/);
 // @ts-expect-error invalid fixed size
 await assert.rejects(Echo({...input,Scores:[1]}),{name:"TypeError",message:/argument 1/});
 // @ts-expect-error byte arrays require Uint8Array

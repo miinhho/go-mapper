@@ -1,3 +1,4 @@
+import { runInNewContext } from "node:vm";
 import { expect, test, vi } from "vitest";
 import { createWorker } from "../../packages/go-content-mapper/src/runtime/worker-session.js";
 import type {
@@ -104,7 +105,11 @@ test("compiled codecs keep their original descriptors until a new revision is bo
 });
 
 test("nullable map elements preserve nil, zero and prototype keys", () => {
-  const type = { kind: "map", element: { kind: "pointer", element: { kind: "int32" } } } as const;
+  const type = {
+    kind: "map",
+    key: { kind: "string" },
+    element: { kind: "pointer", element: { kind: "int32" } },
+  } as const;
   const codec = compileSignature({ name: "Map", params: [type], result: type });
   const value = { ["__proto__"]: 0, constructor: null, prototype: 1 };
   expect(codec.decode(codec.encode([value]).arg0)).toStrictEqual(value);
@@ -116,6 +121,68 @@ test("nullable map elements preserve nil, zero and prototype keys", () => {
     "Go worker result has an invalid string key",
   );
   expect(() => codec.encode([new Map()])).toThrow("string-keyed record");
+});
+
+test("integer and boolean map keys preserve zero values and reject coercion", () => {
+  const inner = { kind: "map", key: { kind: "bool" }, element: { kind: "int32" } } as const;
+  const type = { kind: "map", key: { kind: "int64" }, element: inner } as const;
+  const codec = compileSignature({ name: "Table", params: [type], result: type });
+  const table = new Map([
+    [
+      -1n,
+      new Map([
+        [false, 0],
+        [true, 1],
+      ]),
+    ],
+    [0n, null],
+  ]);
+  expect(codec.decode(codec.encode([table]).arg0)).toStrictEqual(table);
+  const foreign = runInNewContext("new Map([[-1n, new Map([[false, 0], [true, 1]])], [0n, null]])");
+  expect(codec.decode(codec.encode([foreign]).arg0)).toStrictEqual(table);
+  expect(() => codec.encode([Object.create(Map.prototype)])).toThrow("must be a Map");
+  expect(() => codec.encode([{}])).toThrow("must be a Map");
+  expect(() => codec.encode([new Map([[1n, new Map([["false", 0]])]])])).toThrow("argument 1[1n]");
+  expect(() => codec.encode([new Map([[1n, new Map([[false, null]])]])])).toThrow("argument 1[1n][false]");
+  expect(() => codec.decode({ values: [{ field1: 0n }, { field1: 0n }] })).toThrow("duplicate map key");
+  expect(() => codec.decode({ values: [Object.create({ field1: 0n })] })).toThrow("int64");
+  for (const key of [null, 1, "1", false, 1n << 63n, -(1n << 63n) - 1n]) {
+    expect(() => codec.encode([new Map([[key, null]])])).toThrow("int64");
+    expect(() => codec.decode({ values: [{ field1: key }] })).toThrow("int64");
+  }
+});
+
+test("nested integer maps enforce the same depth budget in both directions", () => {
+  const type: ValueType = {
+    kind: "struct",
+    ref: 1,
+    fields: [
+      { name: "rows", value: { kind: "map", key: { kind: "int32" }, element: { kind: "ref", ref: 1 } } },
+    ],
+  };
+  const codec = bind({ name: "Echo", params: [type], result: type }, { ...rules, maxDepth: 3 });
+  const valid = { rows: new Map([[0, { rows: null }]]) };
+  expect(codec.decode(codec.encode([valid]).arg0)).toStrictEqual(valid);
+  const deep = { rows: new Map([[0, { rows: new Map() }]]) };
+  expect(() => codec.encode([deep])).toThrow("argument 1.rows[0].rows exceeds 3 levels");
+  const wire = compileSignature({ name: "Echo", params: [type], result: type }).encode([deep]);
+  expect(() => codec.decode(wire.arg0)).toThrow("Go worker result.rows[0].rows exceeds 3 levels");
+});
+
+test("invalid integer keys fail before starting a worker", async () => {
+  const table = { kind: "map", key: { kind: "uint8" }, element: { kind: "int32" } } as const;
+  const start = vi.fn<() => never>(() => {
+    throw new Error("unexpected worker startup");
+  });
+  const worker = createWorker(start, {
+    schema: "",
+    rules,
+    signatures: [{ name: "Send", params: [table], result: { kind: "void" } }],
+  });
+  for (const key of [-1, 256, 1.5, NaN, Infinity, 1n, "1"]) {
+    await expect(worker.call("Send", [new Map([[key, 1]])])).rejects.toThrow("uint8");
+  }
+  expect(start).not.toHaveBeenCalled();
 });
 
 test("nullable array wrappers preserve field presence and reject sparse input", () => {
@@ -177,6 +244,7 @@ test("paths distinguish JSON tags, property names and quoted map keys", () => {
         name: "a.b",
         value: {
           kind: "map",
+          key: { kind: "string" },
           element: { kind: "struct", fields: [{ name: "count", value: { kind: "uint8" } }] },
         },
       },
@@ -241,7 +309,7 @@ test("sparse results cannot skip nested element validation", () => {
 });
 
 test("map keys must be well-formed strings in both directions", () => {
-  const type = { kind: "map", element: { kind: "string" } } as const;
+  const type = { kind: "map", key: { kind: "string" }, element: { kind: "string" } } as const;
   const codec = compileSignature({ name: "Names", params: [type], result: type });
   const key = "\ud800";
 

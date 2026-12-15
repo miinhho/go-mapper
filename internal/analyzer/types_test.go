@@ -34,7 +34,11 @@ func TestValueTypeBoundaries(t *testing.T) {
 		{name: "map", typ: types.NewMap(types.Typ[types.String], integer), kind: "map"},
 		{name: "defined string key", typ: types.NewMap(key, integer), kind: "map"},
 		{name: "nullable target", typ: types.NewPointer(types.NewSlice(integer)), err: "unsupported Go type"},
-		{name: "non-string key", typ: types.NewMap(integer, integer), err: "unsupported Go type"},
+		{name: "integer key", typ: types.NewMap(integer, integer), kind: "map"},
+		{name: "boolean key", typ: types.NewMap(types.Typ[types.Bool], integer), kind: "map"},
+		{name: "float key", typ: types.NewMap(types.Typ[types.Float64], integer), err: "unsupported map key float64"},
+		{name: "pointer key", typ: types.NewMap(types.NewPointer(integer), integer), err: "unsupported map key *int32"},
+		{name: "address key", typ: types.NewMap(types.Typ[types.Uintptr], integer), err: "unsupported map key uintptr"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

@@ -14,7 +14,7 @@ func TestNestedByteOwnership(t *testing.T) {
 	data := contract.Value{Kind: "bytes"}
 	list := contract.Value{Kind: "slice", Element: &data}
 	typ := contract.Value{Kind: "struct", Fields: []contract.Field{
-		{Name: "Parts", GoName: "Parts", Index: []int{0}, Value: contract.Value{Kind: "map", Element: &list}},
+		{Name: "Parts", GoName: "Parts", Index: []int{0}, Value: contract.Value{Kind: "map", Key: &contract.Value{Kind: "string"}, Element: &list}},
 	}}
 	field := fieldFor(t, typ)
 	target := reflect.TypeFor[record]()

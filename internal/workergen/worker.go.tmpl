@@ -65,6 +65,9 @@ contract.Value{
 	{{- with .Length}}
 	Length: new(int64({{.}})),
 	{{- end}}
+	{{- with .Key}}
+	Key: &{{template "value" .}},
+	{{- end}}
 	{{- with .Element}}
 	Element: &{{template "value" .}},
 	{{- end}}

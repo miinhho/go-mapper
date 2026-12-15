@@ -11,7 +11,7 @@ export class Path {
   private nesting = 0;
   private limits: RuntimeRules | undefined;
   root: string;
-  readonly parts: (string | number | { field: string })[] = [];
+  readonly parts: (string | number | bigint | boolean | { field: string })[] = [];
 
   readonly maxDepth: number;
   readonly offset: number;
@@ -78,6 +78,8 @@ export class Path {
     for (const part of this.parts) {
       if (typeof part === "object" && /^[$_\p{ID_Start}][$\u200C\u200D\p{ID_Continue}]*$/u.test(part.field)) {
         result += "." + part.field;
+      } else if (typeof part === "bigint") {
+        result += `[${part}n]`;
       } else {
         result += `[${JSON.stringify(typeof part === "object" ? part.field : part)}]`;
       }
@@ -87,6 +89,23 @@ export class Path {
   }
 }
 
+function checkedBool(value: unknown, path: Path) {
+  if (typeof value !== "boolean") {
+    throw new TypeError(`${path} must be bool`);
+  }
+  return value;
+}
+
+export function mapKeyCheck(kind: Leaf["kind"], rule: ScalarRule | undefined) {
+  if (rule?.family === "boolean") {
+    return checkedBool;
+  }
+  if (rule?.family === "integer") {
+    return numericCheck(kind, rule);
+  }
+  throw new TypeError(`Unsupported Go map key ${kind}`);
+}
+
 export function scalarCheck(kind: Leaf["kind"], rule: ScalarRule | undefined) {
   if (!rule) {
     throw new TypeError(`Missing Go scalar rule for ${kind}`);
@@ -94,13 +113,7 @@ export function scalarCheck(kind: Leaf["kind"], rule: ScalarRule | undefined) {
 
   switch (rule.family) {
     case "boolean":
-      return (value: unknown, path: Path) => {
-        if (typeof value !== "boolean") {
-          throw new TypeError(`${path} must be bool`);
-        }
-
-        return value;
-      };
+      return checkedBool;
     case "string":
       return (value: unknown, path: Path) => {
         if (typeof value !== "string" || !value.isWellFormed()) {

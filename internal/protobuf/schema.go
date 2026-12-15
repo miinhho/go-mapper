@@ -171,7 +171,10 @@ func (messages structMessages) field(file *descriptorpb.FileDescriptorProto, nam
 		// Repeated protobuf fields cannot contain null. An entry message preserves presence.
 		fields := []contract.Field{{Name: "value", Value: *value.Element}}
 		if value.Kind == "map" {
-			fields = append(fields, contract.Field{Name: "key", Value: contract.Value{Kind: "string"}})
+			if !value.Key.IsMapKey() {
+				return nil, fmt.Errorf("missing or unsupported map key")
+			}
+			fields = append(fields, contract.Field{Name: "key", Value: *value.Key})
 		}
 		entry, err := messages.field(file, "values", 1, contract.Value{Kind: "struct", Fields: fields})
 		if err != nil {

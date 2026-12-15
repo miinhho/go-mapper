@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { compileSignature } from "../../packages/go-content-mapper/src/types/compile.js";
 import { sampling } from "../support/property.ts";
 
-const table = { kind: "map", element: { kind: "int32" } } as const;
+const table = { kind: "map", key: { kind: "string" }, element: { kind: "int32" } } as const;
 const codec = compileSignature(
   { name: "Table", params: [table], result: table },
   {

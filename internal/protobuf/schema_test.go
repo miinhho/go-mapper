@@ -51,7 +51,7 @@ func TestCollectionDescriptors(t *testing.T) {
 	msg := requestDescriptor(t,
 		contract.Value{Kind: "array", Element: &integer, Length: &size},
 		contract.Value{Kind: "slice", Element: &pointer},
-		contract.Value{Kind: "map", Element: &pointer},
+		contract.Value{Kind: "map", Key: &contract.Value{Kind: "string"}, Element: &pointer},
 		record, record,
 	)
 	fields := msg.Fields()
@@ -87,6 +87,15 @@ func TestMissingElement(t *testing.T) {
 	for _, kind := range []string{"pointer", "array", "slice", "map"} {
 		if _, err := Schema([]contract.Signature{{Result: contract.Value{Kind: kind}}}); err == nil {
 			t.Fatal(kind)
+		}
+	}
+}
+
+func TestInvalidMapKey(t *testing.T) {
+	for _, key := range []*contract.Value{nil, {Kind: "float32"}, {Kind: "text"}, {Kind: "pointer"}} {
+		typ := contract.Value{Kind: "map", Key: key, Element: &contract.Value{Kind: "bool"}}
+		if _, err := Schema([]contract.Signature{{Result: typ}}); err == nil {
+			t.Fatalf("accepted key %v", key)
 		}
 	}
 }

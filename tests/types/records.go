@@ -19,6 +19,8 @@ func Read(value Reading) Reading                                    { return val
 func Label(value Box[string]) Box[string]                           { return value }
 func Lookup(values map[Key]sql.Null[int32]) map[Key]sql.Null[int32] { return values }
 
+func Flags(values map[int64]map[bool]uint8) map[int64]map[bool]uint8 { return values }
+
 type metadata struct {
 	ID int64 `json:"id"`
 }

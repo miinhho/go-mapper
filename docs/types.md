@@ -157,24 +157,32 @@ that RFC 3339 cannot represent.
 
 ## Collections and pointers
 
-| Go                      | TypeScript                  |
-| ----------------------- | --------------------------- |
-| `[]byte`, `[]uint8`     | `Uint8Array \| null`        |
-| `[]T`                   | `Array<T> \| null`          |
-| `[N]T`                  | `Array<T> & { length: N }`  |
-| `map[string]T`          | `Record<string, T> \| null` |
-| `*T` for non-nullable T | `T \| null`                 |
+| Go                      | TypeScript                       |
+| ----------------------- | -------------------------------- |
+| `[]byte`, `[]uint8`     | `Uint8Array \| null`             |
+| `[]T`                   | `Array<T> \| null`               |
+| `[N]T`                  | `Array<T> & { length: N }`       |
+| `map[string]T`          | `Record<string, T> \| null`      |
+| `map[int64]T`           | `Map<bigint, T> \| null` (input) |
+| `map[bool]T`            | `Map<boolean, T> \| null`        |
+| `*T` for non-nullable T | `T \| null`                      |
 
 Use `null` for a nil slice, map or pointer. To pass an empty collection,
 use `[]` for an ordinary slice, `new Uint8Array(0)` for a byte slice or
-`{}` for a map. Supply every array slot, even if its value is `null`.
-Maps take plain objects and support string keys, including named Go
-types whose underlying type is `string`.
+`{}` for a string-keyed map. Supply every array slot, even if its value is `null`.
+
+Use a plain object for a map with string keys, including named string
+types. For integer or boolean keys, use a JavaScript `Map`. Choose the
+same key type you would pass to a [numeric parameter](#numeric-values).
+For example, pass `new Map([[9007199254740993n, "Ada"]])` to
+`map[int64]string`. A nil map is `null`, and an empty map with integer
+keys is `new Map()`. Numeric
+keys on returned maps carry their Go type. To look up an entry, use a key
+from the map or a value of the same Go type.
 
 Go receives a copy of each argument. If Go modifies it, return the updated
 value to see the change in JavaScript. Pointer identity stays local to Go.
-Pointers to nullable values such as `*[]int32` and maps with non-string
-keys are unsupported.
+Pointers to nullable values such as `*[]int32` are unsupported.
 
 ## Structs
 

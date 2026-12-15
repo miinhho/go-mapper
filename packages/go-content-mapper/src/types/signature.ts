@@ -2,6 +2,7 @@ import type { NumericKind } from "./index.js";
 import type { NumericRule } from "./numbers.js";
 
 export type Leaf = { kind: NumericKind | "bool" | "string" | "bytes" | "text" | "time" | "duration" };
+type MapKey = { kind: Exclude<NumericKind, "float32" | "float64"> | "bool" | "string" | "duration" };
 export type ScalarRule = NumericRule | { family: "boolean" | "string" | "bytes" };
 export interface RuntimeRules {
   maxDepth: number;
@@ -13,7 +14,8 @@ export interface RuntimeRules {
 }
 export type ValueType =
   | Leaf
-  | { kind: "slice" | "pointer" | "map"; element: ValueType }
+  | { kind: "slice" | "pointer"; element: ValueType }
+  | { kind: "map"; key: MapKey; element: ValueType }
   | { kind: "array"; length: number; element: ValueType }
   | { kind: "struct"; ref?: number; fields?: Field[] }
   | { kind: "ref"; ref: number };
@@ -30,6 +32,7 @@ export type Value =
   | Uint8Array
   | boolean
   | string
+  | Map<number | bigint | boolean, Value>
   | Value[]
   | { [key: string]: Value };
 

@@ -58,6 +58,7 @@ type Value struct {
 	StructID int     `json:"-"` // Analyzer-local index shared by the schema and worker generators.
 	Kind     string  `json:"kind"`
 	Length   *int64  `json:"length,omitempty"`
+	Key      *Value  `json:"key,omitempty"`
 	Element  *Value  `json:"element,omitempty"`
 	Fields   []Field `json:"fields,omitempty"`
 }
@@ -73,4 +74,12 @@ var nullableKinds = []string{"slice", "bytes", "pointer", "map"}
 
 func (v Value) Nullable() bool {
 	return slices.Contains(nullableKinds, v.Kind)
+}
+
+func (v *Value) IsMapKey() bool {
+	if v == nil {
+		return false
+	}
+	scalar, ok := Lookup(v.Kind)
+	return ok && (v.Kind == "string" || v.Kind == "bool" || scalar.Family == "integer")
 }

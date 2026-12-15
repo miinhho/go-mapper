@@ -176,13 +176,17 @@ func (w *typeWalk) mapType(typ types.Type, qualify types.Qualifier) (mappedType,
 			return containerType("pointer", element), nil
 		}
 	case *types.Map:
-		if types.Identical(underlying.Key().Underlying(), types.Typ[types.String]) {
-			element, err := w.subtree(underlying.Elem(), qualify)
-			if err != nil {
-				return mappedType{}, fmt.Errorf("map value: %w", err)
-			}
-			return containerType("map", element), nil
+		key, err := w.visit(underlying.Key(), qualify)
+		if err != nil || !key.IsMapKey() {
+			return mappedType{}, fmt.Errorf("unsupported map key %s: use string, bool or an integer other than uintptr", types.TypeString(underlying.Key(), qualify))
 		}
+		element, err := w.subtree(underlying.Elem(), qualify)
+		if err != nil {
+			return mappedType{}, fmt.Errorf("map value: %w", err)
+		}
+		dictionary := containerType("map", element)
+		dictionary.value.Key = &key
+		return dictionary, nil
 	case *types.Struct:
 		mapped, err := w.structType(underlying, qualify)
 		if err != nil {

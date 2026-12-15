@@ -1,6 +1,6 @@
-import { dictionary, list } from "./collections.js";
+import { dictionary, keyedMap, list } from "./collections.js";
 import type { Field, RuntimeRules, Value, ValueType } from "./signature.js";
-import { checkedObject, present, scalarCheck, type Path } from "./validation.js";
+import { checkedObject, mapKeyCheck, present, scalarCheck, type Path } from "./validation.js";
 
 // Each codec bridges one Go type and its protobuf initializer. A nullable
 // codec uses field absence on the wire and explicit null in JavaScript.
@@ -85,8 +85,13 @@ export function compileValue(type: ValueType, rules: RuntimeRules): Codec {
       }
       case "pointer":
         return compile(type.element);
-      case "map":
-        return dictionary(compile(type.element));
+      case "map": {
+        const element = compile(type.element);
+        const kind = type.key.kind;
+        return kind === "string"
+          ? dictionary(element)
+          : keyedMap(mapKeyCheck(kind, rules.scalars[kind]), element);
+      }
       case "slice":
         return list(compile(type.element));
       case "array":

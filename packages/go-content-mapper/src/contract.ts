@@ -2,6 +2,7 @@ import type { RuntimeRules, Signature } from "./types/signature.js";
 
 export interface ModuleExports {
   names: string[];
+  constants?: { name: string; literal: string }[];
   unsupported?: { name: string; reason: string }[];
 }
 
@@ -23,6 +24,7 @@ export interface SourceDependencies {
 }
 
 export interface RuntimeMetadata extends WorkerModule {
+  constantDigest?: string;
   package: string;
   worker: string;
   workspace: string;

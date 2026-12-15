@@ -1,6 +1,11 @@
+import { runInNewContext } from "node:vm";
 import { expect, test, vi } from "vitest";
 import { createWorker } from "../../packages/go-content-mapper/src/runtime/worker-session.js";
-import type { RuntimeRules, Signature } from "../../packages/go-content-mapper/src/types/signature.js";
+import type {
+  RuntimeRules,
+  Signature,
+  ValueType,
+} from "../../packages/go-content-mapper/src/types/signature.js";
 import { compileSignature as bind } from "../../packages/go-content-mapper/src/types/compile.js";
 
 const rules: RuntimeRules = {
@@ -14,6 +19,10 @@ const rules: RuntimeRules = {
     uint8: { family: "integer", bits: 8, unsigned: true },
     float32: { family: "float", bits: 32 },
   },
+  maxDepth: 128,
+  maxRecursiveRecords: 65536,
+  maxRecursiveSlots: 262144,
+  maxRecursiveBytes: 67108864,
   nullable: ["pointer", "slice", "bytes", "map"],
 };
 const compileSignature = (signature: Signature) => bind(signature, rules);
@@ -96,7 +105,11 @@ test("compiled codecs keep their original descriptors until a new revision is bo
 });
 
 test("nullable map elements preserve nil, zero and prototype keys", () => {
-  const type = { kind: "map", element: { kind: "pointer", element: { kind: "int32" } } } as const;
+  const type = {
+    kind: "map",
+    key: { kind: "string" },
+    element: { kind: "pointer", element: { kind: "int32" } },
+  } as const;
   const codec = compileSignature({ name: "Map", params: [type], result: type });
   const value = { ["__proto__"]: 0, constructor: null, prototype: 1 };
   expect(codec.decode(codec.encode([value]).arg0)).toStrictEqual(value);
@@ -108,6 +121,68 @@ test("nullable map elements preserve nil, zero and prototype keys", () => {
     "Go worker result has an invalid string key",
   );
   expect(() => codec.encode([new Map()])).toThrow("string-keyed record");
+});
+
+test("integer and boolean map keys preserve zero values and reject coercion", () => {
+  const inner = { kind: "map", key: { kind: "bool" }, element: { kind: "int32" } } as const;
+  const type = { kind: "map", key: { kind: "int64" }, element: inner } as const;
+  const codec = compileSignature({ name: "Table", params: [type], result: type });
+  const table = new Map([
+    [
+      -1n,
+      new Map([
+        [false, 0],
+        [true, 1],
+      ]),
+    ],
+    [0n, null],
+  ]);
+  expect(codec.decode(codec.encode([table]).arg0)).toStrictEqual(table);
+  const foreign = runInNewContext("new Map([[-1n, new Map([[false, 0], [true, 1]])], [0n, null]])");
+  expect(codec.decode(codec.encode([foreign]).arg0)).toStrictEqual(table);
+  expect(() => codec.encode([Object.create(Map.prototype)])).toThrow("must be a Map");
+  expect(() => codec.encode([{}])).toThrow("must be a Map");
+  expect(() => codec.encode([new Map([[1n, new Map([["false", 0]])]])])).toThrow("argument 1[1n]");
+  expect(() => codec.encode([new Map([[1n, new Map([[false, null]])]])])).toThrow("argument 1[1n][false]");
+  expect(() => codec.decode({ values: [{ field1: 0n }, { field1: 0n }] })).toThrow("duplicate map key");
+  expect(() => codec.decode({ values: [Object.create({ field1: 0n })] })).toThrow("int64");
+  for (const key of [null, 1, "1", false, 1n << 63n, -(1n << 63n) - 1n]) {
+    expect(() => codec.encode([new Map([[key, null]])])).toThrow("int64");
+    expect(() => codec.decode({ values: [{ field1: key }] })).toThrow("int64");
+  }
+});
+
+test("nested integer maps enforce the same depth budget in both directions", () => {
+  const type: ValueType = {
+    kind: "struct",
+    ref: 1,
+    fields: [
+      { name: "rows", value: { kind: "map", key: { kind: "int32" }, element: { kind: "ref", ref: 1 } } },
+    ],
+  };
+  const codec = bind({ name: "Echo", params: [type], result: type }, { ...rules, maxDepth: 3 });
+  const valid = { rows: new Map([[0, { rows: null }]]) };
+  expect(codec.decode(codec.encode([valid]).arg0)).toStrictEqual(valid);
+  const deep = { rows: new Map([[0, { rows: new Map() }]]) };
+  expect(() => codec.encode([deep])).toThrow("argument 1.rows[0].rows exceeds 3 levels");
+  const wire = compileSignature({ name: "Echo", params: [type], result: type }).encode([deep]);
+  expect(() => codec.decode(wire.arg0)).toThrow("Go worker result.rows[0].rows exceeds 3 levels");
+});
+
+test("invalid integer keys fail before starting a worker", async () => {
+  const table = { kind: "map", key: { kind: "uint8" }, element: { kind: "int32" } } as const;
+  const start = vi.fn<() => never>(() => {
+    throw new Error("unexpected worker startup");
+  });
+  const worker = createWorker(start, {
+    schema: "",
+    rules,
+    signatures: [{ name: "Send", params: [table], result: { kind: "void" } }],
+  });
+  for (const key of [-1, 256, 1.5, NaN, Infinity, 1n, "1"]) {
+    await expect(worker.call("Send", [new Map([[key, 1]])])).rejects.toThrow("uint8");
+  }
+  expect(start).not.toHaveBeenCalled();
 });
 
 test("nullable array wrappers preserve field presence and reject sparse input", () => {
@@ -169,6 +244,7 @@ test("paths distinguish JSON tags, property names and quoted map keys", () => {
         name: "a.b",
         value: {
           kind: "map",
+          key: { kind: "string" },
           element: { kind: "struct", fields: [{ name: "count", value: { kind: "uint8" } }] },
         },
       },
@@ -197,13 +273,26 @@ test("a revision binds the supplied numeric rule and presence policy", () => {
   const original = bind(signature, rules);
   const revised = bind(signature, {
     scalars: { uint8: { family: "integer", bits: 16, unsigned: true } },
+    maxDepth: 128,
+    maxRecursiveRecords: 65536,
+    maxRecursiveSlots: 262144,
+    maxRecursiveBytes: 67108864,
     nullable: ["uint8"],
   });
   expect(() => original.encode([256])).toThrow("uint8");
   expect(revised.encode([256])).toEqual({ arg0: 256 });
   expect(revised.decode(undefined)).toBeNull();
   expect(() => original.decode(undefined)).toThrow("uint8");
-  expect(() => bind(signature, { scalars: {}, nullable: [] })).toThrow("Missing Go scalar rule");
+  expect(() =>
+    bind(signature, {
+      scalars: {},
+      maxDepth: 128,
+      maxRecursiveRecords: 65536,
+      maxRecursiveSlots: 262144,
+      maxRecursiveBytes: 67108864,
+      nullable: [],
+    }),
+  ).toThrow("Missing Go scalar rule");
 });
 
 test("sparse results cannot skip nested element validation", () => {
@@ -220,7 +309,7 @@ test("sparse results cannot skip nested element validation", () => {
 });
 
 test("map keys must be well-formed strings in both directions", () => {
-  const type = { kind: "map", element: { kind: "string" } } as const;
+  const type = { kind: "map", key: { kind: "string" }, element: { kind: "string" } } as const;
   const codec = compileSignature({ name: "Names", params: [type], result: type });
   const key = "\ud800";
 
@@ -234,7 +323,16 @@ test("unsupported numeric widths fail at signature binding", () => {
   const signature: Signature = { name: "Sum", params: [{ kind: "int32" }], result: { kind: "void" } };
   for (const family of ["integer", "float"] as const) {
     const scalars = { int32: { family, bits: 128 } };
-    expect(() => bind(signature, { scalars, nullable: [] })).toThrow("128");
+    expect(() =>
+      bind(signature, {
+        scalars,
+        maxDepth: 128,
+        maxRecursiveRecords: 65536,
+        maxRecursiveSlots: 262144,
+        maxRecursiveBytes: 67108864,
+        nullable: [],
+      }),
+    ).toThrow("128");
   }
 });
 
@@ -252,4 +350,95 @@ test("strings must be well-formed on both sides of the worker", () => {
     expect(() => codec.encode([value])).toThrow("argument 1 must be string");
     expect(() => codec.decode(value)).toThrow("Go worker result must be string");
   }
+});
+
+test("recursive fields share a codec while each value has its own depth budget", () => {
+  const type: ValueType = {
+    kind: "struct",
+    ref: 1,
+    fields: [{ name: "next", value: { kind: "pointer", element: { kind: "ref", ref: 1 } } }],
+  };
+  const codec = bind({ name: "Echo", params: [type], result: type }, { ...rules, maxDepth: 3 });
+  const value = { next: { next: { next: null } } };
+  const cyclic: { next: unknown } = { next: null };
+  cyclic.next = cyclic;
+  expect(() => codec.encode([cyclic])).toThrow("argument 1.next.next.next exceeds 3 levels");
+  expect(() => codec.encode([{ next: value }])).toThrow("exceeds 3 levels");
+  expect(() => codec.decode({ field0: { field0: { field0: {} } } })).toThrow("exceeds 3 levels");
+  expect(codec.decode(codec.encode([value]).arg0)).toStrictEqual(value);
+  expect(() => compileSignature({ name: "Bad", params: [], result: { kind: "ref", ref: 1 } })).toThrow(
+    "Unknown Go struct reference",
+  );
+});
+
+test("recursive records count each copy while ordinary slices stay unrestricted", () => {
+  const node: ValueType = {
+    kind: "struct",
+    ref: 1,
+    fields: [{ name: "children", value: { kind: "slice", element: { kind: "ref", ref: 1 } } }],
+  };
+  const limits = { ...rules, maxRecursiveRecords: 3 };
+  const tree = bind({ name: "Tree", params: [node], result: node }, limits);
+  const leaf = { children: [] };
+  const pair = { children: [leaf, leaf] };
+  expect(() => tree.encode([{ children: [pair, pair] }])).toThrow("exceeds 3 recursive records");
+  expect(tree.decode(tree.encode([pair]).arg0)).toStrictEqual(pair);
+  const rows: ValueType = { kind: "slice", element: { kind: "struct", fields: [] } };
+  const list = bind({ name: "Rows", params: [rows], result: rows }, limits);
+  const values = [{}, {}, {}, {}];
+  expect(list.decode(list.encode([values]).arg0)).toStrictEqual(values);
+});
+
+test("recursive expansion includes nullable entries and the bytes copied at each occurrence", () => {
+  const ref = { kind: "pointer", element: { kind: "ref", ref: 1 } } as const;
+  const node: ValueType = {
+    kind: "struct",
+    ref: 1,
+    fields: [
+      { name: "items", value: { kind: "slice", element: ref } },
+      { name: "byKey", value: { kind: "map", key: { kind: "string" }, element: ref } },
+      { name: "data", value: { kind: "bytes" } },
+      { name: "text", value: { kind: "string" } },
+    ],
+  };
+  const flat = { kind: "slice", element: { kind: "int32" } } as const;
+  const codec = bind(
+    { name: "Send", params: [node, flat], result: { kind: "void" } },
+    { ...rules, maxRecursiveSlots: 18, maxRecursiveBytes: 10 },
+  );
+  const leaf = { items: [null], byKey: { a: null }, data: new Uint8Array(2), text: "\u00e9" };
+  const pair = { items: [leaf, leaf], byKey: {}, data: null, text: "" };
+  expect(() => codec.encode([pair, Array(20).fill(0)])).not.toThrow();
+  expect(() =>
+    codec.encode([
+      {
+        ...pair,
+        byKey: {
+          get b() {
+            throw new Error("over-limit entry read");
+          },
+        },
+      },
+      [],
+    ]),
+  ).toThrow("fields and collection entries");
+  expect(() => codec.encode([{ ...pair, text: "!" }, []])).toThrow("bytes of text");
+  expect(() => codec.encode([{ ...pair, data: new Uint8Array(1) }, []])).toThrow("bytes of text");
+});
+
+test("typed map entries count even when their recursive values are null", () => {
+  const rows: ValueType = {
+    kind: "map",
+    key: { kind: "int32" },
+    element: { kind: "pointer", element: { kind: "ref", ref: 1 } },
+  };
+  const node: ValueType = { kind: "struct", ref: 1, fields: [{ name: "rows", value: rows }] };
+  const codec = bind(
+    { name: "Send", params: [node], result: { kind: "void" } },
+    { ...rules, maxRecursiveSlots: 2 },
+  );
+  const table = new Map([[1, null]]);
+  expect(() => codec.encode([{ rows: table }])).not.toThrow();
+  table.set(2, null);
+  expect(() => codec.encode([{ rows: table }])).toThrow("fields and collection entries");
 });

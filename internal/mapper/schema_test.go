@@ -36,7 +36,7 @@ func TestScalarContract(t *testing.T) {
 		{types.Typ[types.Int32], "number", protoreflect.Int32Kind, true},
 		{types.Typ[types.Int64], "bigint", protoreflect.Int64Kind, true},
 		{types.Typ[types.Int], "bigint", protoreflect.Int64Kind, true},
-		{types.Typ[types.Uint8], "number", protoreflect.Uint32Kind, true},
+		{types.Typ[types.Uint8], `$go.Defined<$go.uint8, "example.org/app.octet", "input">`, protoreflect.Uint32Kind, true},
 		{types.Typ[types.Uint16], "number", protoreflect.Uint32Kind, true},
 		{types.Typ[types.Uint32], "number", protoreflect.Uint32Kind, true},
 		{types.Typ[types.Uint64], "bigint", protoreflect.Uint64Kind, true},
@@ -50,12 +50,12 @@ func TestScalarContract(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.typ.String(), func(t *testing.T) {
 			elem := test.typ
+			pkg := analyzer.New(&packages.Package{Types: types.NewPackage("example.org/app", "app"), Fset: token.NewFileSet()})
 			if elem == types.Typ[types.Uint8] {
 				// []byte uses the bytes codec. A distinct element type keeps a numeric list.
-				elem = types.NewNamed(types.NewTypeName(0, nil, "octet", nil), elem, nil)
+				elem = types.NewNamed(types.NewTypeName(0, pkg.Types, "octet", nil), elem, nil)
 			}
 			slice := types.NewSlice(elem)
-			pkg := analyzer.New(&packages.Package{Types: types.NewPackage("example.org/app", "app"), Fset: token.NewFileSet()})
 			value, err := pkg.Value(slice)
 			if err != nil {
 				t.Fatal(err)

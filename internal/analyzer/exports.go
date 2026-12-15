@@ -18,9 +18,9 @@ type Function struct {
 }
 
 type Unsupported struct {
-	Name   string      `json:"name"`
-	Reason string      `json:"reason"`
-	Object *types.Func `json:"-"`
+	Name   string       `json:"name"`
+	Reason string       `json:"reason"`
+	Object types.Object `json:"-"`
 }
 
 func ExportNames(functions []Function) []string {
@@ -88,6 +88,30 @@ func (w *typeWalk) results(results *types.Tuple, qualifier types.Qualifier) (con
 	return result, nil
 }
 
+func iteratorItem(results *types.Tuple) (types.Type, error) {
+	if results.Len() == 0 {
+		return nil, nil
+	}
+	seq, ok := types.Unalias(results.At(0).Type()).(*types.Named)
+	if !ok || seq.Obj().Pkg() == nil || seq.Obj().Pkg().Path() != "iter" {
+		return nil, nil
+	}
+	args := seq.TypeArgs()
+	switch seq.Obj().Name() {
+	case "Seq":
+	case "Seq2":
+		if !types.Identical(args.At(1), types.Universe.Lookup("error").Type()) {
+			return nil, fmt.Errorf("iter.Seq2 requires error as its second type argument")
+		}
+	default:
+		return nil, nil
+	}
+	if results.Len() > 1 && (results.Len() != 2 || !types.Identical(results.At(1).Type(), types.Universe.Lookup("error").Type())) {
+		return nil, fmt.Errorf("only an error may follow an iterator result")
+	}
+	return args.At(0), nil
+}
+
 func analyzeFunction(pkg *Package, object *types.Func) (Function, error) {
 	sig := object.Signature()
 	if sig.TypeParams().Len() > 0 {
@@ -96,7 +120,7 @@ func analyzeFunction(pkg *Package, object *types.Func) (Function, error) {
 
 	qualifier := types.RelativeTo(pkg.Types)
 	walk := pkg.newWalk()
-	result, err := walk.results(sig.Results(), qualifier)
+	item, err := iteratorItem(sig.Results())
 	if err != nil {
 		return Function{}, err
 	}
@@ -106,10 +130,22 @@ func analyzeFunction(pkg *Package, object *types.Func) (Function, error) {
 			Name:     object.Name(),
 			Variadic: sig.Variadic(),
 			Params:   []contract.Value{},
-			Result:   result,
 			File:     pkg.Fset.PositionFor(object.Pos(), false).Filename,
 		},
 		Object: object,
+	}
+	if item != nil {
+		value, err := walk.visit(item, qualifier)
+		if err != nil {
+			return Function{}, fmt.Errorf("iterator item: %w", err)
+		}
+		fn.Iterator = &value
+		fn.Result = contract.Value{Kind: "void"}
+	} else {
+		fn.Result, err = walk.results(sig.Results(), qualifier)
+		if err != nil {
+			return Function{}, err
+		}
 	}
 	for i := range sig.Params().Len() {
 		param := sig.Params().At(i)
@@ -121,6 +157,21 @@ func analyzeFunction(pkg *Package, object *types.Func) (Function, error) {
 			continue
 		}
 
+		if callback, ok := param.Type().Underlying().(*types.Signature); ok {
+			if callback.Variadic() || callback.Results().Len() != 0 {
+				return Function{}, fmt.Errorf("parameter #%d: callbacks must have fixed parameters and no results", i+1)
+			}
+			wire := contract.Value{Kind: "callback"}
+			for j := range callback.Params().Len() {
+				value, err := walk.visit(callback.Params().At(j).Type(), qualifier)
+				if err != nil {
+					return Function{}, fmt.Errorf("parameter #%d callback argument #%d: %w", i+1, j+1, err)
+				}
+				wire.Fields = append(wire.Fields, contract.Field{Value: value})
+			}
+			fn.Params = append(fn.Params, wire)
+			continue
+		}
 		wire, err := walk.visit(param.Type(), qualifier)
 		if err != nil {
 			name := fmt.Sprintf("#%d", i+1)
@@ -146,6 +197,7 @@ type File struct {
 	Fset         *token.FileSet
 	Declarations []Declaration
 	Functions    []Function
+	Constants    []Constant
 	Unsupported  []Unsupported
 }
 
@@ -158,7 +210,7 @@ type Declaration struct {
 // function signatures but should not walk every unrelated exported type.
 func (pkg *Package) Analyze(file *ast.File) File {
 	result := File{Path: pkg.Fset.PositionFor(file.Pos(), false).Filename, Types: pkg.Types, Fset: pkg.Fset}
-	result.Functions, result.Unsupported = pkg.Functions(file)
+	result.Functions, result.Constants, result.Unsupported = pkg.Exports(file)
 	for _, decl := range file.Decls {
 		group, ok := decl.(*ast.GenDecl)
 		if !ok || group.Tok != token.TYPE {

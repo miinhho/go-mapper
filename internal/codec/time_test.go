@@ -20,10 +20,10 @@ func TestTimeRoundTrip(t *testing.T) {
 		"9999-12-31T23:59:59.999999999-03:30",
 	} {
 		var decoded time.Time
-		if err := conv.decode(protoreflect.ValueOfString(text), reflect.ValueOf(&decoded).Elem()); err != nil {
+		if err := conv.decode(protoreflect.ValueOfString(text), reflect.ValueOf(&decoded).Elem(), 0); err != nil {
 			t.Fatal(err)
 		}
-		encoded, err := conv.encode(reflect.ValueOf(decoded))
+		encoded, err := conv.encode(reflect.ValueOf(decoded), encodePath{})
 		if err != nil || encoded.String() != text {
 			t.Fatalf("%s returned %s, %v", text, encoded.String(), err)
 		}
@@ -61,10 +61,10 @@ func TestDurationNanoseconds(t *testing.T) {
 	}
 	for _, n := range []int64{math.MinInt64, 0, math.MaxInt64} {
 		var duration time.Duration
-		if err := conv.decode(protoreflect.ValueOfInt64(n), reflect.ValueOf(&duration).Elem()); err != nil {
+		if err := conv.decode(protoreflect.ValueOfInt64(n), reflect.ValueOf(&duration).Elem(), 0); err != nil {
 			t.Fatal(err)
 		}
-		encoded, err := conv.encode(reflect.ValueOf(duration))
+		encoded, err := conv.encode(reflect.ValueOf(duration), encodePath{})
 		if err != nil || encoded.Int() != n {
 			t.Fatalf("%d ns returned %v, %v", n, encoded, err)
 		}

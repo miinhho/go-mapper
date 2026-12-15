@@ -2,6 +2,7 @@
 #include "events.hpp"
 #include "go_mapper/trace.hpp"
 
+#include <algorithm>
 #include <optional>
 
 using namespace mapper;
@@ -9,13 +10,16 @@ using namespace mapper;
 struct gm_client {
     Node node;
     std::unique_ptr<Events> events;
+    iox2::PortFactoryRequestResponse<ipc, Bytes, uint64_t, Bytes, uint32_t> factory;
     iox2::Client<ipc, Bytes, uint64_t, Bytes, uint32_t> port;
+    std::array<bool, GM_MAX_ACTIVE> reserved{};
 };
 
 struct gm_pending {
     iox2::PendingResponse<ipc, Bytes, uint64_t, Bytes, uint32_t> pending;
     std::optional<iox2::Response<ipc, Bytes, uint32_t>> response;
     Events& events;
+    bool& reserved;
 };
 
 int gm_client_open(const char* name, gm_client** client) try {
@@ -38,7 +42,8 @@ int gm_client_open(const char* name, gm_client** client) try {
         if (!port.has_value()) {
             return GM_ERROR;
         }
-        *out = new gm_client{std::move(node), std::move(events), std::move(port.value())};
+        *out = new gm_client{std::move(node), std::move(events), std::move(factory.value()),
+                             std::move(port.value())};
         return GM_OK;
     });
 } catch (...) {
@@ -75,6 +80,11 @@ int gm_client_send(gm_client* client, uint64_t method, const uint8_t* data, size
         return GM_INVALID;
     }
 
+    auto& slots = client->reserved;
+    auto slot = std::find(slots.begin(), slots.end(), false);
+    if (slot == slots.end()) {
+        return GM_AGAIN;
+    }
     GM_MARK(submit, method);
     const auto budget = loan_budget(size);
     if (size && !budget) {
@@ -87,7 +97,8 @@ int gm_client_send(gm_client* client, uint64_t method, const uint8_t* data, size
     if (size && !prepare_payload(loan.value().payload_mut().data(), size)) {
         return GM_SHM_FULL;
     }
-    loan.value().user_header_mut() = method;
+    const uint64_t id = slot - slots.begin() + 1;
+    loan.value().user_header_mut() = method == GM_CONNECT ? method : method | (id << release_shift);
     auto input = bytes(data, size);
     GM_MARK(publish, method);
     auto sent = send(loan.value().write_from_slice(input));
@@ -96,12 +107,16 @@ int gm_client_send(gm_client* client, uint64_t method, const uint8_t* data, size
                                                                                 : GM_ERROR;
     }
     if (!sent.value().number_of_server_connections()) {
-        // Before the worker joins, only the internal handshake can wait for
-        // the startup notification or the dispatcher's recovery timer.
-        return method == GM_CONNECT ? GM_AGAIN : GM_DISCONNECTED;
+        // Zero recipients can also mean the server queue still holds canceled
+        // requests. Only a missing server disconnects an established session.
+        if (method == GM_CONNECT || client->factory.dynamic_config().number_of_servers()) {
+            return GM_AGAIN;
+        }
+        return GM_DISCONNECTED;
     }
 
-    *pending = new gm_pending{std::move(sent.value()), std::nullopt, *client->events};
+    *pending = new gm_pending{std::move(sent.value()), std::nullopt, *client->events, *slot};
+    *slot = true;
     client->events->notify_peer();
     return GM_OK;
 } catch (...) {
@@ -142,8 +157,28 @@ int gm_pending_receive(gm_pending* pending, uint32_t* code, const uint8_t** data
     return GM_ERROR;
 }
 
+int gm_pending_release(gm_pending* pending) {
+    if (!pending || !pending->response || pending->response->user_header() != GM_REPLY_ITEM) {
+        return GM_INVALID;
+    }
+    pending->response.reset();
+    pending->events.notify_peer(release_id(pending->pending.user_header()));
+    return GM_OK;
+}
+
 void gm_pending_close(gm_pending* pending) {
-    auto* canceled = pending && !pending->response ? &pending->events : nullptr;
+    if (!pending) {
+        return;
+    }
+    auto* canceled = !pending->response || pending->response->user_header() == GM_REPLY_ITEM
+                         ? &pending->events
+                         : nullptr;
+    if (canceled) {
+        // A closed iceoryx2 channel can still hold its queued payload until reuse.
+        pending->response.reset();
+        (void)pending->pending.receive();
+    }
+    pending->reserved = false;
     delete pending;
     if (canceled) {
         canceled->notify_peer();

@@ -5,7 +5,8 @@ import { analyzeRevision, type RuntimeRevision } from "../../compiler/analyze.js
 import { sourceStampReader } from "../../compiler/sources.js";
 import { buildWorker, type WorkerArtifact } from "../../compiler/worker-build.js";
 import type { RuntimeMetadata } from "../../contract.js";
-import { createWorker } from "../../runtime/worker-session.js";
+import { bindCalls, createWorker, isIterator, type Observer } from "../../runtime/worker-session.js";
+import { checkConstants } from "./constants.js";
 
 const packages = new Map<string, Revision>();
 // Replaced workers remain reachable until their calls finish and cleanup settles.
@@ -14,7 +15,7 @@ const revisions = new Set<Revision>();
 class Revision {
   private readonly worker: ReturnType<typeof createWorker>;
   readonly dependencies: RuntimeMetadata["dependencies"];
-  private readonly files: Map<string, string>;
+  private readonly exports: Map<string, { file: string; iterator: boolean }>;
   private readonly readStamp: () => string;
   private readonly stamp: string;
   private artifact?: Promise<WorkerArtifact>;
@@ -24,10 +25,13 @@ class Revision {
 
   constructor(analysis: RuntimeRevision) {
     const { file, module, stamp } = analysis;
+    checkConstants(file, module.constantDigest);
     this.dependencies = module.dependencies;
     this.readStamp = sourceStampReader(file, this.dependencies);
     this.stamp = stamp;
-    this.files = new Map(module.signatures.map((item) => [item.name, resolve(item.file)]));
+    this.exports = new Map(
+      module.signatures.map((item) => [item.name, { file: resolve(item.file), iterator: isIterator(item) }]),
+    );
 
     this.worker = createWorker(
       async () => {
@@ -40,6 +44,7 @@ class Revision {
       module,
       undefined,
       projectSettings(process.argv[1] ? dirname(resolve(process.argv[1])) : process.cwd()).timeout,
+      () => this.acquire(),
     );
     revisions.add(this);
   }
@@ -48,16 +53,18 @@ class Revision {
     return this.stamp === this.readStamp();
   }
 
-  call(file: string, name: string, args: readonly unknown[]) {
-    if (this.files.get(name) !== file) {
+  call(file: string, name: string, args: readonly unknown[], observer?: Observer) {
+    const current = this.exports.get(name);
+    if (current?.file !== file || current.iterator !== (observer !== undefined)) {
       throw new Error("Go export changed: " + name);
     }
 
-    return this.use(() => this.worker.call(name, args));
+    return this.worker.call(name, args, observer);
   }
 
-  measureStartup() {
-    return this.use(async () => {
+  async measureStartup() {
+    const release = this.acquire();
+    try {
       const session = await this.worker.start();
       const artifact = await this.artifact;
       if (!artifact) {
@@ -66,18 +73,17 @@ class Revision {
 
       const { buildMs, binaryBytes } = artifact;
       return { buildMs, startupMs: session.startupMs, binaryBytes };
-    });
+    } finally {
+      release();
+    }
   }
 
-  private async use<T>(operation: () => Promise<T>) {
-    this.active += 1;
-
-    try {
-      return await operation();
-    } finally {
-      this.active -= 1;
+  private acquire() {
+    this.active++;
+    return () => {
+      this.active--;
       this.closeIfIdle();
-    }
+    };
   }
 
   retire() {
@@ -133,8 +139,7 @@ export function bind({ path, stamp, module }: { path: string; stamp: string; mod
   }
 
   const current = () => currentRevision(directory, file);
-  const call = async (name: string, args: readonly unknown[]) => current().call(file, name, args);
-  call.measureStartup = async () => current().measureStartup();
-
-  return call;
+  // An unread iterator can outlive a reload. Select its revision on the first next().
+  const call = bindCalls(module, async (name, args, observer) => current().call(file, name, args, observer));
+  return Object.assign(call, { measureStartup: async () => current().measureStartup() });
 }

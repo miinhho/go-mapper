@@ -37,7 +37,7 @@ func TestDeclarationPositionsAndSharedTypes(t *testing.T) {
 		t.Fatal("alias and original should share field analysis")
 	}
 	result := Render(analysis)
-	if !strings.Contains(result.Text, `{ "X": $go.Numeric<"int32", _$Mode>; "label": string; };`) || !strings.Contains(result.Text, ` = RowInput<_$Mode>;`) || !strings.Contains(result.Text, `Promise<Alias>`) {
+	if !strings.Contains(result.Text, `{ "X": $go.Numeric<"int32", _$Mode>; "label": string; };`) || !strings.Contains(result.Text, ` = (_$Mode extends "output" ? Row : RowInput);`) || !strings.Contains(result.Text, `Promise<Alias>`) {
 		t.Fatal(result.Text)
 	}
 	for _, span := range result.Mappings {
@@ -71,9 +71,29 @@ func (id *ID) UnmarshalText(b []byte) error { id.raw = string(b); return nil }
 func Echo(id ID) ID { return id }
 `
 	result := Render(analyzeSource(t, source))
-	if !strings.Contains(result.Text, " = string;\nexport type { IDInput as ID }") ||
-		!strings.Contains(result.Text, "function Echo(id: IDInput): globalThis.Promise<ID>") {
+	if !strings.Contains(result.Text, " = string;\ntype ID = _$Shape$ID<\"output\">;\ntype IDInput = $go.GoType<_$Shape$ID<\"input\">, ID>;\nexport type { IDInput as ID }") ||
+		!strings.Contains(result.Text, `function Echo(id: import("./rows.go").ID): globalThis.Promise<ID>`) {
 		t.Fatal(result.Text)
+	}
+}
+
+func TestDefinedScalarIdentity(t *testing.T) {
+	result := Render(analyzeSource(t, `package rows
+type UserID int64
+type ID = UserID
+type ProductID int64
+type order struct { Customer ID; Products []ProductID }
+func Echo(o order) order { return o }
+`))
+	for _, want := range []string{
+		`$go.Defined<$go.int64, "rows.UserID", _$Mode>`,
+		`$go.Defined<$go.int64, "rows.ProductID", _$Mode>`,
+		` = (_$Mode extends "output" ? UserID : UserIDInput);`,
+		`"Customer": ID; "Products": globalThis.Array<ProductID> | null;`,
+	} {
+		if !strings.Contains(result.Text, want) {
+			t.Fatalf("missing %q in %s", want, result.Text)
+		}
 	}
 }
 
@@ -102,5 +122,70 @@ func Ready(context.Context) error { return nil }
 	}
 	if !mapped {
 		t.Fatal("missing rest parameter mapping after context")
+	}
+}
+
+func TestRecursiveDeclarations(t *testing.T) {
+	const source = `package rows
+type Left struct { Right *Right }
+type Right struct { Left *Left }
+type private struct { Next *private }
+func Tree(p *private) *private { return p }
+func Pair(l Left, r Right) (Right, Left) { return r,l }
+`
+	result := Render(analyzeSource(t, source))
+	for _, want := range []string{
+		`"Right": (_$Mode extends "output" ? Right : RightInput) | null`,
+		`"Left": (_$Mode extends "output" ? Left : LeftInput) | null`,
+		`function Tree(p: _$Record0 | null): globalThis.Promise<_$Record0<"output"> | null>`,
+		`"Next": _$Record0<_$Mode | "output"> | null`,
+	} {
+		if !strings.Contains(result.Text, want) {
+			t.Fatalf("missing %q in %s", want, result.Text)
+		}
+	}
+}
+
+func TestGenericScalarAliasesAcrossAnalyses(t *testing.T) {
+	// Separate files may choose different spellings for the same type
+	// argument. Analyze them separately to avoid shared go/types instances.
+	identity := func(arg string) string {
+		t.Helper()
+		file := analyzeSource(t, `package rows
+type ID[T any] int64
+type Octet = byte
+type Code = rune
+type Other uint8
+type Payload = map[string][]Octet
+func Read() ID[`+arg+`] { return 0 }
+`)
+		if len(file.Functions) != 1 || file.Functions[0].Result.ScalarID == "" {
+			t.Fatalf("missing scalar identity for %s: %v", arg, file.Unsupported)
+		}
+		id := file.Functions[0].Result.ScalarID
+		if declared := Render(file).Text; !strings.Contains(declared, quoteTS(id)) {
+			t.Fatalf("missing brand %q for ID[%s] in %s", id, arg, declared)
+		}
+		return id
+	}
+
+	for _, pair := range [][2]string{
+		{"byte", "uint8"},
+		{"Octet", "uint8"},
+		{"rune", "int32"},
+		{"Code", "int32"},
+		{"ID[Payload]", "ID[map[string][]uint8]"},
+		{"struct{ Value *Octet }", "struct{ Value *uint8 }"},
+		{"func(x Code) Octet", "func(int32) uint8"},
+		{"interface{ Read() Octet }", "interface{ Read() uint8 }"},
+	} {
+		if a, b := identity(pair[0]), identity(pair[1]); a != b {
+			t.Errorf("different brands for identical Go types: %q and %q", a, b)
+		}
+	}
+	for _, arg := range []string{"int8", "Other", "[]byte", "ID[byte]"} {
+		if identity("byte") == identity(arg) {
+			t.Errorf("ID[byte] and ID[%s] share a brand", arg)
+		}
 	}
 }

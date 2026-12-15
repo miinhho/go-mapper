@@ -24,3 +24,14 @@ test("non-callable exports retain their diagnosis without loading a worker", asy
   expect(api.Clock).toStrictEqual({ unsupportedGoExport: "no mapped fields" });
   expect(Object.isFrozen(api.Clock)).toBe(true);
 });
+
+test("a constant is a primitive next to a callable export in the same file", async () => {
+  const api = await loadModule(
+    moduleSource(
+      { names: ["Echo"], constants: [{ name: "Max", literal: "18446744073709551615n" }] },
+      { imports: "", expression: "async (_name, [value]) => value" },
+    ),
+  );
+  expect(api.Max).toBe(18446744073709551615n);
+  await expect(api.Echo(api.Max)).resolves.toBe(api.Max);
+});

@@ -39,7 +39,7 @@ func TestSharedCodec(t *testing.T) {
 	pointer := contract.Value{Kind: "pointer", Element: &contract.Value{Kind: "uint8"}}
 	rows := contract.Value{Kind: "slice", Element: &pointer}
 	typ := contract.Value{Kind: "struct", Fields: []contract.Field{
-		{Name: "Rows", GoName: "Rows", Index: []int{1}, Value: contract.Value{Kind: "map", Element: &rows}},
+		{Name: "Rows", GoName: "Rows", Index: []int{1}, Value: contract.Value{Kind: "map", Key: &contract.Value{Kind: "string"}, Element: &rows}},
 		{Name: "Data", GoName: "Data", Index: []int{2}, Value: contract.Value{
 			Kind: "array", Length: new(int64(2)), Element: &contract.Value{Kind: "bytes"},
 		}},

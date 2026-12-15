@@ -33,7 +33,7 @@ func (v *token) UnmarshalText(data []byte) error {
 
 func TestTextMapRoundTrip(t *testing.T) {
 	type key string
-	typ := contract.Value{Kind: "map", Element: &contract.Value{Kind: "text"}}
+	typ := contract.Value{Kind: "map", Key: &contract.Value{Kind: "string"}, Element: &contract.Value{Kind: "text"}}
 	field := fieldFor(t, typ)
 	c, err := Compile(typ, reflect.TypeFor[map[key]token](), field)
 	if err != nil {

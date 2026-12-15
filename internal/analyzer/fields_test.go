@@ -116,8 +116,8 @@ func TestPromotedJSONFields(t *testing.T) {
 		embed := types.NewField(token.NoPos, nil, "Group", group, true)
 		nested := types.NewStruct([]*types.Var{id, embed}, nil)
 
-		want, flatErr := valueType(flat, nil, make(map[types.Type]bool))
-		got, err := valueType(nested, nil, make(map[types.Type]bool))
+		want, flatErr := valueType(flat, nil)
+		got, err := valueType(nested, nil)
 		if flatErr != nil {
 			if err == nil || !strings.Contains(err.Error(), "repeats property name") {
 				t.Fatalf("flat error %v, promoted error %v", flatErr, err)

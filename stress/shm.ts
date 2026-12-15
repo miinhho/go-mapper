@@ -35,7 +35,7 @@ async function single() {
     const large = new Uint8Array(65 * mib);
     for (const invoke of [() => worker.call("Echo", [large]), () => worker.call("LargeReply", [])]) {
       if (constrained) {
-        await assert.rejects(invoke(), { code: "GM_SHM_FULL" });
+        await assert.rejects(Promise.resolve(invoke()), { code: "GM_SHM_FULL" });
       } else {
         assert.deepEqual(await invoke(), large);
       }

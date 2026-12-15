@@ -7,7 +7,9 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protodesc"
 	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/reflect/protoregistry"
 	"google.golang.org/protobuf/types/descriptorpb"
+	"google.golang.org/protobuf/types/known/structpb"
 
 	"github.com/miinhho/go-mapper/internal/contract"
 )
@@ -22,11 +24,14 @@ func Schema(functions []contract.Signature) (string, error) {
 	}
 	service := &descriptorpb.ServiceDescriptorProto{Name: proto.String("Worker")}
 	file.Service = []*descriptorpb.ServiceDescriptorProto{service}
-	messages := make(structMessages)
+	messages := structMessages{shared: make(map[int]string), active: make(map[int]string)}
 	for i, fn := range functions {
 		method := fmt.Sprintf("Call%d", i)
 		request := &descriptorpb.DescriptorProto{Name: proto.String(method + "Request")}
 		for index, value := range fn.Params {
+			if value.Kind == "callback" {
+				continue
+			}
 			arg, err := messages.field(file, fmt.Sprintf("arg%d", index), int32(index+1), value)
 			if err != nil {
 				return "", err
@@ -45,6 +50,27 @@ func Schema(functions []contract.Signature) (string, error) {
 				return "", err
 			}
 			response.Field = []*descriptorpb.FieldDescriptorProto{result}
+		}
+		outputs := fn.Outputs()
+		if len(outputs) > 0 {
+			response.OneofDecl = []*descriptorpb.OneofDescriptorProto{{Name: proto.String("output")}}
+		}
+		for n, output := range outputs {
+			var value contract.Value
+			if output.Wrapped() {
+				value.Kind = "struct"
+				for _, arg := range output.Values {
+					value.Fields = append(value.Fields, contract.Field{Value: arg})
+				}
+			} else {
+				value = output.Values[0]
+			}
+			item, err := messages.field(file, fmt.Sprintf("output%d", n), int32(n+2), value)
+			if err != nil {
+				return "", err
+			}
+			item.OneofIndex = proto.Int32(0)
+			response.Field = append(response.Field, item)
 		}
 		file.MessageType = append(file.MessageType, request, response)
 		service.Method = append(service.Method, &descriptorpb.MethodDescriptorProto{
@@ -67,7 +93,15 @@ func Service(schema string) (protoreflect.ServiceDescriptor, error) {
 	if err := proto.Unmarshal(wire, &descriptor); err != nil {
 		return nil, err
 	}
-	file, err := protodesc.NewFile(&descriptor, nil)
+	// Only resolve the data types used in dynamic fields. Packages linked by
+	// the user's Go program must not change which imports the worker accepts.
+	var imports protoregistry.Files
+	if len(descriptor.Dependency) != 0 {
+		if err := imports.RegisterFile(structpb.File_google_protobuf_struct_proto); err != nil {
+			return nil, err
+		}
+	}
+	file, err := protodesc.NewFile(&descriptor, &imports)
 	if err != nil {
 		return nil, err
 	}
@@ -77,10 +111,15 @@ func Service(schema string) (protoreflect.ServiceDescriptor, error) {
 	return file.Services().Get(0), nil
 }
 
-// OptionalOnly reports whether messages in this closed schema have no required
-// fields. Imports and extensions can introduce messages outside this file.
+// OptionalOnly reports whether every reachable message has no required fields.
+// google.protobuf.Value and its children are proto3 messages.
 func OptionalOnly(file protoreflect.FileDescriptor) bool {
-	return file.Imports().Len() == 0 && optionalMessages(file.Messages())
+	for i := range file.Imports().Len() {
+		if file.Imports().Get(i).FileDescriptor != structpb.File_google_protobuf_struct_proto {
+			return false
+		}
+	}
+	return optionalMessages(file.Messages())
 }
 
 func optionalMessages(messages protoreflect.MessageDescriptors) bool {
@@ -93,7 +132,10 @@ func optionalMessages(messages protoreflect.MessageDescriptors) bool {
 	return true
 }
 
-type structMessages map[int]string
+type structMessages struct {
+	shared map[int]string
+	active map[int]string
+}
 
 func (messages structMessages) field(file *descriptorpb.FileDescriptorProto, name string, number int32, value contract.Value) (*descriptorpb.FieldDescriptorProto, error) {
 	result := &descriptorpb.FieldDescriptorProto{
@@ -101,6 +143,21 @@ func (messages structMessages) field(file *descriptorpb.FileDescriptorProto, nam
 		Label: descriptorpb.FieldDescriptorProto_LABEL_OPTIONAL.Enum(),
 	}
 	switch value.Kind {
+	case "ref":
+		target := messages.active[value.Ref]
+		if target == "" {
+			return nil, fmt.Errorf("unknown struct reference %d", value.Ref)
+		}
+		result.Type = descriptorpb.FieldDescriptorProto_TYPE_MESSAGE.Enum()
+		result.TypeName = proto.String(target)
+		return result, nil
+	case "dynamic":
+		if len(file.Dependency) == 0 {
+			file.Dependency = []string{structpb.File_google_protobuf_struct_proto.Path()}
+		}
+		result.Type = descriptorpb.FieldDescriptorProto_TYPE_MESSAGE.Enum()
+		result.TypeName = proto.String(".google.protobuf.Value")
+		return result, nil
 	case "pointer", "map", "slice", "array":
 		if value.Element == nil {
 			return nil, fmt.Errorf("missing %s element", value.Kind)
@@ -118,21 +175,28 @@ func (messages structMessages) field(file *descriptorpb.FileDescriptorProto, nam
 		return result, nil
 	}
 	result.Type = descriptorpb.FieldDescriptorProto_TYPE_MESSAGE.Enum()
-	if existing := messages[value.StructID]; existing != "" {
+	if existing := messages.shared[value.StructID]; existing != "" {
 		result.TypeName = proto.String(existing)
 		return result, nil
 	}
 	message := &descriptorpb.DescriptorProto{Name: proto.String(fmt.Sprintf("Value%d", len(file.MessageType)))}
 	file.MessageType = append(file.MessageType, message)
 	result.TypeName = proto.String(".gomapper." + message.GetName())
+	if value.Kind == "struct" && value.Ref != 0 {
+		messages.active[value.Ref] = result.GetTypeName()
+		defer delete(messages.active, value.Ref)
+	}
 	if value.StructID != 0 {
-		messages[value.StructID] = result.GetTypeName()
+		messages.shared[value.StructID] = result.GetTypeName()
 	}
 	if value.Kind == "map" || ((value.Kind == "array" || value.Kind == "slice") && value.Element.Nullable()) {
 		// Repeated protobuf fields cannot contain null. An entry message preserves presence.
 		fields := []contract.Field{{Name: "value", Value: *value.Element}}
 		if value.Kind == "map" {
-			fields = append(fields, contract.Field{Name: "key", Value: contract.Value{Kind: "string"}})
+			if !value.Key.IsMapKey() {
+				return nil, fmt.Errorf("missing or unsupported map key")
+			}
+			fields = append(fields, contract.Field{Name: "key", Value: *value.Key})
 		}
 		entry, err := messages.field(file, "values", 1, contract.Value{Kind: "struct", Fields: fields})
 		if err != nil {

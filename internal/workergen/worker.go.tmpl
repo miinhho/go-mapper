@@ -42,6 +42,9 @@ func bind{{$i}}() worker.Package {
 					Name: {{printf "%q" .Name}},
 					Params: []contract.Value{ {{range .Params}}{{template "value" .}}, {{end}}},
 					Result: {{template "value" .Result}},
+					{{- with .Iterator}}
+					Iterator: &{{template "value" .}},
+					{{- end}}
 				},
 				Target: target{{$i}}.{{.Name}},
 			},
@@ -56,8 +59,14 @@ func bind{{$i}}() worker.Package {
 {{define "definition" -}}
 contract.Value{
 	Kind: {{printf "%q" .Kind}},
+	{{- if .Ref}}
+	Ref: {{.Ref}},
+	{{- end}}
 	{{- with .Length}}
 	Length: new(int64({{.}})),
+	{{- end}}
+	{{- with .Key}}
+	Key: &{{template "value" .}},
 	{{- end}}
 	{{- with .Element}}
 	Element: &{{template "value" .}},

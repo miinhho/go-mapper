@@ -12,7 +12,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-async function fixture() {
+async function fixture(iterator = false) {
   const { directory, put } = await goProject();
   const path = join(directory, "api.go");
   const dependencies = { directories: [directory], files: [path], embedDirectories: [] };
@@ -22,9 +22,20 @@ async function fixture() {
     workspace: "",
     schema: "",
     dependencies,
-    rules: { scalars: {}, nullable: [] },
+    rules: {
+      scalars: {},
+      maxDepth: 128,
+      maxRecursiveRecords: 65536,
+      maxRecursiveSlots: 262144,
+      maxRecursiveBytes: 67108864,
+      nullable: [],
+    },
     signatures: [{ name: "Run", file: path, params: [], result: { kind: "void" } }],
   };
+  if (iterator) {
+    module.rules.scalars = { string: { family: "string" } };
+    module.signatures[0].iterator = { kind: "string" };
+  }
   const revision = () => ({
     file: path,
     stamp: packageStamp(path, dependencies),
@@ -119,4 +130,54 @@ test("renaming a module keeps existing and new imports on one package worker", a
 
   expect(analyze).toHaveBeenCalledOnce();
   expect(build).toHaveBeenCalledTimes(2);
+});
+
+test("an iterator selects its revision on first read after a reload", async () => {
+  const { call, put, analyze, build, remove } = await fixture(true);
+  const events = () => call("Run", []) as AsyncIterableIterator<unknown>;
+  const dormant = events();
+  await put("new.go", "package fixture\n");
+  await events().next();
+  await expect(dormant.next()).resolves.toEqual({ done: true, value: undefined });
+  expect(analyze).toHaveBeenCalledOnce();
+  expect(build).toHaveBeenCalledOnce();
+  expect(remove).not.toHaveBeenCalled();
+});
+
+test("an iterator import reports the original analysis error on reload", async () => {
+  const { call, put, analyze, build } = await fixture(true);
+  await put("new.go", "package fixture\n");
+  analyze.mockImplementationOnce(() => {
+    throw new Error("invalid Go source");
+  });
+  await expect((call("Run", []) as AsyncIterableIterator<unknown>).next()).rejects.toThrow(
+    "invalid Go source",
+  );
+  expect(build).not.toHaveBeenCalled();
+});
+
+test("a deleted iterator fails before starting a worker", async () => {
+  const { call, put, analyze, revision, build } = await fixture(true);
+  await put("new.go", "package fixture\n");
+  const updated = revision();
+  updated.module.signatures = [];
+  analyze.mockReturnValue(updated);
+  await expect((call("Run", []) as AsyncIterableIterator<unknown>).next()).rejects.toThrow(
+    "Go export changed: Run",
+  );
+  expect(build).not.toHaveBeenCalled();
+});
+
+test.each([true, false])("reload preserves the imported call shape (iterator %s)", async (iterator) => {
+  const { call, put, analyze, revision, build } = await fixture(iterator);
+  await put("new.go", "package fixture\n");
+  const updated = revision();
+  updated.module.rules.scalars = { string: { family: "string" } };
+  updated.module.signatures[0].iterator = iterator ? undefined : { kind: "string" };
+  analyze.mockReturnValue(updated);
+  const invocation = call("Run", []);
+  await expect("next" in invocation ? invocation.next() : invocation).rejects.toThrow(
+    "Go export changed: Run",
+  );
+  expect(build).not.toHaveBeenCalled();
 });

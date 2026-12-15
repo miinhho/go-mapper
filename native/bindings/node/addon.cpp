@@ -9,6 +9,7 @@
 #include <cstring>
 #include <list>
 #include <memory>
+#include <optional>
 #include <utility>
 
 namespace mapper::node {
@@ -21,37 +22,16 @@ Napi::Error failure(Napi::Env env, const char* code, const char* message) {
 }
 
 using Handle = std::unique_ptr<gm_pending, decltype(&gm_pending_close)>;
-struct Call {
-    uint64_t method;
+enum class Mode { Connect, Unary, Stream };
+
+struct Frame {
     std::unique_ptr<uint8_t[]> bytes;
     size_t size = 0;
-    bool canceled = false;
     int status = GM_AGAIN;
     uint32_t code = 0;
-    Handle handle{nullptr, gm_pending_close};
-};
-
-struct Pending {
-    Call call{};
-    const size_t input_size;
-    Napi::Promise::Deferred deferred;
-    napi_ref promise = nullptr;
-
-    Pending(Napi::Env env, uint64_t method, const Napi::Uint8Array& input,
-            Napi::Promise::Deferred result)
-        : input_size(input.ByteLength()), deferred(result) {
-        call.method = method;
-        if (napi_create_reference(env, deferred.Promise(), 1, &promise) != napi_ok) {
-            throw failure(env, "GM_ERROR", "Cannot retain Go call");
-        }
-    }
-
-    void reject(Napi::Env env, const char* code, const char* message) {
-        deferred.Reject(failure(env, code, message).Value());
-    }
 
     Napi::Value response_bytes(Napi::Env env) {
-        if (!call.size) {
+        if (!size) {
             return Napi::Buffer<uint8_t>::New(env, 0);
         }
 #ifndef NODE_API_NO_EXTERNAL_BUFFERS_ALLOWED
@@ -60,10 +40,10 @@ struct Pending {
         // (napi_generic_failure). Preamble errors never reach Buffer::New.
         napi_value buffer = nullptr;
         auto release = [](napi_env, void* bytes, void*) { delete[] static_cast<uint8_t*>(bytes); };
-        const auto status = napi_create_external_buffer(env, call.size, call.bytes.get(), release,
-                                                        nullptr, &buffer);
+        const auto status =
+            napi_create_external_buffer(env, size, bytes.get(), release, nullptr, &buffer);
         if (buffer || status == napi_generic_failure) {
-            call.bytes.release();
+            bytes.release();
         }
         if (status == napi_ok) {
             return Napi::Value(env, buffer);
@@ -72,31 +52,73 @@ struct Pending {
             throw Napi::Error::New(env);
         }
 #endif
-        return Napi::Buffer<uint8_t>::Copy(env, call.bytes.get(), call.size);
+        return Napi::Buffer<uint8_t>::Copy(env, bytes.get(), size);
     }
 
-    void finish(Napi::Env env) {
-        if (call.canceled) {
-            reject(env, "GM_CANCELED", "Go call canceled");
-        } else if (call.status == GM_SHM_FULL) {
-            reject(env, "GM_SHM_FULL",
+    void finish(Napi::Env env, Napi::Promise::Deferred deferred, bool canceled, bool connect) {
+        auto reject = [&](const char* error, const char* message) {
+            deferred.Reject(failure(env, error, message).Value());
+        };
+        if (canceled) {
+            reject("GM_CANCELED", "Go call canceled");
+        } else if (status == GM_SHM_FULL) {
+            reject("GM_SHM_FULL",
                    "Insufficient shared memory for Go IPC. Check /dev/shm capacity.");
-        } else if (call.status == GM_DISCONNECTED) {
-            reject(env, "GM_DISCONNECTED", "Go worker disconnected");
-        } else if (call.status != GM_OK) {
-            reject(env, "GM_ERROR", "Go request failed");
-        } else if (call.method == GM_CONNECT) {
-            if (call.code || call.size) {
-                reject(env, "GM_ERROR", "Invalid Go IPC handshake reply");
+        } else if (status == GM_DISCONNECTED) {
+            reject("GM_DISCONNECTED", "Go worker disconnected");
+        } else if (status != GM_OK) {
+            reject("GM_ERROR", "Go request failed");
+        } else if (connect) {
+            if (code || size) {
+                reject("GM_ERROR", "Invalid Go IPC handshake reply");
             } else {
                 deferred.Resolve(env.Undefined());
             }
         } else {
             auto response = Napi::Object::New(env);
-            response.Set("code", call.code);
+            response.Set("code", code);
             response.Set("data", response_bytes(env));
             deferred.Resolve(response);
         }
+    }
+};
+
+struct Pending {
+    const uint64_t method;
+    const size_t input_size;
+    const bool streaming;
+    bool canceled = false;
+    Handle handle{nullptr, gm_pending_close};
+    // A stream has no outstanding promise between reads. Its token stays stable
+    // without retaining a resolved promise and the previous frame's Buffer.
+    napi_ref token = nullptr;
+    std::optional<Napi::Promise::Deferred> demand;
+    Frame frame;
+
+    Pending(Napi::Env env, uint64_t method, size_t size, Mode mode, Napi::Value key,
+            Napi::Promise::Deferred result)
+        : method(method), input_size(size), streaming(mode == Mode::Stream), demand(result) {
+        if (napi_create_reference(env, key, 1, &token) != napi_ok) {
+            throw failure(env, "GM_ERROR", "Cannot retain Go call");
+        }
+    }
+
+    bool matches(Napi::Env env, Napi::Value key) const {
+        napi_value value = nullptr;
+        return napi_get_reference_value(env, token, &value) == napi_ok &&
+               key.StrictEquals(Napi::Value(env, value));
+    }
+};
+
+// A long-lived stream must leave room for unary inputs, even if its own
+// input exceeds the normal backlog budget.
+struct Backlog {
+    static constexpr size_t budget = 16 << 20;
+    size_t count = 0;
+    size_t bytes = 0;
+
+    bool accepts(size_t size) const {
+        return !count || (bytes <= budget && size <= budget - bytes);
     }
 };
 
@@ -105,13 +127,13 @@ struct Session : std::enable_shared_from_this<Session> {
     // Recheck pending requests after a lost hint or abrupt peer exit.
     static constexpr uint64_t recovery_ms = 100;
     static constexpr size_t capacity = 256;
-    static constexpr size_t budget = 16 << 20;
     napi_env env = nullptr;
     Dispatcher dispatcher;
     std::unique_ptr<gm_client, decltype(&gm_client_close)> client{nullptr, gm_client_close};
     std::list<Pending> calls;
     std::shared_ptr<Session> active;
-    size_t outstanding_bytes = 0;
+    Backlog unary;
+    Backlog streams;
     size_t in_flight = 0;
     bool closed = false;
     bool detached = false;
@@ -145,6 +167,9 @@ struct Session : std::enable_shared_from_this<Session> {
         }
         closed = true;
         dispatcher.close();
+        for (auto& item : calls) {
+            napi_delete_reference(env, item.token);
+        }
         calls.clear();
         client.reset();
         active.reset();
@@ -158,50 +183,106 @@ struct Session : std::enable_shared_from_this<Session> {
         std::list<Pending> rejected;
         rejected.splice(rejected.end(), calls);
         for (auto& item : rejected) {
-            item.call.handle.reset();
-            napi_delete_reference(environment, item.promise);
+            item.handle.reset();
+            napi_delete_reference(environment, item.token);
         }
         shutdown();
         for (auto& item : rejected) {
             try {
-                item.reject(environment, code, message);
+                if (item.demand) {
+                    item.demand->Reject(failure(environment, code, message).Value());
+                }
             } catch (const Napi::Error&) {
                 // Termination may have disabled JS. All loans and refs are already released.
             }
         }
     }
 
-    void cancel(const Napi::CallbackInfo& info) {
-        for (auto& request : calls) {
-            napi_value promise = nullptr;
-            napi_get_reference_value(info.Env(), request.promise, &promise);
-            if (info[0].StrictEquals(Napi::Value(info.Env(), promise))) {
-                request.call.canceled = true;
-                dispatcher.schedule(0);
-                return;
-            }
+    auto find(Napi::Value key) {
+        return std::find_if(calls.begin(), calls.end(),
+                            [&](const auto& item) { return item.matches(env, key); });
+    }
+
+    void release(std::list<Pending>::iterator it) {
+        auto& backlog = it->streaming ? streams : unary;
+        --backlog.count;
+        backlog.bytes -= it->input_size;
+        if (it->handle) {
+            --in_flight;
+        }
+        napi_delete_reference(env, it->token);
+        calls.erase(it);
+    }
+
+    void schedule(uint64_t delay) {
+        if (!active) {
+            active = shared_from_this();
+        }
+        dispatcher.schedule(delay);
+    }
+
+    void cancel(Napi::Value key) {
+        auto request = find(key);
+        if (request == calls.end()) {
+            return;
+        }
+        if (!request->streaming) {
+            request->canceled = true;
+            schedule(0);
+            return;
+        }
+
+        // An iterator can be replaced before the next event loop turn. Return
+        // its slot before rejecting a read, whose hooks can reenter this client.
+        auto demand = std::move(request->demand);
+        release(request);
+        if (demand || calls.size() > in_flight) {
+            schedule(0);
+        }
+        if (demand) {
+            demand->Reject(failure(env, "GM_CANCELED", "Go call canceled").Value());
         }
     }
 
-    void submit(Call& call, const uint8_t* bytes, size_t size) {
+    Napi::Value next(const Napi::CallbackInfo& info) {
+        // Promise hooks can close the client or start another read.
+        auto result = Napi::Promise::Deferred::New(env);
+        auto request = find(info[0]);
+        if (closed || request == calls.end() || !request->streaming) {
+            result.Reject(failure(env, "GM_CLOSED", "Go stream closed").Value());
+        } else if (request->demand) {
+            result.Reject(failure(env, "GM_BUSY", "A Go stream read is already pending").Value());
+        } else {
+            request->demand.emplace(result);
+            schedule(0);
+        }
+        return result.Promise();
+    }
+
+    void submit(Pending& call, const uint8_t* bytes, size_t size) {
         if (in_flight >= GM_MAX_ACTIVE) {
             return;
         }
         gm_pending* handle = nullptr;
-        call.status = gm_client_send(client.get(), call.method, bytes, size, &handle);
-        if (call.status == GM_OK) {
+        call.frame.status = gm_client_send(client.get(), call.method, bytes, size, &handle);
+        if (call.frame.status == GM_OK) {
             call.handle.reset(handle);
-            call.bytes.reset();
-            call.size = 0;
+            call.frame.bytes.reset();
+            call.frame.size = 0;
             ++in_flight;
         }
     }
 
-    Napi::Value send(const Napi::CallbackInfo& info, bool connect = false) {
+    Napi::Value send(const Napi::CallbackInfo& info, Mode mode = Mode::Unary) {
+        const bool connect = mode == Mode::Connect;
+        const bool streaming = mode == Mode::Stream;
         auto environment = info.Env();
         if (!connect && (!info[0].IsNumber() || !info[1].IsTypedArray() ||
                          info[1].As<Napi::TypedArray>().TypedArrayType() != napi_uint8_array)) {
             throw Napi::TypeError::New(environment, "Expected a method number and Uint8Array");
+        }
+        if (streaming && (!info[2].IsObject() || info[2].IsPromise())) {
+            throw Napi::TypeError::New(environment, "Expected a stream token");
         }
         // Promise initialization can reenter close or detach the input.
         auto result = Napi::Promise::Deferred::New(environment);
@@ -212,37 +293,39 @@ struct Session : std::enable_shared_from_this<Session> {
             input.ByteLength() > GM_MAX_PAYLOAD) {
             throw Napi::RangeError::New(environment, "Invalid method or message size");
         }
-        if (closed || calls.size() >= capacity ||
-            (!calls.empty() && outstanding_bytes + input.ByteLength() > budget)) {
+        auto& backlog = streaming ? streams : unary;
+        // Reserve a request slot for short-lived calls, including when streams are queued.
+        if (closed || calls.size() >= capacity || !backlog.accepts(input.ByteLength()) ||
+            (streaming && (streams.count >= GM_MAX_ACTIVE - 1 || find(info[2]) != calls.end()))) {
             auto reason = closed ? failure(environment, "GM_CLOSED", "Go client closed")
                                  : failure(environment, "GM_BUSY", "Go client backlog is full");
             result.Reject(reason.Value());
             return result.Promise();
         }
-        auto& request = calls.emplace_back(
-            environment, connect ? GM_CONNECT : static_cast<uint32_t>(method), input, result);
-        outstanding_bytes += request.input_size;
-        auto& call = request.call;
+        Napi::Value token = streaming ? info[2] : result.Promise();
+        const uint64_t id = connect ? GM_CONNECT : static_cast<uint32_t>(method);
+        auto& call = calls.emplace_back(environment, id, input.ByteLength(), mode, token, result);
+        ++backlog.count;
+        backlog.bytes += call.input_size;
         GM_MARK(enqueue, call.method);
         // Preserve queue order. Only requests that cannot be loaned now
         // require an input snapshot before returning to JS.
         if (calls.size() == in_flight + 1) {
             submit(call, input.Data(), input.ByteLength());
         }
-        if (!call.handle && call.status == GM_AGAIN && input.ByteLength()) {
-            call.bytes.reset(new (std::nothrow) uint8_t[input.ByteLength()]);
-            if (call.bytes) {
-                std::memcpy(call.bytes.get(), input.Data(), input.ByteLength());
-                call.size = input.ByteLength();
+        if (!call.handle && call.frame.status == GM_AGAIN && input.ByteLength()) {
+            call.frame.bytes.reset(new (std::nothrow) uint8_t[input.ByteLength()]);
+            if (call.frame.bytes) {
+                std::memcpy(call.frame.bytes.get(), input.Data(), input.ByteLength());
+                call.frame.size = input.ByteLength();
             } else {
-                call.status = GM_ERROR;
+                call.frame.status = GM_ERROR;
             }
         }
-        if (!active) {
-            active = shared_from_this();
-            dispatcher.schedule(call.handle ? recovery_ms : 0);
-        } else if (!call.handle && call.status != GM_AGAIN) {
-            dispatcher.schedule(0);
+        if (call.handle || (active && call.frame.status == GM_AGAIN)) {
+            schedule(recovery_ms);
+        } else {
+            schedule(0);
         }
         return result.Promise();
     }
@@ -268,30 +351,40 @@ struct Session : std::enable_shared_from_this<Session> {
         }
     }
 
-    bool poll(Call& call) {
+    bool poll(Pending& call) {
         if (call.canceled) {
             return true;
         }
-        if (!call.handle && call.status == GM_AGAIN) {
-            submit(call, call.bytes.get(), call.size);
+        if (!call.demand) {
+            return false;
+        }
+        auto& frame = call.frame;
+        if (!call.handle && frame.status == GM_AGAIN) {
+            submit(call, frame.bytes.get(), frame.size);
         }
         if (!call.handle) {
-            return call.status != GM_AGAIN;
+            return frame.status != GM_AGAIN;
         }
         const uint8_t* data = nullptr;
         size_t size = 0;
-        call.status = gm_pending_receive(call.handle.get(), &call.code, &data, &size);
-        if (call.status == GM_AGAIN) {
+        frame.status = gm_pending_receive(call.handle.get(), &frame.code, &data, &size);
+        if (frame.status == GM_AGAIN) {
             return false;
         }
-        if (call.status == GM_OK && size) {
-            call.bytes.reset(new (std::nothrow) uint8_t[size]);
-            if (!call.bytes) {
-                call.status = GM_ERROR;
+        if (frame.status == GM_OK && frame.code == GM_REPLY_ITEM && !call.streaming) {
+            frame.status = GM_ERROR;
+        }
+        if (frame.status == GM_OK && size) {
+            frame.bytes.reset(new (std::nothrow) uint8_t[size]);
+            if (!frame.bytes) {
+                frame.status = GM_ERROR;
                 return true;
             }
-            std::memcpy(call.bytes.get(), data, size);
-            call.size = size;
+            std::memcpy(frame.bytes.get(), data, size);
+            frame.size = size;
+        }
+        if (frame.status == GM_OK && frame.code == GM_REPLY_ITEM) {
+            frame.status = gm_pending_release(call.handle.get());
         }
         return true;
     }
@@ -303,35 +396,37 @@ struct Session : std::enable_shared_from_this<Session> {
             return;
         }
 
-        // Never keep a list iterator across JS promise hooks. Unlink and
-        // release the native loan before resolving each promise.
+        // Promise hooks can reenter close, cancel or next. Detach each frame
+        // and settle the request state before touching JavaScript.
         size_t remaining = calls.size();
         while (!closed && remaining--) {
             auto it = std::find_if(calls.begin(), calls.end(),
-                                   [&](auto& item) { return poll(item.call); });
+                                   [&](auto& item) { return poll(item); });
             if (it == calls.end()) {
                 break;
             }
-            std::list<Pending> completed;
-            completed.splice(completed.end(), calls, it);
-            outstanding_bytes -= it->input_size;
-            if (it->call.handle) {
-                it->call.handle.reset();
-                --in_flight;
+            const auto method = it->method;
+            const bool canceled = it->canceled;
+            GM_MARK(notify, method);
+            auto demand = std::exchange(it->demand, std::nullopt);
+            auto frame = std::exchange(it->frame, Frame{});
+            if (canceled || frame.status != GM_OK || frame.code != GM_REPLY_ITEM) {
+                release(it);
             }
-            GM_MARK(notify, it->call.method);
-            napi_delete_reference(env, it->promise);
-            GM_MARK(deliver, it->call.method);
-            try {
-                it->finish(env);
-            } catch (const Napi::Error& error) {
-                it->deferred.Reject(error.Value());
+            if (demand) {
+                GM_MARK(deliver, method);
+                try {
+                    frame.finish(env, *demand, canceled, method == GM_CONNECT);
+                } catch (const Napi::Error& error) {
+                    demand->Reject(error.Value());
+                }
             }
         }
         if (closed) {
             return;
         }
-        if (calls.empty()) {
+        if (std::none_of(calls.begin(), calls.end(),
+                         [](const auto& item) { return item.canceled || item.demand; })) {
             dispatcher.idle();
             active.reset();
             if (detached) {
@@ -348,7 +443,7 @@ struct Connection {
 
     ~Connection() {
         state->detached = true;
-        if (state->calls.empty()) {
+        if (!state->active) {
             state->shutdown();
         }
     }
@@ -375,13 +470,19 @@ Napi::Value open(const Napi::CallbackInfo& info) {
     }
     auto result = Napi::Object::New(env);
     result.Set("connect", Napi::Function::New(env, [client](const Napi::CallbackInfo& args) {
-                   return client->state->send(args, true);
+                   return client->state->send(args, Mode::Connect);
                }));
     result.Set("send", Napi::Function::New(env, [client](const Napi::CallbackInfo& args) {
                    return client->state->send(args);
                }));
+    result.Set("stream", Napi::Function::New(env, [client](const Napi::CallbackInfo& args) {
+                   return client->state->send(args, Mode::Stream);
+               }));
+    result.Set("next", Napi::Function::New(env, [client](const Napi::CallbackInfo& args) {
+                   return client->state->next(args);
+               }));
     result.Set("cancel", Napi::Function::New(env, [client](const Napi::CallbackInfo& args) {
-                   client->state->cancel(args);
+                   client->state->cancel(args[0]);
                }));
     result.Set("close", Napi::Function::New(env, [client](const Napi::CallbackInfo& args) {
                    client->state->close(args.Env());

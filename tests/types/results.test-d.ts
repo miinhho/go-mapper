@@ -1,5 +1,6 @@
 import { expectTypeOf, test } from "vitest";
-import type { int32, int64 } from "go-content-mapper/types";
+import type { FromGo, int64 } from "go-content-mapper/types";
+import type { Count } from "./records.go";
 import { Check, Gather, Misplaced, Split } from "./results.go";
 
 test("a leading Go context is supplied by the worker", () => {
@@ -16,8 +17,8 @@ test("a leading Go context is supplied by the worker", () => {
 });
 
 test("Go result tuples retain slot order, nullability and branded fields", () => {
-  expectTypeOf(Split).toEqualTypeOf<(value: number) => Promise<[int32, boolean]>>();
+  expectTypeOf(Split).toEqualTypeOf<(value: number) => Promise<[FromGo<Count>, boolean]>>();
   expectTypeOf(Gather("name", 1, 2)).resolves.toEqualTypeOf<
-    [{ value: int32 }, int64 | null, Uint8Array | null]
+    [{ value: FromGo<Count> }, int64 | null, Uint8Array | null]
   >();
 });

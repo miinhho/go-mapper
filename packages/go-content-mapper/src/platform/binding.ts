@@ -8,7 +8,9 @@ interface Reply {
 
 export interface NativeClient {
   send(method: number, bytes: Uint8Array): Promise<Reply>;
-  cancel(pending: Promise<Reply>): void;
+  stream(method: number, bytes: Uint8Array, token: object): Promise<Reply>;
+  next(token: object): Promise<Reply>;
+  cancel(pending: object): void;
   close(): void;
 }
 

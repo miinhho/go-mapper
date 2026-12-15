@@ -124,6 +124,129 @@ TEST_F(Session, ADirectLoanIsPublishedOnlyOnceAtCommit) {
     EXPECT_EQ(data[length - 1], 43);
 }
 
+TEST_F(Session, ReleasingAnItemKeepsTheRequestAliveUntilTheTerminalReply) {
+    ASSERT_EQ(gm_client_send(client, 1, nullptr, 0, &pending[0]), GM_OK);
+    ASSERT_EQ(gm_server_wait(server, 100), GM_OK);
+    ASSERT_EQ(gm_server_receive(server, &requests[0], &header, &data, &size), GM_OK);
+    auto* request = requests[0];
+    auto* call = pending[0];
+    EXPECT_EQ(gm_pending_release(call), GM_INVALID);
+    for (uint8_t i = 0; i < 100; ++i) {
+        ASSERT_EQ(gm_request_respond(request, GM_REPLY_ITEM, &i, 1), GM_OK);
+        ASSERT_EQ(gm_pending_receive(call, &header, &data, &size), GM_OK);
+        EXPECT_EQ(header, GM_REPLY_ITEM);
+        ASSERT_EQ(size, 1u);
+        EXPECT_EQ(*data, i);
+        EXPECT_EQ(gm_pending_receive(call, &header, &data, &size), GM_INVALID);
+        ASSERT_EQ(gm_pending_release(call), GM_OK);
+        ASSERT_EQ(gm_server_wait(server, 100), GM_OK);
+        EXPECT_EQ(gm_pending_receive(call, &header, &data, &size), GM_AGAIN);
+    }
+
+    ASSERT_EQ(gm_request_respond(request, 0, nullptr, 0), GM_OK);
+    EXPECT_EQ(gm_request_respond(request, GM_REPLY_ITEM, nullptr, 0), GM_INVALID);
+    gm_request_close(request);
+    requests[0] = nullptr;
+    ASSERT_EQ(gm_pending_receive(call, &header, &data, &size), GM_OK);
+    EXPECT_EQ(header, 0u);
+    EXPECT_EQ(gm_pending_release(call), GM_INVALID);
+}
+
+TEST_F(Session, FullStreamRejectsItemsAndTerminalRepliesWithoutBlockingOtherCalls) {
+    for (size_t i = 0; i < 2; ++i) {
+        ASSERT_EQ(gm_client_send(client, 1, nullptr, 0, &pending[i]), GM_OK);
+        ASSERT_EQ(gm_server_receive(server, &requests[i], &header, &data, &size), GM_OK);
+    }
+    auto* stream = requests[0];
+    ASSERT_EQ(gm_request_respond(stream, GM_REPLY_ITEM, nullptr, 0), GM_OK);
+    const uint8_t next = 21;
+    ASSERT_EQ(gm_request_respond(stream, GM_REPLY_ITEM, &next, 1), GM_AGAIN);
+    EXPECT_EQ(gm_request_commit(stream, GM_REPLY_ITEM), GM_INVALID);
+    ASSERT_EQ(gm_request_respond(requests[1], 0, nullptr, 0), GM_OK);
+    ASSERT_EQ(gm_pending_receive(pending[1], &header, &data, &size), GM_OK);
+    EXPECT_EQ(header, 0u);
+
+    ASSERT_EQ(gm_pending_receive(pending[0], &header, &data, &size), GM_OK);
+    ASSERT_EQ(header, GM_REPLY_ITEM);
+    ASSERT_EQ(size, 0u);
+    ASSERT_EQ(gm_pending_release(pending[0]), GM_OK);
+    ASSERT_EQ(gm_server_wait(server, 100), GM_OK);
+    ASSERT_EQ(gm_request_respond(stream, GM_REPLY_ITEM, &next, 1), GM_OK);
+    ASSERT_EQ(gm_request_respond(stream, 1, nullptr, 0), GM_AGAIN);
+    ASSERT_EQ(gm_pending_receive(pending[0], &header, &data, &size), GM_OK);
+    ASSERT_EQ(header, GM_REPLY_ITEM);
+    ASSERT_EQ(size, 1u);
+    EXPECT_EQ(*data, next);
+    ASSERT_EQ(gm_pending_release(pending[0]), GM_OK);
+    ASSERT_EQ(gm_server_wait(server, 100), GM_OK);
+    ASSERT_EQ(gm_request_respond(stream, 1, nullptr, 0), GM_OK);
+    ASSERT_EQ(gm_pending_receive(pending[0], &header, &data, &size), GM_OK);
+    EXPECT_EQ(header, 1u);
+}
+
+TEST_F(Session, OnlyTheMatchingReleaseResumesALoan) {
+    for (size_t i = 0; i < 2; ++i) {
+        ASSERT_EQ(gm_client_send(client, 1, nullptr, 0, &pending[i]), GM_OK);
+        ASSERT_EQ(gm_server_receive(server, &requests[i], &header, &data, &size), GM_OK);
+        ASSERT_EQ(gm_request_respond(requests[i], GM_REPLY_ITEM, nullptr, 0), GM_OK);
+        ASSERT_EQ(gm_pending_receive(pending[i], &header, &data, &size), GM_OK);
+    }
+    ASSERT_EQ(gm_pending_release(pending[1]), GM_OK);
+    ASSERT_EQ(gm_server_wait(server, 100), GM_OK);
+    uint8_t* output = nullptr;
+    EXPECT_EQ(gm_request_loan(requests[0], 1024, &output), GM_AGAIN);
+    EXPECT_EQ(output, nullptr);
+    ASSERT_EQ(gm_request_respond(requests[1], 0, nullptr, 0), GM_OK);
+    ASSERT_EQ(gm_pending_release(pending[0]), GM_OK);
+    ASSERT_EQ(gm_server_wait(server, 100), GM_OK);
+    ASSERT_EQ(gm_request_loan(requests[0], 1024, &output), GM_OK);
+    ASSERT_NE(output, nullptr);
+}
+
+TEST_F(Session, AStaleReleaseCannotOverwriteAnItemInAReusedSlot) {
+    ASSERT_EQ(gm_client_send(client, 1, nullptr, 0, &pending[0]), GM_OK);
+    ASSERT_EQ(gm_server_receive(server, &requests[0], &header, &data, &size), GM_OK);
+    ASSERT_EQ(gm_request_respond(requests[0], GM_REPLY_ITEM, nullptr, 0), GM_OK);
+    ASSERT_EQ(gm_pending_receive(pending[0], &header, &data, &size), GM_OK);
+    ASSERT_EQ(gm_pending_release(pending[0]), GM_OK);
+    gm_pending_close(pending[0]);
+    pending[0] = nullptr;
+    gm_request_close(requests[0]);
+    requests[0] = nullptr;
+
+    // Deliver the previous reader's hint after this queue has filled.
+    ASSERT_EQ(gm_client_send(client, 1, nullptr, 0, &pending[1]), GM_OK);
+    ASSERT_EQ(gm_server_receive(server, &requests[1], &header, &data, &size), GM_OK);
+    ASSERT_EQ(gm_request_respond(requests[1], GM_REPLY_ITEM, nullptr, 0), GM_OK);
+    ASSERT_EQ(gm_server_wait(server, 100), GM_OK);
+    uint8_t* output = nullptr;
+    ASSERT_EQ(gm_request_loan(requests[1], 0, &output), GM_OK);
+    EXPECT_EQ(gm_request_commit(requests[1], 0), GM_AGAIN);
+    ASSERT_EQ(gm_pending_receive(pending[1], &header, &data, &size), GM_OK);
+    ASSERT_EQ(header, GM_REPLY_ITEM);
+    ASSERT_EQ(gm_pending_release(pending[1]), GM_OK);
+    ASSERT_EQ(gm_server_wait(server, 100), GM_OK);
+    ASSERT_EQ(gm_request_respond(requests[1], 0, nullptr, 0), GM_OK);
+}
+
+TEST_F(Session, CancelingWithBufferedItemsDoesNotPolluteReusedChannels) {
+    for (size_t i = 0; i < 4 * GM_MAX_ACTIVE; ++i) {
+        ASSERT_EQ(gm_client_send(client, 1, nullptr, 0, &pending[0]), GM_OK);
+        ASSERT_EQ(gm_server_wait(server, 100), GM_OK);
+        ASSERT_EQ(gm_server_receive(server, &requests[0], &header, &data, &size), GM_OK);
+        ASSERT_EQ(gm_request_respond(requests[0], GM_REPLY_ITEM, nullptr, 0), GM_OK);
+        if (i % 2) {
+            ASSERT_EQ(gm_pending_receive(pending[0], &header, &data, &size), GM_OK);
+        }
+        gm_pending_close(pending[0]);
+        pending[0] = nullptr;
+        EXPECT_EQ(gm_server_wait(server, 100), GM_OK);
+        EXPECT_EQ(gm_request_status(requests[0]), GM_DISCONNECTED);
+        gm_request_close(requests[0]);
+        requests[0] = nullptr;
+    }
+}
+
 TEST_F(Session, AnErrorReplyReplacesAnUnfinishedLoan) {
     ASSERT_EQ(gm_client_send(client, 1, nullptr, 0, &pending[0]), GM_OK);
     ASSERT_EQ(gm_server_receive(server, &requests[0], &header, &data, &size), GM_OK);
@@ -252,6 +375,28 @@ TEST_F(Session, DroppingRequestDisconnectsThePendingCall) {
     EXPECT_EQ(gm_pending_receive(pending[0], &header, &data, &size), GM_DISCONNECTED);
 }
 
+TEST_F(Session, CanceledRequestsCanFillTheQueueWithoutDisconnectingTheWorker) {
+    for (uint32_t i = 0; i < GM_MAX_ACTIVE; ++i) {
+        ASSERT_EQ(gm_client_send(client, i, nullptr, 0, &pending[0]), GM_OK);
+        gm_pending_close(pending[0]);
+        pending[0] = nullptr;
+    }
+
+    const uint8_t input = 17;
+    ASSERT_EQ(gm_client_send(client, 1234, &input, 1, &pending[0]), GM_AGAIN);
+    ASSERT_EQ(pending[0], nullptr);
+    // The first receive drains canceled requests without invoking user code.
+    ASSERT_EQ(gm_server_receive(server, &requests[0], &header, &data, &size), GM_AGAIN);
+    ASSERT_EQ(gm_client_send(client, 1234, &input, 1, &pending[0]), GM_OK);
+    ASSERT_EQ(gm_server_receive(server, &requests[0], &header, &data, &size), GM_OK);
+    EXPECT_EQ(header, 1234u);
+    ASSERT_EQ(gm_request_respond(requests[0], 0, data, size), GM_OK);
+    ASSERT_EQ(gm_pending_receive(pending[0], &header, &data, &size), GM_OK);
+    ASSERT_EQ(size, 1u);
+    EXPECT_EQ(*data, input);
+    EXPECT_EQ(gm_server_receive(server, &requests[1], &header, &data, &size), GM_AGAIN);
+}
+
 TEST_F(Session, OverloadDoesNotEvictEarlierRequests) {
     for (uint32_t i = 0; i < GM_MAX_ACTIVE; ++i) {
         ASSERT_EQ(gm_client_send(client, i, nullptr, 0, &pending[i]), GM_OK);
@@ -284,6 +429,7 @@ TEST_F(Session, ServiceHasOneOwnerAndCanBeRecreated) {
     gm_server_close(server);
     server = nullptr;
     ASSERT_EQ(gm_client_open(name.c_str(), &client), GM_OK);
+    EXPECT_EQ(gm_client_send(client, 1, nullptr, 0, &pending[0]), GM_DISCONNECTED);
     EXPECT_EQ(gm_client_send(client, GM_CONNECT, nullptr, 0, &pending[0]), GM_AGAIN);
     ASSERT_EQ(gm_server_open(name.c_str(), &server), GM_OK);
     // Consume the startup hint before submitting. Progress requires no second hint.

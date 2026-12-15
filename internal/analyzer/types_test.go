@@ -11,8 +11,8 @@ import (
 	"github.com/miinhho/go-mapper/internal/contract"
 )
 
-func valueType(typ types.Type, qualify types.Qualifier, seen map[types.Type]bool) (contract.Value, error) {
-	walk := typeWalk{seen: seen, cache: make(map[types.Type]mappedType)}
+func valueType(typ types.Type, qualify types.Qualifier) (contract.Value, error) {
+	walk := typeWalk{cache: make(map[types.Type]mappedType)}
 	return walk.visit(typ, qualify)
 }
 
@@ -28,17 +28,24 @@ func TestValueTypeBoundaries(t *testing.T) {
 		{name: "alias", typ: types.NewAlias(types.NewTypeName(token.NoPos, nil, "Count", nil), integer), kind: "int32"},
 		{name: "native integer", typ: types.Typ[types.Int], kind: "int"},
 		{name: "empty struct", typ: types.NewStruct(nil, nil), kind: "struct"},
+		{name: "any", typ: types.Universe.Lookup("any").Type(), kind: "dynamic"},
+		{name: "empty interface", typ: types.NewInterfaceType(nil, nil).Complete(), kind: "dynamic"},
+		{name: "interface with methods", typ: types.Universe.Lookup("error").Type(), err: "unsupported Go type"},
 		{name: "slice", typ: types.NewSlice(integer), kind: "slice"},
 		{name: "nested slice", typ: types.NewSlice(types.NewSlice(integer)), kind: "slice"},
 		{name: "pointer", typ: types.NewPointer(integer), kind: "pointer"},
 		{name: "map", typ: types.NewMap(types.Typ[types.String], integer), kind: "map"},
 		{name: "defined string key", typ: types.NewMap(key, integer), kind: "map"},
 		{name: "nullable target", typ: types.NewPointer(types.NewSlice(integer)), err: "unsupported Go type"},
-		{name: "non-string key", typ: types.NewMap(integer, integer), err: "unsupported Go type"},
+		{name: "integer key", typ: types.NewMap(integer, integer), kind: "map"},
+		{name: "boolean key", typ: types.NewMap(types.Typ[types.Bool], integer), kind: "map"},
+		{name: "float key", typ: types.NewMap(types.Typ[types.Float64], integer), err: "unsupported map key float64"},
+		{name: "pointer key", typ: types.NewMap(types.NewPointer(integer), integer), err: "unsupported map key *int32"},
+		{name: "address key", typ: types.NewMap(types.Typ[types.Uintptr], integer), err: "unsupported map key uintptr"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			got, err := valueType(test.typ, nil, make(map[types.Type]bool))
+			got, err := valueType(test.typ, nil)
 			if test.err != "" {
 				if err == nil || !strings.Contains(err.Error(), test.err) {
 					t.Fatalf("valueType error = %v, want %q", err, test.err)
@@ -61,7 +68,7 @@ func FuzzStructPropertyNames(f *testing.F) {
 			types.NewField(token.NoPos, nil, "First", types.Typ[types.Int32], false),
 			types.NewField(token.NoPos, nil, "Second", types.Typ[types.Int32], false),
 		}, []string{"", "json:" + strconv.Quote(name)})
-		got, err := valueType(typ, nil, make(map[types.Type]bool))
+		got, err := valueType(typ, nil)
 		ignored := name == "-"
 		parts := strings.Split(name, ",")
 		name = parts[0]

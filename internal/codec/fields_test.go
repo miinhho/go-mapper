@@ -80,7 +80,7 @@ func TestRejectInvalidFieldPaths(t *testing.T) {
 
 func TestRejectMalformedMapKeys(t *testing.T) {
 	type key string
-	typ := contract.Value{Kind: "map", Element: &contract.Value{Kind: "string"}}
+	typ := contract.Value{Kind: "map", Key: &contract.Value{Kind: "string"}, Element: &contract.Value{Kind: "string"}}
 	field := fieldFor(t, typ)
 	c, err := Compile(typ, reflect.TypeFor[map[key]string](), field)
 	if err != nil {
@@ -96,7 +96,7 @@ func TestRejectMalformedMapKeys(t *testing.T) {
 	entry := list.Get(0)
 	keyField := items.Message().Fields().Get(1)
 	entry.Message().Set(keyField, protoreflect.ValueOfString("\xff"))
-	if _, err := c.Decode(msg); err == nil || !strings.Contains(err.Error(), "invalid UTF-8 map key") {
+	if _, err := c.Decode(msg); err == nil || !strings.Contains(err.Error(), "map key at 0: invalid UTF-8") {
 		t.Fatalf("invalid key: %v", err)
 	}
 
@@ -104,5 +104,36 @@ func TestRejectMalformedMapKeys(t *testing.T) {
 	list.Append(entry)
 	if _, err := c.Decode(msg); err == nil || !strings.Contains(err.Error(), "duplicate map key") {
 		t.Fatalf("duplicate key: %v", err)
+	}
+}
+
+func TestIntegerMapKeys(t *testing.T) {
+	type key int8
+	typ := contract.Value{Kind: "map", Key: &contract.Value{Kind: "int8"}, Element: &contract.Value{Kind: "bool"}}
+	field := fieldFor(t, typ)
+	c, err := Compile(typ, reflect.TypeFor[map[key]bool](), field)
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := dynamicpb.NewMessage(field.ContainingMessage())
+	input := map[key]bool{-128: false, 0: true, 127: true}
+	if err := c.Encode(msg, reflect.ValueOf(input)); err != nil {
+		t.Fatal(err)
+	}
+	got, err := c.Decode(msg)
+	if err != nil || !reflect.DeepEqual(got.Interface(), input) {
+		t.Fatalf("round trip = %v, %v", got, err)
+	}
+
+	items := field.Message().Fields().Get(0)
+	entry := msg.Mutable(field).Message().Mutable(items).List().Get(0).Message()
+	keyField := items.Message().Fields().Get(1)
+	entry.Set(keyField, protoreflect.ValueOfInt32(128))
+	if _, err := c.Decode(msg); err == nil || !strings.Contains(err.Error(), "outside the range") {
+		t.Fatalf("overflow: %v", err)
+	}
+	entry.Clear(keyField)
+	if _, err := c.Decode(msg); err == nil || !strings.Contains(err.Error(), "missing int8") {
+		t.Fatalf("missing key: %v", err)
 	}
 }

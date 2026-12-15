@@ -12,6 +12,7 @@ import { createWorkerGroup } from "../../packages/go-content-mapper/src/runtime/
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 // Both packages reuse every descriptor and export name. Echo the original
@@ -24,15 +25,44 @@ function echo(kind: "int32" | "string", names = ["Echo"]): WorkerModule {
     syntax: "proto2",
     messageType: [
       { name: "Request", field: [{ name: "arg0", number: 1, type }] },
-      { name: "Response", field: [{ name: "value", number: 1, type }] },
+      { name: "ProgressRequest", field: [{ name: "arg1", number: 2, type }] },
+      { name: "Empty" },
+      { name: "Optional", field: [{ name: "field0", number: 1, type }] },
+      {
+        name: "Pair",
+        field: [
+          { name: "field0", number: 1, type },
+          { name: "field1", number: 2, type },
+        ],
+      },
+      {
+        name: "MixedResponse",
+        oneofDecl: [{ name: "output" }],
+        field: ["Empty", "Pair", "Optional", "Optional"].map((wrapper, index) => ({
+          name: "output" + index,
+          number: index + 2,
+          type: FieldDescriptorProto_Type.MESSAGE,
+          typeName: ".gomapper." + wrapper,
+          oneofIndex: 0,
+        })),
+      },
+      {
+        name: "Response",
+        oneofDecl: [{ name: "output" }],
+        field: [
+          { name: "value", number: 1, type },
+          { name: "output0", number: 2, type, oneofIndex: 0 },
+        ],
+      },
     ],
     service: [
       {
         name: "Worker",
         method: names.map((name) => ({
           name,
-          inputType: ".gomapper.Request",
-          outputType: ".gomapper.Response",
+          inputType:
+            name === "Progress" || name === "Mixed" ? ".gomapper.ProgressRequest" : ".gomapper.Request",
+          outputType: name === "Mixed" ? ".gomapper.MixedResponse" : ".gomapper.Response",
         })),
       },
     ],
@@ -42,6 +72,10 @@ function echo(kind: "int32" | "string", names = ["Echo"]): WorkerModule {
     signatures: names.map((name) => ({ name, params: [{ kind }], result: { kind } })),
     rules: {
       scalars: { int32: { family: "integer", bits: 32 }, string: { family: "string" } },
+      maxDepth: 128,
+      maxRecursiveRecords: 65536,
+      maxRecursiveSlots: 262144,
+      maxRecursiveBytes: 67108864,
       nullable: [],
     },
   };
@@ -54,6 +88,8 @@ function fakeProcesses() {
   const start = vi.spyOn(processManager, "startWorker").mockImplementation(async (_, connect, exit) => {
     const generation = exits.push(exit);
     const native: NativeClient = {
+      stream: vi.fn<NativeClient["stream"]>(),
+      next: vi.fn<NativeClient["next"]>(),
       send: async (index, input) => {
         calls.push([generation, index]);
         return { code: 0, data: Buffer.from(input) };
@@ -211,3 +247,296 @@ test.each([
     ]);
   },
 );
+
+function streamGroup() {
+  const controller = new AbortController();
+  const native = {
+    stream: vi.fn<NativeClient["stream"]>(),
+    next: vi.fn<NativeClient["next"]>(),
+    cancel: vi.fn<NativeClient["cancel"]>(),
+    send: vi.fn<NativeClient["send"]>(),
+    close: vi.fn<NativeClient["close"]>(),
+  };
+  const stop = vi.fn<processManager.WorkerSession["stop"]>(async () => {});
+  vi.spyOn(processManager, "startWorker").mockImplementation(async (_, connect) => ({
+    signal: controller.signal,
+    startupMs: 0,
+    callTimeoutMs: 100,
+    stop,
+    send: connect(native),
+  }));
+
+  const module = echo("int32", ["Events", "Progress", "Unary", "Mixed"]);
+  module.signatures[0].iterator = { kind: "int32" };
+  module.signatures[0].result = { kind: "void" };
+  const value = { kind: "int32" } as const;
+  const optional = { kind: "pointer", element: value } as const;
+  module.rules.nullable = ["pointer"];
+  module.signatures[1].params.unshift({ kind: "callback", fields: [{ value }] });
+  module.signatures[3] = {
+    name: "Mixed",
+    params: [
+      { kind: "callback" },
+      value,
+      { kind: "callback", fields: [{ value }, { value }] },
+      { kind: "callback", fields: [{ value: optional }] },
+    ],
+    iterator: optional,
+    result: { kind: "void" },
+  };
+  const group = createWorkerGroup(() => "worker");
+  const call = group.bind(module, 7);
+  const events = () => call("Events", [1]) as AsyncIterableIterator<unknown>;
+  const noop = () => {};
+  const mixed = (tick: unknown = noop, pair: unknown = noop, optional: unknown = noop) =>
+    call("Mixed", [tick, 3, pair, optional]) as AsyncIterableIterator<unknown>;
+  return { controller, native, group, stop, call, events, mixed };
+}
+
+const item = (value: number) => ({ code: 2, data: Buffer.from([16, value]) });
+const complete = { code: 0, data: Buffer.from([8, 42]) };
+
+test("a slow subscriber holds its session without prefetching or blocking other calls", async () => {
+  const { native, group, stop, call, events } = streamGroup();
+  native.stream.mockResolvedValue(item(1));
+  native.next.mockResolvedValueOnce(item(2)).mockResolvedValueOnce(complete);
+  native.send.mockResolvedValue(complete);
+  const iterator = events();
+  expect(native.stream).not.toHaveBeenCalled();
+  expect(await iterator.next()).toEqual({ done: false, value: 1 });
+  const token = native.stream.mock.calls[0][2];
+  expect(native.stream).toHaveBeenCalledWith(7, expect.any(Uint8Array), token);
+  await group.releaseIdle();
+  expect(stop).not.toHaveBeenCalled();
+  expect(await call("Unary", [2])).toBe(42);
+  expect(native.next).not.toHaveBeenCalled();
+  expect(await iterator.next()).toEqual({ done: false, value: 2 });
+  expect(native.next).toHaveBeenCalledWith(token);
+  expect(await iterator.next()).toEqual({ done: true, value: undefined });
+  expect(native.cancel).not.toHaveBeenCalled();
+  await group.releaseIdle();
+  expect(stop).toHaveBeenCalledOnce();
+});
+
+test("breaking iteration cancels only the matching request", async () => {
+  const { native, events } = streamGroup();
+  native.stream.mockResolvedValue(item(1));
+  native.next.mockResolvedValue(complete);
+  const other = events();
+  await other.next();
+  for await (const value of events()) {
+    expect(value).toBe(1);
+    break;
+  }
+  expect(native.cancel).toHaveBeenCalledOnce();
+  expect(native.cancel.mock.calls[0][0]).toBe(native.stream.mock.calls[1][2]);
+  expect((await other.next()).done).toBe(true);
+});
+
+test("unsubscribe interrupts a pending read even after an eventless interval", async () => {
+  vi.useFakeTimers();
+  const { native, events } = streamGroup();
+  const pending = Promise.withResolvers<typeof complete>();
+  native.stream.mockReturnValue(pending.promise);
+  native.cancel.mockImplementation(() => pending.reject(new Error("canceled")));
+  const iterator = events();
+  const first = iterator.next();
+  await vi.advanceTimersByTimeAsync(500);
+  expect(native.cancel).not.toHaveBeenCalled();
+  await expect(iterator.next()).rejects.toThrow("already pending");
+  await iterator.return?.();
+  expect((await first).done).toBe(true);
+  expect(native.cancel).toHaveBeenCalledOnce();
+});
+
+test("abandoned subscriptions expire between reads and release their session", async () => {
+  vi.useFakeTimers();
+  const { native, events, group, stop } = streamGroup();
+  native.stream.mockResolvedValue(item(1));
+  const iterator = events();
+  await iterator.next();
+  await vi.advanceTimersByTimeAsync(101);
+  expect(native.cancel).toHaveBeenCalledOnce();
+  await group.releaseIdle();
+  expect(stop).toHaveBeenCalledOnce();
+  await expect(iterator.next()).rejects.toMatchObject({ name: "TimeoutError" });
+  expect((await iterator.next()).done).toBe(true);
+});
+
+test("progress waits for each callback before requesting another item or resolving", async () => {
+  const { native, call } = streamGroup();
+  native.stream.mockResolvedValue(item(1));
+  native.next.mockResolvedValueOnce(item(2)).mockResolvedValueOnce(complete);
+  const ready = Promise.withResolvers<void>();
+  const callback = vi.fn<(item: number) => Promise<void>>(() => ready.promise);
+  const result = call("Progress", [callback, 4]);
+  await setImmediate();
+  expect(callback).toHaveBeenCalledWith(1);
+  expect(native.next).not.toHaveBeenCalled();
+  ready.resolve();
+  expect(await result).toBe(42);
+  expect(callback.mock.calls).toEqual([[1], [2]]);
+  await expect(call("Progress", [null, 4])).rejects.toThrow("requires a callback at argument 1");
+});
+
+test("a rejected callback cancels the call without retiring the worker", async () => {
+  const { native, call, stop } = streamGroup();
+  native.stream.mockResolvedValue(item(1));
+  const error = Object.assign(new Error("failed"), { code: "GM_CLOSED" });
+  await expect(
+    call("Progress", [
+      async () => {
+        throw error;
+      },
+      1,
+    ]),
+  ).rejects.toBe(error);
+  expect(native.cancel).toHaveBeenCalledOnce();
+  expect(stop).not.toHaveBeenCalled();
+});
+
+test("worker shutdown interrupts a stalled callback", async () => {
+  const { native, controller, call } = streamGroup();
+  native.stream.mockResolvedValue(item(1));
+  const result = call("Progress", [() => new Promise(() => {}), 1]);
+  await setImmediate();
+  const error = new Error("stopped");
+  controller.abort(error);
+  await expect(result).rejects.toBe(error);
+  expect(native.next).not.toHaveBeenCalled();
+});
+test("an unresponsive progress callback times out without requesting the next frame", async () => {
+  vi.useFakeTimers();
+  const { native, call } = streamGroup();
+  native.stream.mockResolvedValue(item(1));
+  const pending = call("Progress", [() => new Promise(() => {}), 1]);
+  const outcome = Promise.allSettled([pending]);
+  await vi.advanceTimersByTimeAsync(101);
+  expect(await outcome).toMatchObject([{ status: "rejected", reason: { name: "TimeoutError" } }]);
+  expect(native.cancel).toHaveBeenCalledOnce();
+  expect(native.next).not.toHaveBeenCalled();
+});
+
+test("a Go error after an item rejects the next read", async () => {
+  const { native, events } = streamGroup();
+  native.stream.mockResolvedValue(item(1));
+  native.next.mockResolvedValueOnce({ code: 1, data: Buffer.from("failed") });
+  const iterator = events();
+  await iterator.next();
+  await expect(iterator.next()).rejects.toThrow("failed");
+  expect((await iterator.next()).done).toBe(true);
+});
+test("unsubscribe while building a shared worker does not block or cancel other callers", async () => {
+  const { native } = streamGroup();
+  const module = echo("int32", ["Events", "Unary"]);
+  module.signatures[0].iterator = { kind: "int32" };
+  module.signatures[0].result = { kind: "void" };
+  const binary = Promise.withResolvers<string>();
+  const group = createWorkerGroup(() => binary.promise);
+  const call = group.bind(module);
+  const iterator = call("Events", [1]) as AsyncIterableIterator<unknown>;
+  const first = iterator.next();
+  native.send.mockResolvedValue(complete);
+  const other = call("Unary", [1]);
+  await setImmediate();
+  await iterator.return?.();
+  expect((await first).done).toBe(true);
+  binary.resolve("worker");
+  expect(await other).toBe(42);
+  expect(native.stream).not.toHaveBeenCalled();
+});
+test("progress argument positions include the callback while request fields skip it", async () => {
+  const { native, call } = streamGroup();
+  const callback = () => {};
+  await expect(call("Progress", [callback])).rejects.toThrow("Progress needs 2 arguments");
+  await expect(call("Progress", [callback, "bad"])).rejects.toThrow("argument 2 must be int32");
+  expect(native.stream).not.toHaveBeenCalled();
+  native.stream.mockResolvedValue(complete);
+  await call("Progress", [callback, 7]);
+  expect([...native.stream.mock.calls[0][1]]).toEqual([16, 7]);
+});
+
+const wrapped = (output: number, ...body: number[]) => ({
+  code: 2,
+  data: Buffer.from([(output + 2) * 8 + 2, body.length, ...body]),
+});
+
+test("callbacks run in wire order before the next iterator value, including nulls", async () => {
+  const { native, mixed } = streamGroup();
+  native.stream.mockResolvedValue(wrapped(0));
+  native.next
+    .mockResolvedValueOnce(wrapped(1, 8, 4, 16, 9))
+    .mockResolvedValueOnce(wrapped(2))
+    .mockResolvedValueOnce(wrapped(3))
+    .mockResolvedValueOnce(wrapped(2, 8, 0))
+    .mockResolvedValueOnce(wrapped(3, 8, 7))
+    .mockResolvedValueOnce(complete);
+  const ready = Promise.withResolvers<void>();
+  const tick = vi.fn<() => Promise<void>>(() => ready.promise);
+  const pair = vi.fn<(left: number, right: number) => void>();
+  const optional = vi.fn<(value: number | null) => void>();
+  const iterator = mixed(tick, pair, optional);
+  const pending = iterator.next();
+  await setImmediate();
+  expect(tick.mock.calls).toEqual([[]]);
+  expect(native.next).not.toHaveBeenCalled();
+  ready.resolve();
+  expect(await pending).toEqual({ done: false, value: null });
+  expect(pair.mock.calls).toEqual([[4, 9]]);
+  expect(optional.mock.calls).toEqual([[null]]);
+  expect(await iterator.next()).toEqual({ done: false, value: 7 });
+  expect(optional.mock.calls).toEqual([[null], [0]]);
+  expect((await iterator.next()).done).toBe(true);
+});
+
+test("a mixed call waits indefinitely for events but times out a stalled callback", async () => {
+  vi.useFakeTimers();
+  const { native, mixed } = streamGroup();
+  const event = Promise.withResolvers<typeof complete>();
+  native.stream.mockReturnValue(event.promise);
+  const iterator = mixed(() => new Promise(() => {}));
+  const pending = Promise.allSettled([iterator.next()]);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(native.cancel).not.toHaveBeenCalled();
+  event.resolve(wrapped(0));
+  await vi.advanceTimersByTimeAsync(101);
+  expect(await pending).toMatchObject([{ status: "rejected", reason: { name: "TimeoutError" } }]);
+  expect(native.cancel).toHaveBeenCalledOnce();
+  expect(native.next).not.toHaveBeenCalled();
+  expect((await iterator.next()).done).toBe(true);
+});
+
+test("return interrupts a mixed callback and prevents later outputs", async () => {
+  const { native, mixed } = streamGroup();
+  native.stream.mockResolvedValue(wrapped(0));
+  const callback = vi.fn<() => Promise<void>>(() => new Promise(() => {}));
+  const iterator = mixed(callback);
+  const pending = iterator.next();
+  await setImmediate();
+  expect(callback).toHaveBeenCalledOnce();
+  await iterator.return?.();
+  expect((await pending).done).toBe(true);
+  expect(native.cancel).toHaveBeenCalledOnce();
+  expect(native.next).not.toHaveBeenCalled();
+});
+
+test("a failed callback rejects the pending iterator read once", async () => {
+  const { native, mixed } = streamGroup();
+  native.stream.mockResolvedValue(wrapped(3, 8, 1));
+  native.next.mockResolvedValue(wrapped(1, 8, 2, 16, 3));
+  const error = new Error("callback failed");
+  const iterator = mixed(undefined, () => {
+    throw error;
+  });
+  expect((await iterator.next()).value).toBe(1);
+  await expect(iterator.next()).rejects.toBe(error);
+  expect((await iterator.next()).done).toBe(true);
+  expect(native.cancel).toHaveBeenCalledOnce();
+});
+
+test("a frame without a selected output cannot deliver a nullable item", async () => {
+  const { native, mixed } = streamGroup();
+  native.stream.mockResolvedValue({ code: 2, data: Buffer.alloc(0) });
+  await expect(mixed().next()).rejects.toThrow("Missing stream output");
+  expect(native.cancel).toHaveBeenCalledOnce();
+});

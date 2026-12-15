@@ -1,7 +1,7 @@
 import type { ModuleExports } from "../contract.js";
 
 export function moduleSource(
-  { names, unsupported = [] }: ModuleExports,
+  { names, constants = [], unsupported = [] }: ModuleExports,
   binding?: { imports: string; expression: string },
 ): string {
   const lines = ["export {};"];
@@ -14,6 +14,10 @@ export function moduleSource(
     for (const name of names) {
       lines.push(`export const ${name} = (...args) => call(${JSON.stringify(name)}, args);`);
     }
+  }
+
+  for (const { name, literal } of constants) {
+    lines.push(`export const ${name} = ${literal};`);
   }
 
   for (const { name, reason } of unsupported) {

@@ -15,7 +15,7 @@ import (
 func TestNullableCollectionsRoundTrip(t *testing.T) {
 	pointer := contract.Value{Kind: "pointer", Element: &contract.Value{Kind: "int64"}}
 	row := contract.Value{Kind: "slice", Element: &pointer}
-	typ := contract.Value{Kind: "map", Element: &row}
+	typ := contract.Value{Kind: "map", Key: &contract.Value{Kind: "string"}, Element: &row}
 	field := fieldFor(t, typ)
 	type rows = map[string][]*int64
 	binding, err := Compile(typ, reflect.TypeFor[rows](), field)

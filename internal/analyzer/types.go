@@ -7,11 +7,10 @@ import (
 	"github.com/miinhho/go-mapper/internal/contract"
 )
 
-// Signatures are serialized as trees for the JS runtime. Count cached subtrees
-// at every use so sharing during analysis cannot hide an oversized result.
+// Count each serialized use, including cached subtrees and back references.
 const (
 	maxExpandedValues = 8192
-	maxTypeDepth      = 128
+	maxTypeDepth      = contract.MaxValueDepth
 )
 
 type mappedType struct {
@@ -21,16 +20,22 @@ type mappedType struct {
 	excluded bool // every field was explicitly excluded by JSON tags
 }
 
+type typeFrame struct {
+	typ        types.Type
+	referenced bool
+}
+
 type typeWalk struct {
-	seen  map[types.Type]bool
-	cache map[types.Type]mappedType
-	count int
+	path       []typeFrame
+	cache      map[types.Type]mappedType
+	count      int
+	references int
 }
 
 // Reuse successful subtrees, but keep recursion state and expansion budgets
 // independent for each exported signature or declaration.
 func (pkg *Package) newWalk() *typeWalk {
-	return &typeWalk{seen: make(map[types.Type]bool), cache: pkg.cache}
+	return &typeWalk{cache: pkg.cache}
 }
 
 func (w *typeWalk) visit(typ types.Type, qualify types.Qualifier) (contract.Value, error) {
@@ -46,13 +51,40 @@ func (w *typeWalk) subtree(typ types.Type, qualify types.Qualifier) (mappedType,
 	return mapped, err
 }
 
+// Close cycles at structs. A path that starts at a named collection may
+// revisit the collection before reaching the struct a second time.
+func (w *typeWalk) reference(typ types.Type, qualify types.Qualifier) (int, error) {
+	throughStruct := false
+	for i := len(w.path) - 1; i >= 0; i-- {
+		parent := w.path[i].typ
+		_, record := parent.Underlying().(*types.Struct)
+		if parent == typ {
+			if record {
+				w.path[i].referenced = true
+				return i + 1, nil
+			}
+			if !throughStruct {
+				return 0, fmt.Errorf("recursive Go type %s requires a struct", types.TypeString(typ, qualify))
+			}
+			break
+		}
+		throughStruct = throughStruct || record
+	}
+	return 0, nil
+}
+
 func (w *typeWalk) resolve(typ types.Type, qualify types.Qualifier) (mappedType, error) {
 	goType := types.Unalias(typ)
-	if w.seen[goType] {
-		return mappedType{}, fmt.Errorf("recursive Go type %s is unsupported", types.TypeString(typ, qualify))
-	}
 	cached, ok := w.cache[goType]
-	if len(w.seen)+max(1, cached.depth) > maxTypeDepth {
+	var ref int
+	if !ok {
+		var err error
+		ref, err = w.reference(goType, qualify)
+		if err != nil {
+			return mappedType{}, err
+		}
+	}
+	if len(w.path)+max(1, cached.depth) > maxTypeDepth {
 		return mappedType{}, fmt.Errorf("type exceeds %d levels of nesting, simplify the exported type", maxTypeDepth)
 	}
 	if w.count+max(1, cached.size) > maxExpandedValues {
@@ -64,14 +96,28 @@ func (w *typeWalk) resolve(typ types.Type, qualify types.Qualifier) (mappedType,
 	}
 	start := w.count
 	w.count++
-	w.seen[goType] = true
+	if ref != 0 {
+		w.references++
+		return mappedType{value: contract.Value{Kind: "ref", Ref: ref}, size: 1, depth: 1}, nil
+	}
+
+	depth, refs := len(w.path), w.references
+	w.path = append(w.path, typeFrame{typ: goType})
 	value, err := w.mapType(typ, qualify)
-	delete(w.seen, goType)
-	if err == nil {
-		value.size = w.count - start
+	if w.path[depth].referenced {
+		value.value.Ref = depth + 1
+	}
+	w.path = w.path[:depth]
+	if err != nil {
+		return mappedType{}, err
+	}
+	value.size = w.count - start
+	// Reference numbers are local to the enclosing path. Reusing such a
+	// subtree at a new root would silently bind it to a different record.
+	if refs == w.references {
 		w.cache[goType] = value
 	}
-	return value, err
+	return value, nil
 }
 
 func (w *typeWalk) mapType(typ types.Type, qualify types.Qualifier) (mappedType, error) {

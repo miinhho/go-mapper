@@ -11,8 +11,8 @@ import (
 	"github.com/miinhho/go-mapper/internal/contract"
 )
 
-func valueType(typ types.Type, qualify types.Qualifier, seen map[types.Type]bool) (contract.Value, error) {
-	walk := typeWalk{seen: seen, cache: make(map[types.Type]mappedType)}
+func valueType(typ types.Type, qualify types.Qualifier) (contract.Value, error) {
+	walk := typeWalk{cache: make(map[types.Type]mappedType)}
 	return walk.visit(typ, qualify)
 }
 
@@ -38,7 +38,7 @@ func TestValueTypeBoundaries(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			got, err := valueType(test.typ, nil, make(map[types.Type]bool))
+			got, err := valueType(test.typ, nil)
 			if test.err != "" {
 				if err == nil || !strings.Contains(err.Error(), test.err) {
 					t.Fatalf("valueType error = %v, want %q", err, test.err)
@@ -61,7 +61,7 @@ func FuzzStructPropertyNames(f *testing.F) {
 			types.NewField(token.NoPos, nil, "First", types.Typ[types.Int32], false),
 			types.NewField(token.NoPos, nil, "Second", types.Typ[types.Int32], false),
 		}, []string{"", "json:" + strconv.Quote(name)})
-		got, err := valueType(typ, nil, make(map[types.Type]bool))
+		got, err := valueType(typ, nil)
 		ignored := name == "-"
 		parts := strings.Split(name, ",")
 		name = parts[0]

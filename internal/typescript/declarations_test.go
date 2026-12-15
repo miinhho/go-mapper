@@ -104,3 +104,24 @@ func Ready(context.Context) error { return nil }
 		t.Fatal("missing rest parameter mapping after context")
 	}
 }
+
+func TestRecursiveDeclarations(t *testing.T) {
+	const source = `package rows
+type Left struct { Right *Right }
+type Right struct { Left *Left }
+type private struct { Next *private }
+func Tree(p *private) *private { return p }
+func Pair(l Left, r Right) (Right, Left) { return r,l }
+`
+	result := Render(analyzeSource(t, source))
+	for _, want := range []string{
+		`"Right": RightInput<_$Mode> | null`,
+		`"Left": LeftInput<_$Mode> | null`,
+		`function Tree(p: _$Record0 | null): globalThis.Promise<_$Record0<"output"> | null>`,
+		`"Next": _$Record0<_$Mode> | null`,
+	} {
+		if !strings.Contains(result.Text, want) {
+			t.Fatalf("missing %q in %s", want, result.Text)
+		}
+	}
+}

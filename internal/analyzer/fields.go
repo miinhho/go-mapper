@@ -58,6 +58,11 @@ func (w *typeWalk) structType(typ *types.Struct, qualify types.Qualifier) (mappe
 			visit = w.resolve
 		}
 		member, err := visit(field.Type(), qualify)
+		if promote && err == nil && member.value.Ref != 0 {
+			// Promotion removes the named wrapper. Analyze its fields in
+			// place so recursive links still target a complete record.
+			member, err = w.resolve(field.Type().Underlying(), qualify)
+		}
 		if err != nil {
 			return mappedType{}, fmt.Errorf("field %s: %w", field.Name(), err)
 		}

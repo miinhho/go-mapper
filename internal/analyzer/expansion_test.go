@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"pgregory.net/rapid"
+
+	"github.com/miinhho/go-mapper/internal/contract"
 )
 
 // Construct a DAG directly so Go doesn't have to compile a multi-terabyte value.
@@ -25,7 +27,7 @@ func sharedBinaryTree(levels int) types.Type {
 }
 
 func TestExpandedValueLimit(t *testing.T) {
-	if _, err := valueType(sharedBinaryTree(40), nil, make(map[types.Type]bool)); err == nil || !strings.Contains(err.Error(), "expanded values") {
+	if _, err := valueType(sharedBinaryTree(40), nil); err == nil || !strings.Contains(err.Error(), "expanded values") {
 		t.Fatalf("expected expansion diagnostic, got %v", err)
 	}
 }
@@ -71,7 +73,7 @@ func TestRecursiveCollectionGraphs(t *testing.T) {
 			nodes[i].SetUnderlying(types.NewSlice(nodes[i+1]))
 		}
 		nodes[length-1].SetUnderlying(types.NewSlice(nodes[back]))
-		if _, err := valueType(nodes[0], nil, make(map[types.Type]bool)); err == nil || !strings.Contains(err.Error(), "recursive Go type") {
+		if _, err := valueType(nodes[0], nil); err == nil || !strings.Contains(err.Error(), "recursive Go type") {
 			t.Fatalf("expected recursion through N%d, got %v", back, err)
 		}
 	})
@@ -87,7 +89,7 @@ func TestCachedTypeNestingLimit(t *testing.T) {
 	}
 	for _, index := range []int{127, 128, 240} {
 		// analyzeFunction visits the T120 result before the parameter.
-		walk := typeWalk{seen: make(map[types.Type]bool), cache: make(map[types.Type]mappedType)}
+		walk := typeWalk{cache: make(map[types.Type]mappedType)}
 		if _, err := walk.visit(chain[120], nil); err != nil {
 			t.Fatal(err)
 		}
@@ -98,6 +100,42 @@ func TestCachedTypeNestingLimit(t *testing.T) {
 			}
 		} else if err == nil || !strings.Contains(err.Error(), "128 levels of nesting") {
 			t.Errorf("T%d should exceed the depth limit, got %v", index, err)
+		}
+	}
+}
+
+func TestRecursiveRoots(t *testing.T) {
+	const source = `package rows
+type Left struct { Right *Right }
+type Right struct { Left *Left }
+type Tree struct { Children Forest }
+type Forest []*Tree
+type Decorated struct { Tree; Color string }
+func Pair(l Left, r Right) (Right, Left) { return r,l }
+func Echo(t Tree) Tree { return t }
+func Group(f Forest) Forest { return f }
+func Decorate(d Decorated) Decorated { return d }
+`
+	result := analyzeSource(t, "rows", source)
+	if len(result.Functions) != 4 {
+		t.Fatalf("unexpected diagnostics: %v", result.Unsupported)
+	}
+	pair := result.Functions[0]
+	for _, root := range pair.Params {
+		other := root.Fields[0].Value.Element
+		link := other.Fields[0].Value.Element
+		if root.Ref == 0 || other.Kind != "struct" || link.Kind != "ref" || link.Ref != root.Ref {
+			t.Fatalf("recursive link escapes its root: %+v", root)
+		}
+	}
+	tree := result.Functions[1].Result
+	if link := tree.Fields[0].Value.Element.Element; link.Kind != "ref" || link.Ref != tree.Ref {
+		t.Fatalf("expected Tree -> Forest -> Tree, got %+v", tree)
+	}
+	for _, forest := range []contract.Value{result.Functions[2].Result, result.Functions[3].Result.Fields[0].Value} {
+		child := forest.Element.Element
+		if child.Kind != "struct" || child.Ref == 0 || child.Fields[0].Value.Element.Element.Ref != child.Ref {
+			t.Fatalf("expected independently bound tree, got %+v", child)
 		}
 	}
 }

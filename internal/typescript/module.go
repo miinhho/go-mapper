@@ -29,7 +29,19 @@ type Module struct {
 	Unsupported []analyzer.Unsupported `json:"unsupported,omitempty"`
 }
 
+type recursiveRecord struct {
+	name   string
+	record *types.Struct
+	wire   contract.Value
+	refs   map[int]string
+}
+
+const modeParameter = `<_$Mode extends "input" | "output" = "input" | "output"> = `
+
 type moduleWriter struct {
+	refs        map[int]string
+	records     []recursiveRecord
+	recordNames map[*types.Struct]string
 	strings.Builder
 	source   *analyzer.File
 	mode     string
@@ -39,7 +51,13 @@ type moduleWriter struct {
 
 func Render(source analyzer.File) Module {
 	result := Module{Names: analyzer.ExportNames(source.Functions), Unsupported: source.Unsupported}
-	writer := moduleWriter{source: &source, mappings: [][6]int{}, results: make(map[string]string)}
+	writer := moduleWriter{
+		source:      &source,
+		refs:        make(map[int]string),
+		recordNames: make(map[*types.Struct]string),
+		mappings:    [][6]int{},
+		results:     make(map[string]string),
+	}
 	writer.WriteString(`import type * as $go from "go-content-mapper/types";` + "\n")
 	writer.mode = "_$Mode"
 	for _, decl := range source.Declarations {
@@ -51,12 +69,16 @@ func Render(source analyzer.File) Module {
 		input := writer.inputName(name)
 		writer.WriteString("type ")
 		writer.name(input, object)
-		writer.WriteString(`<_$Mode extends "input" | "output" = "input" | "output"> = `)
+		writer.WriteString(modeParameter)
 		typ := object.Type().Underlying()
 		if alias, ok := object.Type().(*types.Alias); ok {
 			typ = alias.Rhs()
 		}
+		if decl.Value.Ref != 0 {
+			writer.refs[decl.Value.Ref] = input
+		}
 		writer.writeType(typ, decl.Value)
+		delete(writer.refs, decl.Value.Ref)
 		writer.WriteString(";\nexport type { " + input + " as ")
 		writer.name(name, object)
 		writer.WriteString(" };\n")
@@ -68,6 +90,17 @@ func Render(source analyzer.File) Module {
 		writer.WriteString("export declare const ")
 		writer.name(item.Name, item.Object)
 		writer.WriteString(": { readonly unsupportedGoExport: " + quoteTS(item.Reason) + " };\n")
+	}
+	// Recursive private and imported structs have no exported alias in
+	// this module. Emit a local name for each such record and its children.
+	writer.mode = "_$Mode"
+	for i := 0; i < len(writer.records); i++ {
+		r := writer.records[i]
+		writer.refs = r.refs
+		writer.refs[r.wire.Ref] = r.name
+		writer.WriteString("type " + r.name + modeParameter)
+		writer.writeStruct(r.record, r.wire.Fields)
+		writer.WriteString(";\n")
 	}
 	for _, name := range slices.Sorted(maps.Keys(writer.results)) {
 		writer.WriteString("type " + name + " = " + writer.results[name] + ";\n")
@@ -236,8 +269,21 @@ func (w *moduleWriter) writeType(typ types.Type, wire contract.Value) {
 		w.WriteString("globalThis.Array<")
 		w.writeType(typ.Underlying().(*types.Slice).Elem(), *wire.Element)
 		w.WriteString(">")
+	case "ref":
+		w.writeRecordName(w.refs[wire.Ref])
 	case "struct":
-		w.writeStruct(typ.Underlying().(*types.Struct), wire.Fields)
+		record := typ.Underlying().(*types.Struct)
+		if wire.Ref != 0 && w.refs[wire.Ref] == "" {
+			name, found := w.recordNames[record]
+			if !found {
+				name = fmt.Sprintf("_$Record%d", len(w.records))
+				w.recordNames[record] = name
+				w.records = append(w.records, recursiveRecord{name, record, wire, maps.Clone(w.refs)})
+			}
+			w.writeRecordName(name)
+		} else {
+			w.writeStruct(record, wire.Fields)
+		}
 	default:
 		primitive := primitiveName(wire.Kind)
 		switch {
@@ -251,6 +297,13 @@ func (w *moduleWriter) writeType(typ types.Type, wire contract.Value) {
 	}
 	if wire.Nullable() {
 		w.WriteString(" | null")
+	}
+}
+
+func (w *moduleWriter) writeRecordName(name string) {
+	w.WriteString(name)
+	if w.mode != "" {
+		w.WriteString("<" + w.mode + ">")
 	}
 }
 

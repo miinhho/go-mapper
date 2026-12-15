@@ -43,14 +43,14 @@ assert.deepEqual(await Echo(tree), tree);
   expect(result.status, result.stdout + result.stderr).toBe(0);
 });
 
-test("bounds repeated trees and distinguishes recursive types in both analysis modes", () => {
+test("bounds repeated trees and accepts recursive records in both analysis modes", () => {
   const recursive =
     "package files\ntype Tree struct { Children []Tree }\nfunc Echo(x Tree) Tree { return x }";
   for (const runtime of [false, true]) {
     const large = analyze(file, { content: repeated(13), runtime });
     expect(large.unsupported?.[0]?.reason).toContain("expanded values");
     const cycle = analyze(file, { content: recursive, runtime });
-    expect(cycle.unsupported?.[0]?.reason).toContain("recursive Go type");
+    expect(cycle.names).toContain("Echo");
   }
 });
 
@@ -82,6 +82,64 @@ for (let i = 0; i < ${depth}; i++) {
   if (i === 49) { assert.deepEqual(await Echo50(value), value); }
 }
 assert.deepEqual(await Echo(value), [value, true]);
+`,
+  );
+  const result = runNode(["--import", "go-content-mapper/register", join(directory, "entry.ts")]);
+  expect(result.status, result.stdout + result.stderr).toBe(0);
+});
+
+test("finite trees and mutually recursive records round-trip after rejected calls", async () => {
+  const { directory, put } = await goProject();
+  await put(
+    "tree/tree.go",
+    `package tree
+
+type Node struct { Value string; Children []*Node }
+type Parent struct { Child *Child }
+type Child struct { Relatives map[string]*Parent }
+
+var calls int32
+
+func Echo(value Node) Node { calls++; return value }
+func Count() int32 { return calls }
+func Family(value *Parent) *Parent { return value }
+func Cycle() *Node {
+  root := &Node{}
+  root.Children = []*Node{root}
+  return root
+}
+func Deep() *Node {
+  root := &Node{}
+  for range 150 { root = &Node{Children: []*Node{root}} }
+  return root
+}
+`,
+  );
+  await put(
+    "entry.ts",
+    `import assert from "node:assert/strict";
+import { Count, Cycle, Deep, Echo, Family } from "./tree/tree.go";
+
+const leaf = { Value: "leaf", Children: null };
+const tree = { Value: "root", Children: [{ Value: "", Children: [] }, null, leaf, leaf] };
+assert.deepEqual(await Echo(leaf), leaf);
+assert.deepEqual(await Echo(tree), tree);
+const family = { Child: { Relatives: { other: { Child: null }, unknown: null } } };
+assert.deepEqual(await Family(family), family);
+assert.equal(await Family(null), null);
+
+const cyclic = { Value: "", Children: [] };
+cyclic.Children.push(cyclic);
+await assert.rejects(async () => Echo(cyclic), /levels of nesting/);
+let deep = leaf;
+for (let i = 0; i < 150; i++) {
+  deep = {Value:"", Children:[deep]};
+}
+await assert.rejects(async () => Echo(deep), /levels of nesting/);
+await assert.rejects(Cycle(), /levels of nesting/);
+await assert.rejects(Deep(), /levels of nesting/);
+assert.equal(await Count(), 2);
+assert.deepEqual(await Echo(leaf), leaf);
 `,
   );
   const result = runNode(["--import", "go-content-mapper/register", join(directory, "entry.ts")]);

@@ -17,6 +17,8 @@ test("closing while opening the native client releases it without a handshake", 
     return {
       close,
       connect,
+      stream: vi.fn<binding.NativeClient["stream"]>(),
+      next: vi.fn<binding.NativeClient["next"]>(),
       send: vi.fn<binding.NativeClient["send"]>(),
       cancel: vi.fn<binding.NativeClient["cancel"]>(),
     };

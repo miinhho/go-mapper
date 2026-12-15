@@ -40,6 +40,7 @@ class Revision {
       module,
       undefined,
       projectSettings(process.argv[1] ? dirname(resolve(process.argv[1])) : process.cwd()).timeout,
+      () => this.acquire(),
     );
     revisions.add(this);
   }
@@ -53,11 +54,12 @@ class Revision {
       throw new Error("Go export changed: " + name);
     }
 
-    return this.use(() => this.worker.call(name, args));
+    return this.worker.call(name, args);
   }
 
-  measureStartup() {
-    return this.use(async () => {
+  async measureStartup() {
+    const release = this.acquire();
+    try {
       const session = await this.worker.start();
       const artifact = await this.artifact;
       if (!artifact) {
@@ -66,18 +68,17 @@ class Revision {
 
       const { buildMs, binaryBytes } = artifact;
       return { buildMs, startupMs: session.startupMs, binaryBytes };
-    });
+    } finally {
+      release();
+    }
   }
 
-  private async use<T>(operation: () => Promise<T>) {
-    this.active += 1;
-
-    try {
-      return await operation();
-    } finally {
-      this.active -= 1;
+  private acquire() {
+    this.active++;
+    return () => {
+      this.active--;
       this.closeIfIdle();
-    }
+    };
   }
 
   retire() {
@@ -133,7 +134,13 @@ export function bind({ path, stamp, module }: { path: string; stamp: string; mod
   }
 
   const current = () => currentRevision(directory, file);
-  const call = async (name: string, args: readonly unknown[]) => current().call(file, name, args);
+  const call = (name: string, args: readonly unknown[]) => {
+    try {
+      return current().call(file, name, args);
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  };
   call.measureStartup = async () => current().measureStartup();
 
   return call;

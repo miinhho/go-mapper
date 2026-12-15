@@ -27,7 +27,7 @@ function compileResult(result: Signature["result"], rules: RuntimeRules) {
   };
 }
 
-export function compileSignature({ name, params, result, variadic }: Signature, rules: RuntimeRules) {
+export function compileSignature({ name, params, result, variadic, stream }: Signature, rules: RuntimeRules) {
   const inputs = params.map((param, i) => ({
     codec: compileValue(param, rules),
     key: "arg" + i,
@@ -35,6 +35,7 @@ export function compileSignature({ name, params, result, variadic }: Signature, 
   }));
   const rest = variadic ? inputs.pop() : undefined;
   const fixed = inputs.length;
+  const decodeItem = stream && compileValue(stream.item, rules).decode;
   const decodeResult = compileResult(result, rules);
 
   return {
@@ -63,6 +64,8 @@ export function compileSignature({ name, params, result, variadic }: Signature, 
 
       return message;
     },
+
+    decodeItem: decodeItem && ((value: unknown) => decodeItem(value, new Path("Go stream item"))),
 
     decode(value: unknown) {
       return decodeResult?.(value, new Path("Go worker result"));

@@ -11,6 +11,11 @@ func init() {
 	if os.Getenv("GO_MAPPER_SHM_NAME") == "" {
 		return
 	}
+	// Bound a failed parent-loss experiment even after the host is gone.
+	time.AfterFunc(12*time.Second, func() {
+		fmt.Println("watchdog", os.Getpid())
+		os.Exit(88)
+	})
 	var command [1]byte
 	if _, err := os.Stdin.Read(command[:]); err != nil {
 		panic(err)

@@ -85,7 +85,7 @@ function parent(binary: string, phase: string) {
     assert(line && line.startsWith(tag), `Expected ${tag}, received ${line}`);
     return line.split(" ");
   };
-  return { proc, pid: proc.pid, read, closed };
+  return { proc, pid: proc.pid, read, closed, lines };
 }
 
 async function run(binary: string) {
@@ -116,7 +116,8 @@ async function run(binary: string) {
   await delay(500);
   const dead = snapshot();
   const fresh = open();
-  const first = snapshot().nodes(process.pid);
+  const reopened = snapshot();
+  const first = reopened.nodes(process.pid);
   fresh.client.close();
   const replacement = open();
   const second = snapshot().nodes(process.pid);
@@ -127,12 +128,12 @@ async function run(binary: string) {
   console.log("stale", {
     before: previous.length,
     afterCrash: dead.nodes(stale.pid).map((x) => x.split(" ")[0]),
-    afterOpen: snapshot().nodes(stale.pid).length,
+    afterOpen: reopened.nodes(stale.pid).length,
     retainedServices: snapshot().services.length,
   });
 
   for (const phase of ["normal", "drop", "before-connect", "blocked", "idle", "in-flight"]) {
-    const { proc, pid: hostPid, read, closed } = parent(binary, phase);
+    const { proc, pid: hostPid, read, closed, lines } = parent(binary, phase);
     try {
       const [, pid, argc, env] = await read("init");
       assert.equal(argc, "1");
@@ -158,17 +159,23 @@ async function run(binary: string) {
       } else {
         proc.kill("SIGKILL");
       }
-      await once(proc, "exit");
+      const [code, signal] = await once(proc, "exit");
+      if (phase === "normal" || phase === "drop") {
+        assert.equal(code, 0);
+      } else {
+        assert.equal(signal, "SIGKILL");
+      }
       const atExit = snapshot();
       const firstScanMs = Math.round(performance.now() - start);
       // The Go process inherits the parent's stdout. EOF requires both to close it.
       await closed;
-      const elapsedMs = Math.round(performance.now() - start);
+      const exitUpperBoundMs = Math.round(performance.now() - start);
+      assert((await lines.next()).done, `Worker survived parent shutdown in ${phase}`);
       const after = snapshot();
       console.log({
         phase,
         firstScanMs,
-        elapsedMs,
+        exitUpperBoundMs,
         initial: initial.nodes(hostPid).length,
         parent: atExit.nodes(hostPid).map((x) => x.split(" ")[0]),
         child: atExit.nodes(Number(pid)).length,

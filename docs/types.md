@@ -184,6 +184,19 @@ Go receives a copy of each argument. If Go modifies it, return the updated
 value to see the change in JavaScript. Pointer identity stays local to Go.
 Pointers to nullable values such as `*[]int32` are unsupported.
 
+## Dynamic values
+
+For `any` or `interface{}`, pass `null`, a boolean, a string, a finite
+number, an array or a plain object with string keys. You can nest these
+values. For example, `{ tags: ["go"], count: 3 }` reaches Go as
+`map[string]any`. Arrays become `[]any` and numbers become `float64`.
+
+The mapper rejects cycles, sparse arrays and numbers outside JavaScript's
+safe integer range. For larger integers, declare an explicit Go type such
+as `int64` and pass a bigint. When returning a dynamic value from Go, use
+the same collection types. Use a concrete return type for a struct or a
+typed slice.
+
 ## Structs
 
 Recursive structs can represent trees. For a field such as

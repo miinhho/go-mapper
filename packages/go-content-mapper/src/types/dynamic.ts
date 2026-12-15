@@ -36,6 +36,12 @@ function snapshot(value: unknown, path: Path, parents: Set<object>): DynamicValu
   if (Array.isArray(value)) {
     const items: DynamicValue[] = [];
     const size = value.length;
+    for (const key of Object.keys(value)) {
+      const index = Number(key);
+      if (!Number.isInteger(index) || index < 0 || index >= size || String(index) !== key) {
+        throw new TypeError(`${path} has a non-index property`);
+      }
+    }
     for (let i = 0; i < size; i++) {
       path.parts.push(i);
       if (!Object.hasOwn(value, i)) {

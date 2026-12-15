@@ -35,6 +35,7 @@ test("dynamic input rejects lossy or ambiguous data before invoking Go", () => {
   ]) {
     expect(() => echo.encode([{ nested: [value] }])).toThrow('argument 1["nested"][0]');
   }
+  expect(() => echo.encode([Object.assign([1], { extra: 2n })])).toThrow("non-index property");
   const sparse: number[] = [];
   sparse[1] = 1;
   expect(() => echo.encode([sparse])).toThrow("argument 1[0]");

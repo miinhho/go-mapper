@@ -2,7 +2,8 @@
 
 The first call to an imported Go function starts a local process called a
 worker. Go runs the package initializers before it handles the call. Later
-calls reuse the worker and its package variables.
+calls reuse the worker and its package variables. Keep any state you
+need to survive a restart outside the worker.
 
 If the worker exits, the next call starts a new process with fresh package
 state. You can still use results from earlier calls in JavaScript.
@@ -19,6 +20,8 @@ worker by default. This can change how packages share state. For example,
 if two packages use a counter from a common Go dependency, they increment
 separate counters in development and the same counter in production.
 
+### Choose which packages share a worker
+
 Keep the default when packages should share state. Isolate a package if
 it needs to restart independently or uses an incompatible Go workspace.
 In your application's `package.json`, list the package directory relative
@@ -34,12 +37,22 @@ timeouts in milliseconds.
 }
 ```
 
-Rebuild after changing these settings. The build looks for the nearest
-`package.json` starting in the tsconfig directory (esbuild uses its working
-directory when no tsconfig is specified).
+### Apply configuration changes
+
+- During development, restart Node after changing the timeouts. The mapper
+  looks for the nearest `package.json` starting in the Node entry file's
+  directory, or the working directory if there is no entry file.
+  Packages already run separately, but every directory listed in
+  `isolate` must exist even during development.
+- For production, [rebuild the app](node.md#build-for-production) after
+  changing either setting. The build looks for the nearest `package.json`
+  starting in the tsconfig directory. With esbuild and no explicit
+  tsconfig, the search starts in esbuild's working directory.
 
 To change a timeout without rebuilding, set the corresponding environment
-variable before starting Node. Use integers from 1 to 2147483647 milliseconds.
+variable before starting Node. For example,
+set `GO_MAPPER_CALL_TIMEOUT_MS=30000` for a 30-second call timeout.
+Use integers from 1 to 2147483647 milliseconds.
 
 | Limit                             | Environment variable            | Default |
 | --------------------------------- | ------------------------------- | ------- |
@@ -48,7 +61,8 @@ variable before starting Node. Use integers from 1 to 2147483647 milliseconds.
 | Allow a worker to shut down       | `GO_MAPPER_SHUTDOWN_TIMEOUT_MS` | 4 s     |
 
 The startup timeout includes time spent running Go package initializers.
-Each [call deadline](#call-deadlines) starts once the worker is ready.
+If the worker starts but a request times out, check the
+[call deadline](#call-deadlines) instead.
 During shutdown, Node sends SIGTERM halfway through the grace period
 and SIGKILL at the end if the worker is still running.
 
@@ -61,7 +75,7 @@ initializer is waiting for a file, a network connection or another resource.
 If the error includes a code, use `error.code` to narrow down the cause.
 
 - `GM_BINDINGS` means Go could not load the generated bindings. Rebuild the
-  application and [deploy the worker and bindings together](node.md#output-and-deployment).
+  application and [deploy the worker and bindings together](node.md#build-for-production).
 - `GM_IPC_OPEN` means Go could not connect to Node. Check the worker's
   stderr and whether the account running Node can access shared memory.
 - `GM_SHM_FULL` means there was too little shared memory to start the
@@ -89,8 +103,16 @@ the reply. Check whether the operation took effect before retrying it.
 
 ## Call deadlines
 
-Each call has its own deadline. Building the worker and waiting for startup
-do not consume it.
+The call timeout excludes time spent building and starting the worker.
+
+- For an ordinary call, Node must receive the result within the timeout.
+- For a call with [progress callbacks](types.md#reporting-progress)
+  that returns a promise, the timer restarts when each update arrives
+  and again when the callback finishes. A single slow callback can
+  time out the call.
+- For an [iterator](types.md#iterating-over-go-results), you can wait
+  indefinitely for an event. After receiving a value, request the next
+  one within the timeout or end the loop.
 
 If the deadline expires, the promise rejects with an error named
 `TimeoutError`. Other calls can keep using the same worker. The Go function
@@ -102,4 +124,4 @@ A leading `context.Context` lets a Go function observe cancellation.
 Pass it to blocking operations and check `ctx.Done()` in long-running loops.
 Calls that ignore cancellation can keep running after their callers have
 timed out. If too many accumulate, the worker can reject new calls with
-`Go worker busy`.
+`Go worker busy`. Limit concurrent requests while the worker catches up.

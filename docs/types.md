@@ -1,5 +1,11 @@
 # Go and TypeScript values
 
+Start with the Go signature. It tells you whether to
+[await a result](#return-values-and-errors) or [read a stream](#iterating-over-go-results).
+For arguments, look up [numbers](#numeric-values), [time](#time-values),
+[collections and pointers](#collections-and-pointers), [structs](#structs),
+[JSON](#json-values) or [`any`](#dynamic-values).
+
 ## Return values and errors
 
 For ordinary Go functions, the call returns a promise. A non-nil trailing
@@ -84,7 +90,9 @@ import { Ticks } from "./events.go";
 let remaining = 3;
 for await (const time of Ticks()) {
   console.log(time);
-  if (--remaining === 0) break;
+  if (--remaining === 0) {
+    break;
+  }
 }
 ```
 
@@ -100,20 +108,21 @@ another. Each worker can serve up to 15 simultaneous streams.
 
 ## Reporting progress
 
-To report progress while a function runs, give it a parameter such as
-`progress func(int32)`. Pass a callback in the corresponding argument
-position in TypeScript.
+For a Go function such as
+`func ImportRows(rows []string, progress func(int32)) int32`, pass a
+callback in the same argument position. The Go callback must take a
+fixed number of arguments and return nothing.
 
 ```ts
-const total = await ImportRows(rows, (count) => {
+const total = await ImportRows(["Ada", "Lin"], (count) => {
   console.log(`Imported ${count} rows`);
 });
 ```
 
 The mapper runs callbacks in order and waits for an asynchronous callback
 to finish before delivering the next update. If the callback throws or
-rejects, the call rejects and the worker cancels the Go context. Go cannot
-use a callback's return value.
+rejects, the call rejects and the worker cancels the Go context. Each callback
+must finish within the [call timeout](workers.md#call-deadlines).
 
 ## Numeric values
 
@@ -145,7 +154,8 @@ zero. Both float types accept explicit infinities and NaN.
 
 ## Importing constants
 
-Import an exported Go constant by name and use it directly.
+Import an exported Go constant by name and use it directly. If you
+change its value during development, restart Node to reload it.
 
 ```ts
 import { Active, SaveState } from "./status.go";
@@ -170,6 +180,18 @@ returns a `UserID`, TypeScript rejects it where a `ProductID` is expected,
 including inside a struct or slice. An alias such as `type ID = UserID`
 still accepts the same values as `UserID`. Types declared separately in
 different packages remain distinct even when their names match.
+
+When you need an explicit annotation, import the Go type for inputs and
+use `FromGo<T>` for results. For example, given
+`func User(id UserID) UserID` in `users.go`, you can annotate both sides of the call.
+
+```ts
+import { User, type UserID } from "./users.go";
+import type { FromGo } from "go-content-mapper/types";
+
+const input: UserID = 42n;
+const saved: FromGo<UserID> = await User(input);
+```
 
 ## Time values
 
@@ -202,11 +224,18 @@ use `[]` for an ordinary slice, `new Uint8Array(0)` for a byte slice or
 Use a plain object for a map with string keys, including named string
 types. For integer or boolean keys, use a JavaScript `Map`. Choose the
 same key type you would pass to a [numeric parameter](#numeric-values).
-For example, pass `new Map([[9007199254740993n, "Ada"]])` to
-`map[int64]string`. A nil map is `null`, and an empty map with integer
-keys is `new Map()`. Numeric
-keys on returned maps carry their Go type. To look up an entry, use a key
-from the map or a value of the same Go type.
+For example, suppose `Names` accepts and returns `map[int64]string`.
+You can pass plain bigints as keys. To look up a key in the result, use
+the `int64` constructor or a key from the returned map.
+
+```ts
+import { int64 } from "go-content-mapper/types";
+
+const names = await Names(new Map([[9007199254740993n, "Ada"]]));
+const name = names?.get(int64(9007199254740993n));
+```
+
+Use `new Map()` for an empty map with integer or boolean keys.
 
 Go receives a copy of each argument. If Go modifies it, return the updated
 value to see the change in JavaScript. Pointer identity stays local to Go.
@@ -240,32 +269,27 @@ as `int64` and pass a bigint. When returning a dynamic value from Go, use
 the same collection types. Use a concrete return type for a struct or a
 typed slice.
 
-Dynamic arrays and objects share the [limits for recursive structs](#structs)
-on node counts, entries and payload bytes. If two properties point to the same array, the mapper
-copies and counts it twice.
+Dynamic arrays and objects count toward the same
+[size limits as recursive structs](#recursive-structs-and-size-limits).
+If two properties point to the same array, the mapper copies and counts
+it twice.
 
 ## Structs
-
-Recursive structs can represent trees. For a field such as
-`Children []*Node`, pass `null` for a nil slice, `[]` for a leaf with an
-empty slice, or an array of nodes. Elements can be `null`. A child cannot
-refer back to its parent. Use IDs to represent links that form a cycle.
-
-Keep values within 128 nested structs, maps and arrays. The mapper copies
-shared nodes each time they appear. For example, two references to the
-same leaf count as two nodes toward the limit of 65,536 recursive records
-across all arguments or in a single return value.
-
-Within those records, the mapper allows a total of 262,144 struct fields,
-array elements and map entries, including `null` values. Strings (including
-map keys) and byte slices can total up to 64 MiB, with strings measured in
-UTF-8. These limits apply to the expanded tree, so use IDs for large
-shared subtrees.
 
 Pass an object with the exported field names, using the name in the Go
 JSON tag when present. A field tagged `json:"-"` is excluded.
 A field tagged `json:"count,omitempty"` still requires a `count` property,
 even when its value is zero. The same rule applies to `omitzero`.
+
+For example, pass `{ count: 0, Name: "Ada" }` for this struct.
+
+```go
+type Entry struct {
+    Count int32 `json:"count,omitempty"`
+    Name  string
+    Note  string `json:"-"`
+}
+```
 
 Named structs accept primitive input fields by default. Numeric fields
 on the result carry their Go brands. For example, a `sql.Null[int32]`
@@ -283,3 +307,21 @@ the text and may normalize it on return. For a named struct to use this
 mapping, it must have no exported or embedded fields, declare both
 `MarshalText` and `UnmarshalText`, and use a pointer receiver for
 `UnmarshalText`.
+
+### Recursive structs and size limits
+
+Recursive structs can represent trees. For a field such as
+`Children []*Node`, pass `null` for a nil slice, `[]` for a leaf with an
+empty slice, or an array of nodes. Elements can be `null`. A child cannot
+refer back to its parent. Use IDs to represent links that form a cycle.
+
+Keep values within 128 nested structs, maps and arrays. The mapper copies
+shared nodes each time they appear. For example, two references to the
+same leaf count as two nodes toward the limit of 65,536 recursive records
+across all arguments or in a single return value.
+
+Within those records, the mapper allows a total of 262,144 struct fields,
+array elements and map entries, including `null` values. Strings (including
+map keys) and byte slices can total up to 64 MiB, with strings measured in
+UTF-8. These limits apply to the expanded tree, so use IDs for large
+shared subtrees.

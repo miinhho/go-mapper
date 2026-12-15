@@ -1,12 +1,17 @@
 # Measuring Go calls
 
-Start with `integration` to see where a Node application spends time when
-it calls Go. From a [built checkout](../CONTRIBUTING.md), run one suite
-at a time with an optimized build.
+To measure what a Node caller experiences, start with the `integration`
+suite. [Set up the development environment](../CONTRIBUTING.md) and run
+this command from the repository root.
 
 ```sh
 bazel run -c opt //:bench -- integration
 ```
+
+The runner prints a table and the path to a JSON report. Keep the report
+to [compare revisions](#compare-runs). Times ending in `.ns` are in nanoseconds.
+
+## Diagnose a slow call
 
 If only the first call is slow, separate the cost of building the worker,
 starting it and handling a request.
@@ -18,11 +23,21 @@ starting it and handling a request.
 - `prebuilt.firstCall.ns` measures one `Add` call after the worker is ready.
   Compare it with `prebuilt.add.ns` for repeated calls after warmup.
 
+Each report contains just one sample for each build and one for
+`prebuilt.firstCall.ns`. Repeat the suite before comparing those timings.
+
 For slower calls under load, compare `add.ns` with `addConcurrent8.ns`
 under the same `dev.` or `prebuilt.` prefix. The latter measures individual
 calls in a batch of eight. `batch8.callsPerSecond` measures the throughput
 of the whole batch. For idle workers, compare `prebuilt.addAfterIdle.ns`
 with `prebuilt.add.ns`. The former excludes the wait between requests.
+
+If larger inputs are slow, compare `prebuilt.add.ns` with
+`prebuilt.bytes64KiB.ns` (a 64 KiB byte slice), `prebuilt.int32x1024.ns`
+(1,024 integers) or `prebuilt.nested.ns` (32 rows including nulls).
+Each measurement includes the return trip to Node.
+
+## Choose a suite
 
 Replace `integration` in the command with the suite that fits your question.
 
@@ -56,11 +71,17 @@ metric names and sample counts match.
 
 `delta` is the percentage change in the median (p50). A negative delta
 means less time for a latency metric ending in `.ns` (nanoseconds), but
-lower throughput for `callsPerSecond`. Check p95 and allocation counts
-as well. A faster median can hide slower requests in the tail. The runner
+lower throughput for `callsPerSecond`. The `baseline` column gives the
+earlier run's median. Check p95 in both original runs to see whether the
+slowest requests got worse even as the median improved. The runner
 shows p99 only for selected request latencies with at least 100 samples.
 
 ### Compare Go-only changes
+
+Use `bench-pair` to alternate between two Go implementations on the same
+host. If the TypeScript client, native code, benchmark sources, schema,
+`MODULE.bazel` or `pnpm-lock.yaml` also changed, use the
+[separate runs](#compare-runs) above instead.
 
 Run this command on each clean revision in the same checkout.
 
@@ -76,10 +97,9 @@ the two full commit IDs printed by the snapshot commands in place of
 bazel run -c opt //:bench-pair -- compare <before-id> <after-id>
 ```
 
-The runner alternates the order of the two revisions. It requires
-a clean checkout and checks both snapshots against the current benchmark
-sources, TypeScript client, native code, `MODULE.bazel`, `pnpm-lock.yaml`,
-schema and environment.
+Keep the checkout clean for the comparison. If the snapshots do not
+match the current workload or environment, the runner stops. Recreate
+both snapshots under the same conditions.
 
 ## Locate IPC costs
 
@@ -90,22 +110,15 @@ bazel run -c opt //:bench -- ipc
 bazel run -c opt --config=ipc-trace //:bench -- ipc-trace
 ```
 
-The same Node client sends identical serialized requests to separate Go
-and C++ workers. Both paths include iceoryx2, deadlines, scheduling and
-the return to JavaScript. The C++ worker bypasses the Go runtime. It
-echoes the request bytes for `EchoBytes` and checks the four request
-bytes for `Add` before returning the same two bytes as Go.
+Use `ipc` to compare round trips to Go and C++ workers. Both receive
+the same four-byte requests from Node. A gap between them can help you
+decide where to investigate, but includes differences in handler work
+and scheduling. For larger payloads, use `integration` instead.
 
-Both requests are four bytes long. To investigate larger payloads,
-compare `prebuilt.bytes64KiB.ns` in `integration` with the cost of
-encoding the same amount of data in `ts.bytes64KiB.encode.ns` from `ts`.
+Use `ipc-trace` to see where the time goes. Start with `request` and
+`response` for transport and `handler` for time in the worker. The Go
+substeps and `sendSync` overlap other stages. Adding them to `total`
+would count some time twice.
 
-The trace matches serial calls by order using Linux monotonic timestamps.
-`request` and `response` include publication, notification and receipt.
-`handler` spans request receipt to response publication. Go substeps and
-`sendSync` overlap these stages, so adding them to `total` would count
-some time twice. The runner discards the final call that flushes native
-samples.
-
-Use the trace to choose what to optimize. Repeat `ipc` without tracing
+After a change, repeat `ipc` without tracing
 to check the total, then run `integration` to see what changed for callers.

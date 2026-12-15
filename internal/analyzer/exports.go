@@ -88,6 +88,30 @@ func (w *typeWalk) results(results *types.Tuple, qualifier types.Qualifier) (con
 	return result, nil
 }
 
+func iteratorItem(results *types.Tuple) (types.Type, error) {
+	if results.Len() == 0 {
+		return nil, nil
+	}
+	seq, ok := types.Unalias(results.At(0).Type()).(*types.Named)
+	if !ok || seq.Obj().Pkg() == nil || seq.Obj().Pkg().Path() != "iter" {
+		return nil, nil
+	}
+	args := seq.TypeArgs()
+	switch seq.Obj().Name() {
+	case "Seq":
+	case "Seq2":
+		if !types.Identical(args.At(1), types.Universe.Lookup("error").Type()) {
+			return nil, fmt.Errorf("iter.Seq2 requires error as its second type argument")
+		}
+	default:
+		return nil, nil
+	}
+	if results.Len() > 1 && (results.Len() != 2 || !types.Identical(results.At(1).Type(), types.Universe.Lookup("error").Type())) {
+		return nil, fmt.Errorf("only an error may follow an iterator result")
+	}
+	return args.At(0), nil
+}
+
 func analyzeFunction(pkg *Package, object *types.Func) (Function, error) {
 	sig := object.Signature()
 	if sig.TypeParams().Len() > 0 {
@@ -96,7 +120,7 @@ func analyzeFunction(pkg *Package, object *types.Func) (Function, error) {
 
 	qualifier := types.RelativeTo(pkg.Types)
 	walk := pkg.newWalk()
-	result, err := walk.results(sig.Results(), qualifier)
+	item, err := iteratorItem(sig.Results())
 	if err != nil {
 		return Function{}, err
 	}
@@ -106,10 +130,22 @@ func analyzeFunction(pkg *Package, object *types.Func) (Function, error) {
 			Name:     object.Name(),
 			Variadic: sig.Variadic(),
 			Params:   []contract.Value{},
-			Result:   result,
 			File:     pkg.Fset.PositionFor(object.Pos(), false).Filename,
 		},
 		Object: object,
+	}
+	if item != nil {
+		value, err := walk.visit(item, qualifier)
+		if err != nil {
+			return Function{}, fmt.Errorf("iterator item: %w", err)
+		}
+		fn.Stream = &contract.Stream{Item: value}
+		fn.Result = contract.Value{Kind: "void"}
+	} else {
+		fn.Result, err = walk.results(sig.Results(), qualifier)
+		if err != nil {
+			return Function{}, err
+		}
 	}
 	for i := range sig.Params().Len() {
 		param := sig.Params().At(i)
@@ -121,6 +157,20 @@ func analyzeFunction(pkg *Package, object *types.Func) (Function, error) {
 			continue
 		}
 
+		if callback, ok := types.Unalias(param.Type()).(*types.Signature); ok {
+			if fn.Stream != nil {
+				return Function{}, fmt.Errorf("only one iterator or progress callback per function is supported")
+			}
+			if callback.Variadic() || callback.Params().Len() != 1 || callback.Results().Len() != 0 {
+				return Function{}, fmt.Errorf("parameter #%d: progress callback must have signature func(T)", i+1)
+			}
+			value, err := walk.visit(callback.Params().At(0).Type(), qualifier)
+			if err != nil {
+				return Function{}, fmt.Errorf("progress item: %w", err)
+			}
+			fn.Stream = &contract.Stream{Item: value, Callback: new(len(fn.Params))}
+			continue
+		}
 		wire, err := walk.visit(param.Type(), qualifier)
 		if err != nil {
 			name := fmt.Sprintf("#%d", i+1)

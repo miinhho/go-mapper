@@ -42,6 +42,14 @@ func bind{{$i}}() worker.Package {
 					Name: {{printf "%q" .Name}},
 					Params: []contract.Value{ {{range .Params}}{{template "value" .}}, {{end}}},
 					Result: {{template "value" .Result}},
+					{{- with .Stream}}
+					Stream: &contract.Stream{
+						Item: {{template "value" .Item}},
+						{{- with .Callback}}
+						Callback: new({{.}}),
+						{{- end}}
+					},
+					{{- end}}
 				},
 				Target: target{{$i}}.{{.Name}},
 			},

@@ -1,0 +1,17 @@
+import { expectTypeOf, test } from "vitest";
+import type { int32, int64 } from "go-content-mapper/types";
+import { Changes, Events, Report, RequiresReply } from "./streams.go";
+
+test("iterators expose only the yielded values", () => {
+  expectTypeOf(Changes()).toEqualTypeOf<AsyncIterable<int64 | null>>();
+  expectTypeOf(Events()).toEqualTypeOf<AsyncIterable<int32>>();
+});
+
+test("progress items and final results have independent output types", () => {
+  expectTypeOf(Report).toEqualTypeOf<
+    (label: string, progress: (item: int32) => void, ...rest: string[]) => Promise<int64>
+  >();
+  // @ts-expect-error the progress callback receives an int32
+  Report("label", (value: string) => {});
+  expectTypeOf(RequiresReply.unsupportedGoExport).toMatchTypeOf<string>();
+});

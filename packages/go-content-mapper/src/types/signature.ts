@@ -32,5 +32,6 @@ export interface Signature {
   name: string;
   params: ValueType[];
   variadic?: boolean;
+  stream?: { item: ValueType; callback?: number };
   result: ValueType | { kind: "void" } | { kind: "tuple"; fields: Field[] };
 }

@@ -46,6 +46,13 @@ func Schema(functions []contract.Signature) (string, error) {
 			}
 			response.Field = []*descriptorpb.FieldDescriptorProto{result}
 		}
+		if fn.Stream != nil {
+			item, err := messages.field(file, "item", 2, fn.Stream.Item)
+			if err != nil {
+				return "", err
+			}
+			response.Field = append(response.Field, item)
+		}
 		file.MessageType = append(file.MessageType, request, response)
 		service.Method = append(service.Method, &descriptorpb.MethodDescriptorProto{
 			Name:       proto.String(method),

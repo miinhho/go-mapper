@@ -26,6 +26,7 @@ type Binding struct {
 	results       []codec.Codec
 	tuple         protoreflect.FieldDescriptor
 	hasError      bool
+	stream        *streamBinding
 }
 
 func (fn Function) Compile(method protoreflect.MethodDescriptor) (*Binding, error) {
@@ -42,15 +43,24 @@ func (fn Function) Compile(method protoreflect.MethodDescriptor) (*Binding, erro
 		}
 		b.paramOffset = 1
 	}
-	if t.IsVariadic() != fn.Variadic || t.NumIn() != len(fn.Params)+b.paramOffset || b.input.Fields().Len() != len(fn.Params) {
+	count := len(fn.Params) + b.paramOffset
+	if fn.Stream != nil && fn.Stream.Callback != nil {
+		count++
+	}
+	if t.IsVariadic() != fn.Variadic || t.NumIn() != count || b.input.Fields().Len() != len(fn.Params) {
 		return nil, fmt.Errorf("inconsistent parameters")
 	}
 	if fn.Variadic {
 		b.call = target.CallSlice
 	}
 
+	if fn.Stream != nil {
+		if err := b.compileStream(t, fn.Stream); err != nil {
+			return nil, err
+		}
+	}
 	for i, param := range fn.Params {
-		c, err := codec.CompileArgument(param, t.In(i+b.paramOffset), b.input.Fields().Get(i))
+		c, err := codec.CompileArgument(param, t.In(b.paramIndex(i)), b.input.Fields().Get(i))
 		if err != nil {
 			return nil, fmt.Errorf("parameter %d: %w", i+1, err)
 		}
@@ -63,6 +73,14 @@ func (fn Function) Compile(method protoreflect.MethodDescriptor) (*Binding, erro
 	return b, nil
 }
 
+func (b *Binding) paramIndex(i int) int {
+	index := i + b.paramOffset
+	if b.stream != nil && b.stream.progress && index >= b.stream.index {
+		index++
+	}
+	return index
+}
+
 func (b *Binding) compileResults(t reflect.Type, result contract.Value) error {
 	count := t.NumOut()
 	if count > 0 && t.Out(count-1) == reflect.TypeFor[error]() {
@@ -71,10 +89,20 @@ func (b *Binding) compileResults(t reflect.Type, result contract.Value) error {
 	}
 
 	fields := b.output.Fields()
-	if count == 0 && result.Kind == "void" && fields.Len() == 0 {
+	finalFields := fields.Len()
+	if b.stream != nil {
+		finalFields--
+		if !b.stream.progress {
+			if count != 1 {
+				return fmt.Errorf("expected one iterator result")
+			}
+			count--
+		}
+	}
+	if count == 0 && result.Kind == "void" && finalFields == 0 {
 		return nil
 	}
-	if count == 0 || fields.Len() != 1 || result.Kind == "void" {
+	if count == 0 || finalFields != 1 || result.Kind == "void" {
 		return fmt.Errorf("inconsistent results")
 	}
 
@@ -84,8 +112,9 @@ func (b *Binding) compileResults(t reflect.Type, result contract.Value) error {
 			return fmt.Errorf("inconsistent tuple result")
 		}
 		fields = b.tuple.Message().Fields()
+		finalFields = fields.Len()
 	}
-	if fields.Len() != count {
+	if finalFields != count {
 		return fmt.Errorf("inconsistent result count")
 	}
 
@@ -117,11 +146,22 @@ func (e ArgumentError) Unwrap() error { return e.error }
 // Invoke consumes a freshly decoded request. Its byte fields must be exclusive
 // to this call because the target can modify or retain them after returning.
 func (b *Binding) Invoke(ctx context.Context, input protoreflect.Message) (*dynamicpb.Message, error) {
+	if b.Streaming() {
+		return nil, ArgumentError{fmt.Errorf("expected stream emitter")}
+	}
+	return b.invoke(ctx, input, nil)
+}
+
+func (b *Binding) invoke(ctx context.Context, input protoreflect.Message, stream *emission) (*dynamicpb.Message, error) {
 	if input == nil || input.Descriptor() != b.input {
 		return nil, ArgumentError{fmt.Errorf("unexpected input message")}
 	}
 
-	args := make([]reflect.Value, len(b.params)+b.paramOffset)
+	count := len(b.params) + b.paramOffset
+	if stream != nil && b.stream.progress {
+		count++
+	}
+	args := make([]reflect.Value, count)
 	if b.HasContext() {
 		if ctx == nil {
 			return nil, ArgumentError{fmt.Errorf("missing request context")}
@@ -133,13 +173,30 @@ func (b *Binding) Invoke(ctx context.Context, input protoreflect.Message) (*dyna
 		if err != nil {
 			return nil, ArgumentError{fmt.Errorf("argument %d: %w", i+1, err)}
 		}
-		args[i+b.paramOffset] = value
+		args[b.paramIndex(i)] = value
 	}
 
+	if stream != nil && b.stream.progress {
+		args[b.stream.index] = stream.callback
+	}
 	results := b.call(args)
+	if stream != nil && b.stream.progress {
+		if err := stream.finish(); err != nil {
+			return nil, err
+		}
+	}
 	if b.hasError {
 		if last := results[len(results)-1]; !last.IsNil() {
 			return nil, last.Interface().(error)
+		}
+	}
+	if stream != nil && !b.stream.progress {
+		if results[0].IsNil() {
+			return nil, ResultError{fmt.Errorf("nil iterator")}
+		}
+		results[0].Call([]reflect.Value{stream.callback})
+		if err := stream.finish(); err != nil {
+			return nil, err
 		}
 	}
 	output := dynamicpb.NewMessage(b.output)

@@ -33,6 +33,9 @@ func indexStructs(functions []contract.Signature) []contract.Value {
 			visit(&fn.Params[j])
 		}
 		visit(&fn.Result)
+		if fn.Stream != nil {
+			visit(&fn.Stream.Item)
+		}
 	}
 	return definitions
 }

@@ -8,7 +8,14 @@ type Signature struct {
 	Variadic bool    `json:"variadic,omitempty"`
 	Params   []Value `json:"params"`
 	Result   Value   `json:"result"`
+	Stream   *Stream `json:"stream,omitempty"`
 	File     string  `json:"file,omitempty"`
+}
+
+type Stream struct {
+	Item Value `json:"item"`
+	// Callback is the public parameter index. Iterators have no callback.
+	Callback *int `json:"callback,omitempty"`
 }
 
 type Value struct {

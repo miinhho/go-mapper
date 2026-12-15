@@ -1,50 +1,37 @@
 # Go Content Mapper
 
-Import Go functions directly from TypeScript in Node.js with automatic
-type inference and native Go execution.
+Import a Go function into TypeScript and call it with `await`.
+TypeScript infers the argument and return types from the Go source. Node.js
+runs the compiled Go code in a local worker.
 
 ```ts
-// main.ts
-import { readFile, writeFile } from "node:fs/promises";
-import { Resize } from "./image/resize.go";
+import { Greet } from "./main.go";
 
-const image = await readFile("photo.jpg");
-const thumbnail = await Resize(image, 800, 600);
-
-if (thumbnail) {
-  await writeFile("thumbnail.jpg", thumbnail);
-}
+const message = await Greet();
+console.log(message);
 ```
 
-```go
-// image/resize.go
-package image
+## Try it
 
-import (
-	"bytes"
+For local development, use Node.js 24.13.1 or later, Go 1.26 or later
+with cgo support, and a C compiler. Copy the contents of the
+[basic template](template/basic/) into a new directory. From that directory,
+install the dependencies, check the types and run the example.
 
-	"github.com/disintegration/imaging"
-)
-
-func Resize(data []byte, width, height int32) ([]byte, error) {
-	src, err := imaging.Decode(bytes.NewReader(data))
-	if err != nil {
-		return nil, err
-	}
-
-	dst := imaging.Fit(src, int(width), int(height), imaging.Lanczos)
-
-	var buf bytes.Buffer
-	err = imaging.Encode(&buf, dst, imaging.JPEG)
-	return buf.Bytes(), err
-}
+```sh
+npm install
+npm run check
+npm start
 ```
+
+The template imports `Greet` from `main.go` and prints
+`Hello Go (feat: TypeScript)`.
 
 ## Installation
 
-Use Node.js 24.13.1 or later, Go 1.26 or later with cgo enabled, and a C compiler.
-In a Node.js project with `"type": "module"` in `package.json`, install the
-mapper and its supported TypeScript version.
+In an existing Node.js project, set `"type": "module"` in `package.json`.
+Install the mapper and the TypeScript version it supports. Keep optional
+dependencies enabled so npm can install the native package for your platform.
 
 ```sh
 npm install go-content-mapper@beta
@@ -65,19 +52,9 @@ Add `contentMappers` at the top level of `tsconfig.json`, alongside
 }
 ```
 
-Use an existing `go.mod` or run `go mod init example.com/app` in your project.
-See the [Node.js guide](docs/node.md#check-types-and-run-locally) for the
-type-checking and runtime commands.
-
-## Try it
-
-Copy [the basic template](template/basic/) into a new directory and run
-
-```sh
-npm install
-npm run check
-npm start
-```
+Use your existing Go module or run `go mod init example.com/app` at the
+project root. For a project with source files under `src/`, see the
+[Node.js guide](docs/node.md#check-types-and-run-locally).
 
 ## Guides
 

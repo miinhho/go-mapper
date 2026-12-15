@@ -1,28 +1,32 @@
 # Contributing to Go Content Mapper
 
+Run commands from the repository root. Choose [Docker Compose](#develop-with-docker-compose)
+to use the project's Linux toolchain, or [set up Linux locally](#build-from-a-linux-checkout).
+If your environment is ready, [choose a check for your change](#check-your-changes).
+
 ## Develop with Docker Compose
 
-With Docker running Linux containers, run these commands from the checkout.
-The development image targets Linux amd64. No editor, host SDK or host
-Bazel installation is required.
+The development image targets Linux amd64 and includes Go, Node.js, pnpm
+and Bazelisk. Use Docker with Linux containers. Only start the service
+from a trusted checkout because it can control the host Docker daemon
+through `/var/run/docker.sock`.
 
 ```sh
 docker compose up -d --build development
 docker compose exec development bash
 ```
 
-Inside the service, run the same Bazel commands as on Linux. Run
-`pnpm install --frozen-lockfile` for editor tooling and formatting.
-Compose keeps Linux dependencies and caches in named volumes. Stop the
-service with `docker compose down`. For a single command from the host,
-use `docker compose run --rm development bazel test -c opt //:containers`.
+Inside the service, run `pnpm install --frozen-lockfile` for editor tooling
+and formatting. You can run the [Bazel checks](#check-your-changes) directly.
+When you're done, exit the shell and run `docker compose down` on the host.
+Compose keeps dependencies and caches in named volumes between runs.
 
-Use only trusted checkouts. The development service has control of the
-host Docker daemon through `/var/run/docker.sock`. Testcontainers starts
-sibling containers and copies artifacts into them without forwarding
-the socket or mounting checkout paths. The deployment test installs the
-two release archives in a fresh Node image and calls a prebuilt Go function.
-Docker image pulls and npm dependency installation require network access.
+To run just the deployment test from the host, use
+`docker compose run --rm development bazel test -c opt //:containers`.
+Testcontainers starts a sibling container and copies the application and
+both release archives into it. The test installs the packages and calls a
+prebuilt Go function without mounting the checkout or forwarding the
+Docker socket. Image pulls and npm installation need network access.
 
 ## Build from a Linux checkout
 
@@ -31,9 +35,10 @@ toolchain, Go 1.27 with cgo, Node.js 24.13.1 or later, npm and Bazelisk.
 Run Bazelisk as `bazel` so it picks up the version in `.bazelversion`.
 Use the pnpm version in `package.json` for linting and editor tooling.
 
-Bazel uses hermetic-llvm to target glibc 2.28 for the Linux x64 addon
-and IPC library. Go builds your application's worker with the local
-C toolchain, so build it on the oldest Linux environment you deploy to.
+The Linux x64 addon and IPC library target glibc 2.28 through
+hermetic-llvm. Go builds the worker with your local C toolchain.
+If you plan to run it on several Linux versions, build it on the oldest
+one you support.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -41,13 +46,17 @@ export GOROOT="$(go env GOROOT)"
 bazel build //packages/go-content-mapper:pkg
 ```
 
-Run `realpath bazel-bin/packages/go-content-mapper/pkg`. In a separate
-project, use `npm install --install-links /absolute/path/to/pkg` in place of
-`npm install go-content-mapper@beta` in the [Node setup guide](docs/node.md).
+To try the local build in another project, run
+`realpath bazel-bin/packages/go-content-mapper/pkg` in this checkout.
+In the other project, run `npm install --install-links /absolute/path/to/pkg`
+with the path you just printed. This replaces the
+`npm install go-content-mapper@beta` step in the [Node setup guide](docs/node.md).
 
 ## Check your changes
 
-Choose the smallest check that exercises the behavior you changed.
+Start with the smallest check that exercises your change. For example, if
+you change a Go type mapping, run `//:types` to check the TypeScript type
+and `//:e2e` to check the value that reaches Node.
 
 | What to check                                                      | Command                                         |
 | ------------------------------------------------------------------ | ----------------------------------------------- |
@@ -67,8 +76,10 @@ bazel test --@rules_go//go/config:race //internal/binding:binding_test //interna
 
 ## Format and lint
 
-Use `pnpm exec oxfmt --write` and `gofmt` to format changed files.
+Pass the paths of changed files to `pnpm exec oxfmt --write` or, for Go
+files, `gofmt -w`.
 Install the [golangci-lint version used in CI](.github/workflows/ci.yml).
+Run the checks from the repository root so cgo can find the native headers.
 
 ```sh
 pnpm exec oxfmt --check
@@ -80,19 +91,22 @@ go run github.com/fe3dback/go-arch-lint@v1.19.3 check
 
 ## Check a release candidate
 
-Run `bazel build -c opt //tools/release:packages` to inspect the archives
-under `bazel-bin/tools/release/`. Install both `mapper.tgz` and the matching
-`platform.tgz` together when trying an unpublished version.
+To test an unpublished version locally, run
+`bazel build -c opt //tools/release:packages`. Install both archives from
+`bazel-bin/tools/release/` in a separate project. Use `mapper.tgz` and
+`platform.tgz` from the same build.
 
-To build archives for all three platforms, run [Release](.github/workflows/release.yml)
-with **Publish** unchecked. Every pull request and push to `main` tests
-installation and Go calls on [Linux](.github/workflows/ci.yml),
-[macOS](.github/workflows/macos.yml) and [Windows](.github/workflows/windows.yml).
+To build archives for all three platforms without publishing, run the
+[Release workflow](.github/workflows/release.yml) with **Publish** unchecked.
+Pull requests and pushes to `main` already test installation and Go calls on
+[Linux](.github/workflows/ci.yml), [macOS](.github/workflows/macos.yml)
+and [Windows](.github/workflows/windows.yml).
 
 ## Explore test gaps
 
-PR checks run the fast-check and rapid properties with a fixed seed, plus Go fuzz
-seeds. Run longer searches manually from a checkout.
+CI runs fast-check and rapid with a fixed seed and exercises the
+Go fuzz seed corpus. To explore more inputs locally, raise the number of
+cases or give the Go fuzzer a time budget.
 
 ```sh
 FC_RUNS=1000 FC_SEED=312 bazel run -c opt //:property
@@ -110,18 +124,20 @@ separately to catch type errors.
 
 ## Exercise shared memory pressure
 
-From the development service or a Linux host with Docker, run the manual
-probe. It builds one worker and runs it in two fresh Node containers with
+If you change how workers allocate or release shared memory, run the
+probe in the development service or on a Linux host with Docker. It builds
+one worker executable and runs it in two fresh Node containers with
 private 64 MiB and 256 MiB shared memory mounts.
 
 ```sh
 bazel run -c opt //:stress-shm
 ```
 
-The probe checks single-worker request and response failures,
-then four workers sharing the mount. It reports sampled usage in bytes during
-echo bursts, after cancellation, after a forced worker exit and after shutdown.
-Only the smaller mount should report pressure. See [worker sizing](docs/workers.md#linux-shared-memory).
+Only the 64 MiB container should reject calls for lack of shared memory.
+The probe checks large requests and replies, then reports memory use in
+bytes for one and four workers. Compare peak usage during echo bursts with
+usage after cancellation, a forced worker exit, restart and shutdown.
+See [worker sizing](docs/workers.md#linux-shared-memory).
 
 ## Before opening a pull request
 
@@ -129,8 +145,8 @@ Only the smaller mount should report pressure. See [worker sizing](docs/workers.
 - For type changes, cover the Go signature, inferred TypeScript type and runtime
   conversion. Add Vitest type cases under `tests/types` and exercise the worker
   with a real import when behavior crosses the process boundary.
-- For process or buffer lifetime changes run `bazel run -c opt //:stress`.
-  Include the workload and [benchmark results](docs/benchmarks.md) for performance changes.
-  Both are manual checks.
+- For process or buffer lifetime changes, run `bazel run -c opt //:stress` locally.
+- For performance changes, report the workload and [benchmark results](docs/benchmarks.md).
+  CI skips stress tests and benchmarks.
 - Record the checks you ran and any platform or packaging limitations in the
   [pull request template](.github/pull_request_template.md).

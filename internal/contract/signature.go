@@ -55,8 +55,8 @@ type Value struct {
 	// A recursive struct binds Ref within its fields. A "ref" node points
 	// to that enclosing struct so the serialized contract stays finite.
 	Ref      int     `json:"ref,omitempty"`
-	ScalarID string  `json:"-"` // Package-qualified defined type for TypeScript. Kind selects the codec.
-	StructID int     `json:"-"` // Analyzer-local index shared by the schema and worker generators.
+	ScalarID string  `json:"scalarID,omitempty"` // Package-qualified defined type for TypeScript. Kind selects the codec.
+	StructID int     `json:"-"`                  // Analyzer-local index shared by the schema and worker generators.
 	Kind     string  `json:"kind"`
 	Length   *int64  `json:"length,omitempty"`
 	Key      *Value  `json:"key,omitempty"`

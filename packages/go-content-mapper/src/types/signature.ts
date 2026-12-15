@@ -2,9 +2,11 @@ import type { NumericKind } from "./index.js";
 import type { NumericRule } from "./numbers.js";
 
 type MapKey = {
+  scalarID?: string;
   kind: Exclude<NumericKind, "float32" | "float64"> | "bool" | "string" | "jsonNumber" | "duration";
 };
 export type Leaf = {
+  scalarID?: string;
   kind:
     | NumericKind
     | "bool"

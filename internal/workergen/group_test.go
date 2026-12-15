@@ -124,6 +124,34 @@ func TestInternalPaths(t *testing.T) {
 	}
 }
 
+func TestGroupChecksScalarIdentity(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("GOWORK", "off")
+	write(t, root, "go.mod", "module changed.test/lib\ngo 1.26.0\n")
+	const src = `package lib
+type UserID int64
+type ProductID int64
+type ID = UserID
+func Read() []ID { return nil }
+`
+	entry := analyzeEntry(t, write(t, root, "lib.go", src))
+	payload, err := json.Marshal(entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded Entry
+	if err := json.Unmarshal(payload, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := BuildGroup([]Entry{decoded}); err != nil {
+		t.Fatalf("round-trip changed a matching entry: %v", err)
+	}
+	write(t, root, "lib.go", strings.Replace(src, "= UserID", "= ProductID", 1))
+	if _, err := BuildGroup([]Entry{decoded}); err == nil || !strings.Contains(err.Error(), "contract changed") {
+		t.Fatalf("expected stale scalar identity error, got %v", err)
+	}
+}
+
 func TestGroupRejectsChangedSignature(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("GOWORK", "off")

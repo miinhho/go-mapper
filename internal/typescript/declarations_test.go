@@ -145,3 +145,47 @@ func Pair(l Left, r Right) (Right, Left) { return r,l }
 		}
 	}
 }
+
+func TestGenericScalarAliasesAcrossAnalyses(t *testing.T) {
+	// Separate files may choose different spellings for the same type
+	// argument. Analyze them separately to avoid shared go/types instances.
+	identity := func(arg string) string {
+		t.Helper()
+		file := analyzeSource(t, `package rows
+type ID[T any] int64
+type Octet = byte
+type Code = rune
+type Other uint8
+type Payload = map[string][]Octet
+func Read() ID[`+arg+`] { return 0 }
+`)
+		if len(file.Functions) != 1 || file.Functions[0].Result.ScalarID == "" {
+			t.Fatalf("missing scalar identity for %s: %v", arg, file.Unsupported)
+		}
+		id := file.Functions[0].Result.ScalarID
+		if declared := Render(file).Text; !strings.Contains(declared, quoteTS(id)) {
+			t.Fatalf("missing brand %q for ID[%s] in %s", id, arg, declared)
+		}
+		return id
+	}
+
+	for _, pair := range [][2]string{
+		{"byte", "uint8"},
+		{"Octet", "uint8"},
+		{"rune", "int32"},
+		{"Code", "int32"},
+		{"ID[Payload]", "ID[map[string][]uint8]"},
+		{"struct{ Value *Octet }", "struct{ Value *uint8 }"},
+		{"func(x Code) Octet", "func(int32) uint8"},
+		{"interface{ Read() Octet }", "interface{ Read() uint8 }"},
+	} {
+		if a, b := identity(pair[0]), identity(pair[1]); a != b {
+			t.Errorf("different brands for identical Go types: %q and %q", a, b)
+		}
+	}
+	for _, arg := range []string{"int8", "Other", "[]byte", "ID[byte]"} {
+		if identity("byte") == identity(arg) {
+			t.Errorf("ID[byte] and ID[%s] share a brand", arg)
+		}
+	}
+}

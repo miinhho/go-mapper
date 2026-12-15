@@ -48,10 +48,11 @@ test("dynamic conversion detects cycles, limits depth, and reads getters once", 
   cyclic.push(cyclic);
   expect(() => echo.encode([cyclic])).toThrow("cyclic");
   let deep: unknown = 0;
-  for (let i = 0; i < 129; i++) {
+  for (let i = 0; i < 128; i++) {
     deep = { child: deep };
   }
-  expect(() => echo.encode([deep])).toThrow("exceeds");
+  expect(echo.decode(echo.encode([deep]).arg0)).toStrictEqual(deep);
+  expect(() => echo.encode([{ deep }])).toThrow("exceeds");
   let reads = 0;
   const { arg0 } = echo.encode([
     {

@@ -60,7 +60,8 @@ function snapshot(value: unknown, path: Path, parents: Set<object>): DynamicValu
 
 export const dynamic: Codec = {
   encode(value, path) {
-    return fromJson(ValueSchema, snapshot(value, path, new Set()), { recursionLimit: path.maxDepth + 1 });
+    // Buf counts the outer message and scalar leaf in addition to containers.
+    return fromJson(ValueSchema, snapshot(value, path, new Set()), { recursionLimit: path.maxDepth + 2 });
   },
   decode(value, path) {
     if (!isMessage(value, ValueSchema)) {

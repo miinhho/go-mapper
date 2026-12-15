@@ -6,6 +6,7 @@ ahead of time so you can deploy without a Go toolchain.
 
 ## Set up a project
 
+The native packages support Linux x64 (glibc), macOS arm64 and Windows x64.
 For development and builds, use Node.js 24.13.1 or later, Go 1.26 or later
 with cgo support, and a C compiler. In an existing project, check that
 `package.json` contains `"type": "module"`. For a new project, run
@@ -23,10 +24,10 @@ Use your existing Go module or run `go mod init example.com/app` at the
 project root. Create a `src/` directory and copy [main.go](../template/basic/main.go)
 and [main.ts](../template/basic/main.ts) into it.
 
-In `src/main.ts`, `import { Greet } from "./main.go"` selects the Go package
-that contains `main.go`. You can split the package across files in the same
-directory. For example, `Greet` can call a helper in `src/helpers.go`.
-Put unrelated Go packages in separate directories.
+Import each Go function from the file that declares it. In the example,
+`src/main.ts` imports `Greet` from `"./main.go"`. Go compiles the whole
+package, so `Greet` can call a helper in `src/helpers.go`. If you move
+`Greet` to `src/greeting.go`, change the import to `"./greeting.go"` too.
 
 Save this as `tsconfig.json` and select the workspace TypeScript version in
 your editor. In an existing config, put `contentMappers` at the top level,
@@ -60,10 +61,20 @@ node --watch --import go-content-mapper/register src/main.ts
 ```
 
 The example prints `Hello Go (feat: TypeScript)`. Press Ctrl+C to stop watching.
+See [Go and TypeScript values](types.md) for the arguments you can pass
+and how to handle errors.
+
+If an imported function has an `unsupportedGoExport` property, inspect
+its value in your editor to find out which part of the signature the
+mapper cannot represent. You can expose a Go wrapper with supported types.
 
 ## Build for production
 
 Build on the same OS and CPU architecture as your deployment target.
+On Linux, build on the oldest distribution you support so the worker
+can use the target's version of glibc. Before building, decide
+[which Go packages should share a worker](workers.md#worker-configuration).
+Development uses a worker per package, while production shares one by default.
 
 - **[TypeScript](#typescript)** emits JavaScript with the config above.
 - **[SWC](#swc)** keeps TypeScript for type checking while SWC emits JavaScript.
@@ -116,6 +127,10 @@ If your layout differs from the example, adjust the build command.
 - Use `--root-dir` to identify the source directory that corresponds to
   the output directory. For example, `--root-dir src --out-dir dist`
   pairs `src/main.ts` with `dist/main.js`.
+
+If the build reports `Ambiguous sources`, specify `--root-dir` so each
+output file matches only one source file. For the layout above, run
+`npx go-mapper build --root-dir src`.
 
 Ship `package.json`, the production dependencies (including
 `go-content-mapper`) and the entire output directory. Preserve executable

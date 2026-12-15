@@ -42,11 +42,15 @@ func Lookup(kind string) (Scalar, bool) {
 // Rules travel once per runtime module. Signatures reference them by kind,
 // keeping repeated fields and large collections compact.
 type Rules struct {
-	MaxDepth int               `json:"maxDepth"`
-	Scalars  map[string]Scalar `json:"scalars"`
-	Nullable []string          `json:"nullable"`
+	MaxRecursiveRecords int               `json:"maxRecursiveRecords"`
+	MaxDepth            int               `json:"maxDepth"`
+	Scalars             map[string]Scalar `json:"scalars"`
+	Nullable            []string          `json:"nullable"`
 }
 
 func RuntimeRules() Rules {
-	return Rules{MaxDepth: MaxValueDepth, Scalars: maps.Clone(scalars), Nullable: slices.Clone(nullableKinds)}
+	return Rules{
+		MaxDepth: MaxValueDepth, MaxRecursiveRecords: MaxRecursiveRecords,
+		Scalars: maps.Clone(scalars), Nullable: slices.Clone(nullableKinds),
+	}
 }

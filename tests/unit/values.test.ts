@@ -19,6 +19,7 @@ const rules: RuntimeRules = {
     float32: { family: "float", bits: 32 },
   },
   maxDepth: 128,
+  maxRecursiveRecords: 65536,
   nullable: ["pointer", "slice", "bytes", "map"],
 };
 const compileSignature = (signature: Signature) => bind(signature, rules);
@@ -203,15 +204,16 @@ test("a revision binds the supplied numeric rule and presence policy", () => {
   const revised = bind(signature, {
     scalars: { uint8: { family: "integer", bits: 16, unsigned: true } },
     maxDepth: 128,
+    maxRecursiveRecords: 65536,
     nullable: ["uint8"],
   });
   expect(() => original.encode([256])).toThrow("uint8");
   expect(revised.encode([256])).toEqual({ arg0: 256 });
   expect(revised.decode(undefined)).toBeNull();
   expect(() => original.decode(undefined)).toThrow("uint8");
-  expect(() => bind(signature, { scalars: {}, maxDepth: 128, nullable: [] })).toThrow(
-    "Missing Go scalar rule",
-  );
+  expect(() =>
+    bind(signature, { scalars: {}, maxDepth: 128, maxRecursiveRecords: 65536, nullable: [] }),
+  ).toThrow("Missing Go scalar rule");
 });
 
 test("sparse results cannot skip nested element validation", () => {
@@ -242,7 +244,9 @@ test("unsupported numeric widths fail at signature binding", () => {
   const signature: Signature = { name: "Sum", params: [{ kind: "int32" }], result: { kind: "void" } };
   for (const family of ["integer", "float"] as const) {
     const scalars = { int32: { family, bits: 128 } };
-    expect(() => bind(signature, { scalars, maxDepth: 128, nullable: [] })).toThrow("128");
+    expect(() =>
+      bind(signature, { scalars, maxDepth: 128, maxRecursiveRecords: 65536, nullable: [] }),
+    ).toThrow("128");
   }
 });
 
@@ -279,4 +283,22 @@ test("recursive fields share a codec while each value has its own depth budget",
   expect(() => compileSignature({ name: "Bad", params: [], result: { kind: "ref", ref: 1 } })).toThrow(
     "Unknown Go struct reference",
   );
+});
+
+test("recursive records count each copy while ordinary slices stay unrestricted", () => {
+  const node: ValueType = {
+    kind: "struct",
+    ref: 1,
+    fields: [{ name: "children", value: { kind: "slice", element: { kind: "ref", ref: 1 } } }],
+  };
+  const limits = { ...rules, maxRecursiveRecords: 3 };
+  const tree = bind({ name: "Tree", params: [node], result: node }, limits);
+  const leaf = { children: [] };
+  const pair = { children: [leaf, leaf] };
+  expect(() => tree.encode([{ children: [pair, pair] }])).toThrow("exceeds 3 recursive records");
+  expect(tree.decode(tree.encode([pair]).arg0)).toStrictEqual(pair);
+  const rows: ValueType = { kind: "slice", element: { kind: "struct", fields: [] } };
+  const list = bind({ name: "Rows", params: [rows], result: rows }, limits);
+  const values = [{}, {}, {}, {}];
+  expect(list.decode(list.encode([values]).arg0)).toStrictEqual(values);
 });

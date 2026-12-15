@@ -5,6 +5,7 @@ export type Leaf = { kind: NumericKind | "bool" | "string" | "bytes" | "text" | 
 export type ScalarRule = NumericRule | { family: "boolean" | "string" | "bytes" };
 export interface RuntimeRules {
   maxDepth: number;
+  maxRecursiveRecords: number;
   scalars: Readonly<Partial<Record<Leaf["kind"], ScalarRule>>>;
   nullable: readonly string[];
 }

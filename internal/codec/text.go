@@ -30,7 +30,7 @@ func decodeText(input protoreflect.Value, out reflect.Value, _ int) error {
 	return out.Addr().Interface().(encoding.TextUnmarshaler).UnmarshalText([]byte(text))
 }
 
-func encodeText(value reflect.Value, _ int) (protoreflect.Value, error) {
+func encodeText(value reflect.Value, _ encodePath) (protoreflect.Value, error) {
 	marshaler, ok := value.Interface().(encoding.TextMarshaler)
 	if !ok {
 		// Map elements and non-pointer return values are not addressable.

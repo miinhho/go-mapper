@@ -53,14 +53,14 @@ func (p compiler) compileCollection(typ contract.Value, target reflect.Type, des
 			}
 			return nil
 		},
-		encode: func(value reflect.Value, depth int) (protoreflect.Value, error) {
-			if depth >= contract.MaxValueDepth {
+		encode: func(value reflect.Value, path encodePath) (protoreflect.Value, error) {
+			if path.depth >= contract.MaxValueDepth {
 				return protoreflect.Value{}, errDepth
 			}
 			wrapper := dynamicpb.NewMessage(desc)
 			list := wrapper.Mutable(items).List()
 			for i := range value.Len() {
-				item, err := child.encode(value.Index(i), depth+1)
+				item, err := child.encode(value.Index(i), path.child())
 				if err != nil {
 					return protoreflect.Value{}, fmt.Errorf("slice element %d: %w", i, err)
 				}
@@ -90,8 +90,8 @@ func (p compiler) compileItem(typ contract.Value, target reflect.Type, items pro
 		decode: func(input protoreflect.Value, out reflect.Value, depth int) error {
 			return child.read(input.Message(), out, depth)
 		},
-		encode: func(value reflect.Value, depth int) (protoreflect.Value, error) {
-			slot, err := child.slot(value, depth)
+		encode: func(value reflect.Value, path encodePath) (protoreflect.Value, error) {
+			slot, err := child.slot(value, path)
 			if err != nil {
 				return protoreflect.Value{}, err
 			}
@@ -147,8 +147,8 @@ func (p compiler) compileMap(elem contract.Value, target reflect.Type, desc prot
 			}
 			return nil
 		},
-		encode: func(value reflect.Value, depth int) (protoreflect.Value, error) {
-			if depth >= contract.MaxValueDepth {
+		encode: func(value reflect.Value, path encodePath) (protoreflect.Value, error) {
+			if path.depth >= contract.MaxValueDepth {
 				return protoreflect.Value{}, errDepth
 			}
 			wrapper := dynamicpb.NewMessage(desc)
@@ -159,7 +159,7 @@ func (p compiler) compileMap(elem contract.Value, target reflect.Type, desc prot
 				if !utf8.ValidString(key) {
 					return protoreflect.Value{}, fmt.Errorf("invalid UTF-8 map key")
 				}
-				slot, err := child.slot(iter.Value(), depth+1)
+				slot, err := child.slot(iter.Value(), path.child())
 				if err != nil {
 					return protoreflect.Value{}, fmt.Errorf("map key %q: %w", key, err)
 				}

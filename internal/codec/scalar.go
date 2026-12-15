@@ -29,40 +29,40 @@ func compileScalar(kind string, target reflect.Type, wire protoreflect.Kind) (co
 				out.Set(reflect.ValueOf(t))
 				return nil
 			},
-			encode: func(value reflect.Value, _ int) (protoreflect.Value, error) {
+			encode: func(value reflect.Value, _ encodePath) (protoreflect.Value, error) {
 				return encodeTime(value.Interface().(time.Time))
 			},
 		}, nil
 	}
 	switch wire {
 	case protoreflect.Int32Kind:
-		return conversion{decodeInt, func(v reflect.Value, _ int) (protoreflect.Value, error) {
+		return conversion{decodeInt, func(v reflect.Value, _ encodePath) (protoreflect.Value, error) {
 			return protoreflect.ValueOfInt32(int32(v.Int())), nil
 		}}, nil
 	case protoreflect.Int64Kind:
-		return conversion{decodeInt, func(v reflect.Value, _ int) (protoreflect.Value, error) {
+		return conversion{decodeInt, func(v reflect.Value, _ encodePath) (protoreflect.Value, error) {
 			return protoreflect.ValueOfInt64(v.Int()), nil
 		}}, nil
 	case protoreflect.Uint32Kind:
-		return conversion{decodeUint, func(v reflect.Value, _ int) (protoreflect.Value, error) {
+		return conversion{decodeUint, func(v reflect.Value, _ encodePath) (protoreflect.Value, error) {
 			return protoreflect.ValueOfUint32(uint32(v.Uint())), nil
 		}}, nil
 	case protoreflect.Uint64Kind:
-		return conversion{decodeUint, func(v reflect.Value, _ int) (protoreflect.Value, error) {
+		return conversion{decodeUint, func(v reflect.Value, _ encodePath) (protoreflect.Value, error) {
 			return protoreflect.ValueOfUint64(v.Uint()), nil
 		}}, nil
 	case protoreflect.FloatKind:
-		return conversion{decodeFloat, func(v reflect.Value, _ int) (protoreflect.Value, error) {
+		return conversion{decodeFloat, func(v reflect.Value, _ encodePath) (protoreflect.Value, error) {
 			return protoreflect.ValueOfFloat32(float32(v.Float())), nil
 		}}, nil
 	case protoreflect.DoubleKind:
-		return conversion{decodeFloat, func(v reflect.Value, _ int) (protoreflect.Value, error) {
+		return conversion{decodeFloat, func(v reflect.Value, _ encodePath) (protoreflect.Value, error) {
 			return protoreflect.ValueOfFloat64(v.Float()), nil
 		}}, nil
 	case protoreflect.BoolKind:
 		return conversion{
 			decode: func(in protoreflect.Value, out reflect.Value, _ int) error { out.SetBool(in.Bool()); return nil },
-			encode: func(v reflect.Value, _ int) (protoreflect.Value, error) {
+			encode: func(v reflect.Value, _ encodePath) (protoreflect.Value, error) {
 				return protoreflect.ValueOfBool(v.Bool()), nil
 			},
 		}, nil
@@ -76,7 +76,7 @@ func compileScalar(kind string, target reflect.Type, wire protoreflect.Kind) (co
 				out.SetString(text)
 				return nil
 			},
-			encode: func(v reflect.Value, _ int) (protoreflect.Value, error) {
+			encode: func(v reflect.Value, _ encodePath) (protoreflect.Value, error) {
 				text := v.String()
 				if !utf8.ValidString(text) {
 					return protoreflect.Value{}, fmt.Errorf("invalid UTF-8 string")
@@ -90,7 +90,7 @@ func compileScalar(kind string, target reflect.Type, wire protoreflect.Kind) (co
 				out.SetBytes(append([]byte{}, in.Bytes()...))
 				return nil
 			},
-			encode: func(v reflect.Value, _ int) (protoreflect.Value, error) {
+			encode: func(v reflect.Value, _ encodePath) (protoreflect.Value, error) {
 				return protoreflect.ValueOfBytes(v.Bytes()), nil
 			},
 		}, nil

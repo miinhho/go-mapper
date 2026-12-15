@@ -14,31 +14,53 @@ import (
 // Codec is immutable after compilation. Each invocation owns its Go values
 // and messages, including any nested containers.
 type Codec struct {
-	field    protoreflect.FieldDescriptor
-	target   reflect.Type
-	kind     string
-	nullable bool
+	field     protoreflect.FieldDescriptor
+	target    reflect.Type
+	kind      string
+	nullable  bool
+	recursive bool
 	conversion
 }
 
 var errDepth = fmt.Errorf("value exceeds %d levels of nesting", contract.MaxValueDepth)
 
+var errExpansion = fmt.Errorf("value exceeds %d recursive records", contract.MaxRecursiveRecords)
+
+// Siblings share the record count but have independent nesting depths.
+type encodePath struct {
+	depth   int
+	records *int
+}
+
+func (p encodePath) child() encodePath {
+	p.depth++
+	return p
+}
+
+func (p encodePath) countRecord() error {
+	(*p.records)++
+	if *p.records > contract.MaxRecursiveRecords {
+		return errExpansion
+	}
+	return nil
+}
+
 // Depth counts composite values. Pointers and protobuf entry wrappers do
 // not add a level to the user's value.
 type conversion struct {
 	decode func(protoreflect.Value, reflect.Value, int) error
-	encode func(reflect.Value, int) (protoreflect.Value, error)
+	encode func(reflect.Value, encodePath) (protoreflect.Value, error)
 }
 
 // Compile validates a singular field of a request, response or nested message.
 func Compile(typ contract.Value, target reflect.Type, field protoreflect.FieldDescriptor) (Codec, error) {
-	return compiler{}.compile(typ, target, field)
+	return compiler{}.root(typ, target, field)
 }
 
 // CompileArgument consumes byte slices owned exclusively by a decoded worker
 // request. Callers that reuse messages or share buffers should use Compile.
 func CompileArgument(typ contract.Value, target reflect.Type, field protoreflect.FieldDescriptor) (Codec, error) {
-	return compiler{ownBytes: true}.compile(typ, target, field)
+	return compiler{ownBytes: true}.root(typ, target, field)
 }
 
 type structBinding struct {
@@ -50,8 +72,17 @@ type structBinding struct {
 }
 
 type compiler struct {
-	active   *structBinding
-	ownBytes bool
+	active    *structBinding
+	ownBytes  bool
+	recursive *bool
+}
+
+func (p compiler) root(typ contract.Value, target reflect.Type, field protoreflect.FieldDescriptor) (Codec, error) {
+	var recursive bool
+	p.recursive = &recursive
+	c, err := p.compile(typ, target, field)
+	c.recursive = recursive
+	return c, err
 }
 
 func (p compiler) compile(typ contract.Value, target reflect.Type, field protoreflect.FieldDescriptor) (Codec, error) {
@@ -80,15 +111,19 @@ func (c Codec) read(message protoreflect.Message, out reflect.Value, depth int) 
 	return c.decode(message.Get(c.field), out, depth)
 }
 
-func (c Codec) slot(value reflect.Value, depth int) (protoreflect.Value, error) {
+func (c Codec) slot(value reflect.Value, path encodePath) (protoreflect.Value, error) {
 	if c.nullable && value.IsNil() {
 		return protoreflect.Value{}, nil
 	}
-	return c.encode(value, depth)
+	return c.encode(value, path)
 }
 
 func (c Codec) Encode(message protoreflect.Message, value reflect.Value) error {
-	wire, err := c.slot(value, 0)
+	var path encodePath
+	if c.recursive {
+		path.records = new(int)
+	}
+	wire, err := c.slot(value, path)
 	if err != nil {
 		return err
 	}
@@ -127,8 +162,8 @@ func (p compiler) compileValue(typ contract.Value, target reflect.Type, field pr
 				out.Set(ptr)
 				return nil
 			},
-			encode: func(value reflect.Value, depth int) (protoreflect.Value, error) {
-				return child.encode(value.Elem(), depth)
+			encode: func(value reflect.Value, path encodePath) (protoreflect.Value, error) {
+				return child.encode(value.Elem(), path)
 			},
 		}, nil
 	case "struct", "slice", "array", "map":
@@ -189,8 +224,9 @@ func (p compiler) compileStruct(typ contract.Value, target reflect.Type, desc pr
 	members := make([]member, len(typ.Fields))
 	// Bind the field slots before compiling their codecs so a child can
 	// refer back to the same immutable record, including through a container.
-	record := structConversion(desc, members)
+	record := structConversion(desc, members, typ.Ref != 0)
 	if typ.Ref != 0 {
+		*p.recursive = true
 		p.active = &structBinding{typ.Ref, target, desc, record, p.active}
 	}
 	for i, field := range typ.Fields {
@@ -207,7 +243,7 @@ func (p compiler) compileStruct(typ contract.Value, target reflect.Type, desc pr
 	return record, nil
 }
 
-func structConversion(desc protoreflect.MessageDescriptor, members []member) conversion {
+func structConversion(desc protoreflect.MessageDescriptor, members []member, recursive bool) conversion {
 	wrap := recordEncoder(desc)
 	return conversion{
 		decode: func(input protoreflect.Value, out reflect.Value, depth int) error {
@@ -222,13 +258,18 @@ func structConversion(desc protoreflect.MessageDescriptor, members []member) con
 			}
 			return nil
 		},
-		encode: func(value reflect.Value, depth int) (protoreflect.Value, error) {
-			if depth >= contract.MaxValueDepth {
+		encode: func(value reflect.Value, path encodePath) (protoreflect.Value, error) {
+			if path.depth >= contract.MaxValueDepth {
 				return protoreflect.Value{}, errDepth
+			}
+			if recursive {
+				if err := path.countRecord(); err != nil {
+					return protoreflect.Value{}, err
+				}
 			}
 			slots := make([]protoreflect.Value, len(members))
 			for i, m := range members {
-				slot, err := m.codec.slot(value.FieldByIndex(m.index), depth+1)
+				slot, err := m.codec.slot(value.FieldByIndex(m.index), path.child())
 				if err != nil {
 					return protoreflect.Value{}, fmt.Errorf("field %q: %w", m.name, err)
 				}

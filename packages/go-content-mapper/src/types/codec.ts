@@ -18,7 +18,7 @@ function nullable(inner: Codec): Codec {
   };
 }
 
-function structure(fields: Field[], compile: (type: ValueType) => Codec): Codec {
+function structure(fields: Field[], compile: (type: ValueType) => Codec, maxRecords?: number): Codec {
   const members = fields.map(({ name, value }, i) => ({
     name,
     wire: "field" + i,
@@ -29,6 +29,9 @@ function structure(fields: Field[], compile: (type: ValueType) => Codec): Codec 
   return {
     encode(value, path) {
       path.checkDepth();
+      if (maxRecords !== undefined) {
+        path.countRecord(maxRecords);
+      }
       const object = checkedObject(value, path);
       const result: Record<string, unknown> = {};
 
@@ -93,7 +96,7 @@ export function compileValue(type: ValueType, rules: RuntimeRules): Codec {
           encode: (value, path) => record.encode(value, path),
           decode: (value, path) => record.decode(value, path),
         });
-        const record = structure(type.fields ?? [], compile);
+        const record = structure(type.fields ?? [], compile, rules.maxRecursiveRecords);
         active.delete(type.ref);
         return record;
       }

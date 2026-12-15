@@ -5,6 +5,7 @@ import type { Leaf, ScalarRule } from "./signature.js";
 // Keep struct fields distinct from raw map keys and array indices. Format
 // them only when a check fails so map traversals never stringify valid keys.
 export class Path {
+  private records = 0;
   root: string;
   readonly parts: (string | number | { field: string })[] = [];
 
@@ -15,6 +16,13 @@ export class Path {
     this.maxDepth = maxDepth;
     this.root = root;
     this.offset = offset;
+  }
+
+  countRecord(limit: number) {
+    this.records++;
+    if (this.records > limit) {
+      throw new TypeError(`${this} exceeds ${limit} recursive records`);
+    }
   }
 
   checkDepth() {

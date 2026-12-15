@@ -1,6 +1,7 @@
 package codec
 
 import (
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -33,6 +34,15 @@ func TestRecursiveCodec(t *testing.T) {
 	}
 
 	leaf := &node{Children: []*node{}}
+	shared := node{Children: []*node{leaf, leaf}}
+	used := contract.MaxRecursiveRecords - 3
+	if _, err := c.slot(reflect.ValueOf(shared), encodePath{records: &used}); err != nil {
+		t.Fatal(err)
+	}
+	used = contract.MaxRecursiveRecords - 2
+	if _, err := c.slot(reflect.ValueOf(shared), encodePath{records: &used}); !errors.Is(err, errExpansion) {
+		t.Fatalf("shared children should consume separate records, got %v", err)
+	}
 	want := node{Children: []*node{nil, {}, {Children: []*node{leaf, leaf}}}}
 	if err := c.Encode(msg, reflect.ValueOf(want)); err != nil {
 		t.Fatal(err)

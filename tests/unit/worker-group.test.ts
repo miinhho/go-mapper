@@ -73,6 +73,7 @@ function echo(kind: "int32" | "string", names = ["Echo"]): WorkerModule {
     rules: {
       scalars: { int32: { family: "integer", bits: 32 }, string: { family: "string" } },
       maxDepth: 128,
+      maxRecursiveRecords: 65536,
       nullable: [],
     },
   };

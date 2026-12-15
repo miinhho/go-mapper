@@ -23,7 +23,7 @@ func TestTimeRoundTrip(t *testing.T) {
 		if err := conv.decode(protoreflect.ValueOfString(text), reflect.ValueOf(&decoded).Elem(), 0); err != nil {
 			t.Fatal(err)
 		}
-		encoded, err := conv.encode(reflect.ValueOf(decoded), 0)
+		encoded, err := conv.encode(reflect.ValueOf(decoded), encodePath{})
 		if err != nil || encoded.String() != text {
 			t.Fatalf("%s returned %s, %v", text, encoded.String(), err)
 		}
@@ -64,7 +64,7 @@ func TestDurationNanoseconds(t *testing.T) {
 		if err := conv.decode(protoreflect.ValueOfInt64(n), reflect.ValueOf(&duration).Elem(), 0); err != nil {
 			t.Fatal(err)
 		}
-		encoded, err := conv.encode(reflect.ValueOf(duration), 0)
+		encoded, err := conv.encode(reflect.ValueOf(duration), encodePath{})
 		if err != nil || encoded.Int() != n {
 			t.Fatalf("%d ns returned %v, %v", n, encoded, err)
 		}

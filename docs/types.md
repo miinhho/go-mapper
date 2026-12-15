@@ -181,9 +181,12 @@ keys are unsupported.
 Recursive structs can represent trees. For a field such as
 `Children []*Node`, pass `null` for a nil slice, `[]` for a leaf with an
 empty slice, or an array of nodes. Elements can be `null`. A child cannot
-refer back to its parent. Use IDs to represent links that form a cycle. The mapper
-copies shared children once per occurrence. Keep each value within
-128 nested structs, maps and arrays.
+refer back to its parent. Use IDs to represent links that form a cycle.
+
+Keep values within 128 nested structs, maps and arrays. The mapper copies
+shared nodes each time they appear. For example, two references to the
+same leaf count as two nodes toward the limit of 65,536 recursive records
+across all arguments or in a single return value.
 
 Pass an object with the exported field names, using the name in the Go
 JSON tag when present. A field tagged `json:"-"` is excluded.

@@ -1,8 +1,7 @@
 # Go Content Mapper
 
-Import a Go function into TypeScript and call it with `await`.
-TypeScript infers the argument and return types from the Go source. Node.js
-runs the compiled Go code in a local worker.
+Import Go functions directly into TypeScript with automatic type inference
+and native Go execution.
 
 ```ts
 import { Greet } from "./main.go";
@@ -23,9 +22,6 @@ npm install
 npm run check
 npm start
 ```
-
-The template imports `Greet` from `main.go` and prints
-`Hello Go (feat: TypeScript)`.
 
 ## Installation
 

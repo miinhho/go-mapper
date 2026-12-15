@@ -30,10 +30,14 @@ import (
 	"unsafe"
 )
 
+// Only a failed startup sends a byte back to Node. These values match
+// StartupFailure in worker-control.ts.
+type startupFailure byte
+
 const (
-	bindingsFailed   byte = 'B'
-	openFailed       byte = 'I'
-	sharedMemoryFull byte = 'M'
+	bindingsFailed   startupFailure = 1
+	openFailed       startupFailure = 2
+	sharedMemoryFull startupFailure = 3
 )
 
 // worker-control.ts sends "gomapper-" followed by 24 hex-encoded random bytes.
@@ -49,7 +53,7 @@ func readService() (string, error) {
 	return string(name[:]), nil
 }
 
-func reportStartupFailure(status byte) {
+func reportStartupFailure(status startupFailure) {
 	C.write(C.control_fd, unsafe.Pointer(&status), 1)
 }
 

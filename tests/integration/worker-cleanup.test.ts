@@ -130,6 +130,25 @@ assert.notEqual(await PID(), Number(pid));
   expect(result.status, result.stdout + result.stderr).toBe(0);
 });
 
+test("a corrupt schema in the generated worker reports a binding failure", async () => {
+  const { directory } = await goProject();
+  const revision = analyzeRevision(join(directory, "api.go"));
+  const { module } = revision;
+  module.worker = module.worker.replace(module.schema, "invalid-schema");
+  const artifact = await buildWorker(revision);
+  const worker = createWorker(() => artifact.binary, module);
+  try {
+    await expect(worker.call("PID", [])).rejects.toMatchObject({
+      code: "GM_BINDINGS",
+      stage: "bindings",
+      message: expect.stringMatching(/rebuild/i),
+    });
+  } finally {
+    await worker.stop();
+    await artifact.remove();
+  }
+});
+
 test("concurrent callers share a worker-side IPC failure and retry after cleanup", async () => {
   const { artifact, revision, path } = await trackedWorker();
   const worker = createWorker(() => artifact.binary, revision.module);
@@ -147,7 +166,7 @@ test("concurrent callers share a worker-side IPC failure and retry after cleanup
     expect(failures[0].reason).toMatchObject({
       code: "GM_IPC_OPEN",
       stage: "ipc.open",
-      message: expect.stringMatching(/service name/),
+      message: expect.stringMatching(/shared memory permissions/i),
     });
     const pid = Number(await readFile(path, "utf8"));
     expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: "ESRCH" }));

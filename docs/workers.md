@@ -1,21 +1,23 @@
 # Worker lifecycle
 
-Each worker is a local Go process. Its package variables live for the
-lifetime of that process. JavaScript keeps its own copy of each result,
-so you can keep using returned values after the worker exits.
+The first call to an imported Go function starts a local process called a
+worker. Go runs the package initializers before it handles the call. Later
+calls reuse the worker and its package variables.
+
+If the worker exits, the next call starts a new process with fresh package
+state. You can still use results from earlier calls in JavaScript.
+
+If your Go code normally reads input from stdin, pass that input as a
+function argument instead. Reads from `os.Stdin` return EOF, even in
+`init()`. Output from Go goes to the same stdout and stderr as Node.
 
 ## Worker configuration
 
-Development with `go-content-mapper/register` starts one worker per Go
-package. Production builds group packages into a single worker by default.
-The first call starts the worker and runs its package initializers.
-Workers inherit stdout and stderr from Node. Reading stdin returns EOF,
-so pass input to Go functions as arguments.
-
-For example, if two packages import the same Go counter, each gets its own
-counter during development. In a shared production worker they increment
-the same counter. If the worker exits, the next call starts a new process
-and both packages lose their in-memory state.
+In development, `go-content-mapper/register` starts a separate worker for
+each Go package you import from TypeScript. Production builds use one
+worker by default. This can change how packages share state. For example,
+if two packages use a counter from a common Go dependency, they increment
+separate counters in development and the same counter in production.
 
 Keep the default when packages should share state. Isolate a package if
 it needs to restart independently or uses an incompatible Go workspace.
@@ -45,43 +47,45 @@ variable before starting Node. Use integers from 1 to 2147483647 milliseconds.
 | Wait for a call to return         | `GO_MAPPER_CALL_TIMEOUT_MS`     | 10 s    |
 | Allow a worker to shut down       | `GO_MAPPER_SHUTDOWN_TIMEOUT_MS` | 4 s     |
 
-The startup timeout includes the time Go spends running package initializers.
-If the worker fails to start, all calls waiting for it reject. The next call
-tries to start a new worker.
+The startup timeout includes time spent running Go package initializers.
+Each [call deadline](#call-deadlines) starts once the worker is ready.
+During shutdown, Node sends SIGTERM halfway through the grace period
+and SIGKILL at the end if the worker is still running.
 
-If Go cannot open the IPC service, the error has `stage === "ipc.open"`.
-Check shared memory for `GM_SHM_FULL` and service permissions for
-`GM_IPC_OPEN`. If you see `GM_BINDINGS` at the `bindings` stage, rebuild
-the worker assets.
+## If the worker fails to start
 
-Shutdown sends SIGTERM halfway through the grace period and SIGKILL at its end
-if the worker is still alive.
+All calls waiting for the worker reject with the same error. The next call
+tries to start a new worker. If startup times out, check whether a package
+initializer is waiting for a file, a network connection or another resource.
+
+If the error includes a code, use `error.code` to narrow down the cause.
+
+- `GM_BINDINGS` means Go could not load the generated bindings. Rebuild the
+  application and [deploy the worker and bindings together](node.md#output-and-deployment).
+- `GM_IPC_OPEN` means Go could not connect to Node. Check the worker's
+  stderr and whether the account running Node can access shared memory.
+- `GM_SHM_FULL` means there was too little shared memory to start the
+  worker. [Check the available space](#linux-shared-memory) before retrying.
 
 ## Linux shared memory
 
 All workers in a container share the available space on `/dev/shm`. Docker
 [defaults to 64 MiB](https://docs.docker.com/engine/containers/run/#runtime-constraints-on-resources).
 Check `df -h /dev/shm` inside the container during a representative burst.
-Count both encoded requests and replies across concurrent calls and workers.
-Allow room for metadata, other applications and buffers retained for reuse.
-For example, four workers each echoing 8 MiB used about 68 MiB in a test.
-Try `docker run --shm-size=256m …` or `shm_size: 256m` on the Compose service
-and measure again with your workload.
+Allow room for requests and replies at the same time. For example, four
+concurrent calls that each send and receive 8 MiB can fill 64 MiB before
+accounting for metadata or other processes.
 
-If a request or reply cannot be backed, the call can reject with
-`error.code === "GM_SHM_FULL"`. Reduce concurrency or payload sizes, or
-increase shared memory. A reply can fail after Go has performed side effects.
-Check the result before retrying. Small calls may still work on the same worker.
+If space runs low, reduce the number of concurrent calls or the size of
+each request and reply. To increase the limit, use `--shm-size=256m` with
+`docker run` or set `shm_size: 256m` on the Compose service. Measure again
+under load. Exhausting shared memory can terminate a process.
 
-Under pressure the Linux capacity check accounts for pages already resident in
-the borrowed buffer. On Linux 5.14 and newer, builds with
-`MADV_POPULATE_WRITE` also fault in writable payload pages before encoding.
-Mapper processes sharing a mount coordinate this check and page population
-with an advisory lock on the `/dev/shm` directory. The lock is released before
-encoding. Calls fitting on the existing header page bypass it.
-The checks cannot reserve the mount against other processes. Exhaustion during
-service creation or header allocation and container memory limits can still
-terminate a process.
+Before retrying a call that failed with `GM_SHM_FULL`, check `error.stage`.
+If it is `"ipc.open"`, Go ran the package initializers but never called
+your function. A new worker will run those initializers again.
+Otherwise, Go may have completed the operation and run out of space for
+the reply. Check whether the operation took effect before retrying it.
 
 ## Call deadlines
 
@@ -99,5 +103,3 @@ Pass it to blocking operations and check `ctx.Done()` in long-running loops.
 Calls that ignore cancellation can keep running after their callers have
 timed out. If too many accumulate, the worker can reject new calls with
 `Go worker busy`.
-
-See [deployment](node.md#output-and-deployment) for the files to ship.

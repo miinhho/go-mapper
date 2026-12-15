@@ -2,9 +2,9 @@
 
 ## Return values and errors
 
-Use `await` for every imported function. If Go returns several values,
-destructure them in declaration order. A trailing `error` determines whether
-the promise resolves or rejects.
+Calling an imported Go function returns a promise. A non-nil trailing
+`error` rejects the promise. On success, the mapper omits the error.
+If several values remain, destructure them in declaration order.
 
 ```go
 // src/math/divide.go
@@ -34,13 +34,15 @@ try {
 }
 ```
 
-A single result, including `(T, error)` on success, resolves to the value
-itself. A function returning nothing or only `error` gives `Promise<void>`.
+For one result, including `(T, error)` on success, `await` gives you the
+value directly. A function returning nothing or only `error` gives
+`Promise<void>`.
 
 Leave a leading `context.Context` out of the TypeScript call. The worker
 supplies it so Go can observe [cancellation](workers.md#call-deadlines).
-Pass typed variadic parameters as separate arguments. Omitting the tail
-passes a nil slice.
+Pass variadic arguments separately. For example, call
+`func Sum(ctx context.Context, values ...int32) int32` with
+`await Sum(1, 2, 3)`. Calling `await Sum()` passes a nil slice.
 
 ## Numeric values
 
@@ -50,26 +52,37 @@ passes a nil slice.
 | `int`, `uint`, `int64`, `uint64`                                      | `bigint`            | `42n`   |
 | `float32`, `float64`                                                  | `number`            | `0.5`   |
 
-Use bigint literals directly to preserve precision. Integer arguments
-must fit the Go type, including the worker's native word size for `int`
-and `uint`. Go arithmetic keeps its usual semantics.
+Use a bigint literal such as `9007199254740993n` to keep large integers
+exact. Converting a rounded `number` to `bigint` cannot recover lost digits.
+Integer arguments must fit the Go type, including the worker's native word
+size for `int` and `uint`. Go arithmetic keeps its usual semantics.
 
-Results are primitives with TypeScript brands. For example, an `int32` result
-is assignable to `number`, and arithmetic produces a plain number. Import
-`int32` from `go-content-mapper/types` to check a value explicitly. Named
-records accept primitive fields by default and expose branded fields on return.
+TypeScript tracks the Go type of a numeric result with a brand. For example,
+the quotient above has type `int32`. You can assign it to a `number`,
+but `quotient + 1` has type `number`. To check that a calculated value
+still fits and get an `int32` back, use the matching constructor.
 
-Finite `float32` inputs round to single precision and
-are rejected if rounding would produce infinity or turn a nonzero value into
-zero. Both float types support explicit infinities and NaN.
+```ts
+import { int32 } from "go-content-mapper/types";
+
+const next = int32(quotient + 1);
+```
+
+For `float32`, the mapper rounds to single precision. It rejects a finite
+input if rounding would produce infinity or turn a nonzero value into
+zero. Both float types accept explicit infinities and NaN.
 
 ## Time values
 
-Pass `time.Time` as an RFC 3339 string with up to nine fractional digits and
-`time.Duration` as a signed 64-bit bigint in nanoseconds. Results use the
-`Time` and `Duration` types from `go-content-mapper/types`. Timestamps preserve
-the instant and minute-resolution offset. Zone names and monotonic readings
-are lost. Go rejects invalid dates and unrepresentable offsets.
+Pass a `time.Time` as an RFC 3339 string such as
+`"2024-02-29T17:00:00.123456789+05:30"`. Use up to nine fractional digits.
+A `time.Duration` is a signed 64-bit bigint in nanoseconds, so pass
+`1_000_000n` for one millisecond.
+
+Results use the `Time` and `Duration` types from `go-content-mapper/types`.
+Timestamps retain the instant and the offset in whole minutes. Zone names
+and monotonic readings are lost. Go rejects invalid dates and offsets
+that RFC 3339 cannot represent.
 
 ## Collections and pointers
 
@@ -81,27 +94,37 @@ are lost. Go rejects invalid dates and unrepresentable offsets.
 | `map[string]T`          | `Record<string, T> \| null` |
 | `*T` for non-nullable T | `T \| null`                 |
 
-Pass `null` for a nil slice and `[]` for an empty slice of ordinary values.
-For an empty byte slice, use `new Uint8Array(0)`. Use plain objects for
-maps. Map keys can also be named types with an underlying string type.
+Use `null` for a nil slice, map or pointer. To pass an empty collection,
+use `[]` for an ordinary slice, `new Uint8Array(0)` for a byte slice or
+`{}` for a map. Supply every array slot, even if its value is `null`.
+Maps take plain objects and support string keys, including named Go
+types whose underlying type is `string`.
 
-Calls copy values across the process boundary. To see a Go mutation in
-JavaScript, return the updated value. Pointer identity stays local to Go.
-Pointers to nullable values, recursive types and non-string map keys are
-unsupported.
+Go receives a copy of each argument. If Go modifies it, return the updated
+value to see the change in JavaScript. Pointer identity stays local to Go.
+Pointers to nullable values such as `*[]int32`, recursive types and maps
+with non-string keys are unsupported.
 
 ## Structs
 
-Use the field name from the Go JSON tag when present. For example,
-`json:"count,omitempty"` still requires a `count` property even when it is
-zero. The same applies to `omitzero`. Concrete generic records such as
-`sql.Null[int32]` expose their instantiated fields.
+Pass an object with the exported field names, using the name in the Go
+JSON tag when present. A field tagged `json:"-"` is excluded.
+A field tagged `json:"count,omitempty"` still requires a `count` property,
+even when its value is zero. The same rule applies to `omitzero`.
 
-Untagged embedded value records promote their exported fields. An explicit
-name or a pointer embedding keeps a nested property so nil stays visible.
-Duplicate mapped property names are rejected.
+Named structs accept primitive input fields by default. Numeric fields
+on the result carry their Go brands. For example, a `sql.Null[int32]`
+accepts `{ V: 42, Valid: true }` and returns an object with an `int32`
+field named `V`. You must supply both fields, even when `Valid` is false.
 
-Opaque named structs with no exported or embedded fields can round-trip as
-strings when they declare both Go text methods and use a pointer receiver for
-`UnmarshalText`. Examples include `netip.Addr` and `big.Int`. Go validates
-their text format. A `*big.Int` accepts a string or null.
+An embedded struct contributes its exported fields directly to the
+enclosing object. An explicit JSON name or an embedded pointer keeps the
+struct nested, so a nil pointer can appear as `null`. The mapper rejects
+duplicate property names.
+
+Some Go structs use a string representation. Pass `netip.Addr` as an IP
+address string and `*big.Int` as an integer string or `null`. Go validates
+the text and may normalize it on return. For a named struct to use this
+mapping, it must have no exported or embedded fields, declare both
+`MarshalText` and `UnmarshalText`, and use a pointer receiver for
+`UnmarshalText`.

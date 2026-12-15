@@ -1,12 +1,18 @@
 # Node ESM applications
 
+During development, Node builds a Go worker the first time you call an
+imported function. For [production](#build-for-production), build the worker
+ahead of time so you can deploy without a Go toolchain.
+
 ## Set up a project
 
-Use Node.js 24.13.1 or later, Go 1.26 or later with cgo enabled and a C compiler.
-For a new project, run `npm init -y` and `npm pkg set type=module` first.
+For development and builds, use Node.js 24.13.1 or later, Go 1.26 or later
+with cgo support, and a C compiler. In an existing project, check that
+`package.json` contains `"type": "module"`. For a new project, run
+`npm init -y` and `npm pkg set type=module` first.
 
-Install the mapper and TypeScript in your project. Keep optional dependencies
-enabled so npm can install the native package.
+Keep optional dependencies enabled when installing the mapper so npm can
+select the native package for your platform.
 
 ```sh
 npm install go-content-mapper@beta
@@ -14,10 +20,13 @@ npm install --save-dev typescript@7.1.1-rc @types/node@24
 ```
 
 Use your existing Go module or run `go mod init example.com/app` at the
-project root. For a working example, copy [main.go](../template/basic/main.go)
-and [main.ts](../template/basic/main.ts) into `src/`. The import path
-`./main.go` selects the Go package, so `Greet` can use helpers in other
-Go files in the same directory. Put unrelated packages in separate directories.
+project root. Create a `src/` directory and copy [main.go](../template/basic/main.go)
+and [main.ts](../template/basic/main.ts) into it.
+
+In `src/main.ts`, `import { Greet } from "./main.go"` selects the Go package
+that contains `main.go`. You can split the package across files in the same
+directory. For example, `Greet` can call a helper in `src/helpers.go`.
+Put unrelated Go packages in separate directories.
 
 Save this as `tsconfig.json` and select the workspace TypeScript version in
 your editor. In an existing config, put `contentMappers` at the top level,
@@ -40,9 +49,10 @@ alongside `compilerOptions`.
 
 ## Check types and run locally
 
-TypeScript runs the mapper to read Go signatures. Only use
-`--runExternalCode` with packages you trust. Node loads the implementation
-through `go-content-mapper/register` and builds the worker on first use.
+The first command lets TypeScript run the mapper to check your calls
+against the Go signatures. Only use `--runExternalCode` with packages you
+trust. The second command loads `go-content-mapper/register` so Node can
+resolve Go imports.
 
 ```sh
 npx tsc --noEmit --runExternalCode
@@ -53,15 +63,17 @@ The example prints `Hello Go (feat: TypeScript)`. Press Ctrl+C to stop watching.
 
 ## Build for production
 
-Each build produces a native Go executable. Use a build machine or container
-that matches the deployment OS and CPU architecture. The deployed application
-can then run without a Go toolchain.
+Build on the same OS and CPU architecture as your deployment target.
 
 - **[TypeScript](#typescript)** emits JavaScript with the config above.
 - **[SWC](#swc)** keeps TypeScript for type checking while SWC emits JavaScript.
 - **[esbuild](#esbuild)** bundles the app and writes the worker alongside it.
 
 ### TypeScript
+
+Compile the TypeScript files first. Then run `go-mapper build` to find
+the Go imports in the emitted JavaScript and build the workers. Start
+Node with `go-content-mapper/prebuilt` to use those workers.
 
 ```sh
 npx tsc --runExternalCode
@@ -71,9 +83,9 @@ node --import go-content-mapper/prebuilt dist/main.js
 
 ### SWC
 
-SWC can emit ESM with TypeScript configured for type checking only. Keep
-relative Go imports intact and use a layout that mirrors the source tree.
-Run `npm install -D @swc/cli @swc/core` and save the following as `.swcrc`.
+Use TypeScript to check types and SWC to emit ESM. Keep relative Go
+imports intact so `go-mapper build` can find them. Run
+`npm install -D @swc/cli @swc/core` and save this as `.swcrc`.
 
 ```json
 {
@@ -91,31 +103,40 @@ node --import go-content-mapper/prebuilt dist/main.js
 
 ### Output and deployment
 
-For TypeScript and SWC, run `go-mapper build` **after** emitting JavaScript.
-It finds relative static imports, re-exports and literal dynamic imports
-such as `import("./main.go")` and writes the workers and bindings
-under `dist/.go/`. A path computed at runtime cannot be discovered.
+With TypeScript or SWC, `go-mapper build` writes workers and bindings under
+`dist/.go/`. It follows relative imports and re-exports in the emitted
+JavaScript. For dynamic imports, use a literal path such as
+`import("./main.go")`. The build cannot discover a path computed at runtime.
 
-Use `--project` to select a tsconfig,
-`--out-dir` to override its output directory (default `dist`), and
-`--root-dir` to specify which source directory corresponds to that output.
-For SWC retaining the `src` prefix, the entry is `dist/src/main.js`.
+If your layout differs from the example, adjust the build command.
+
+- Use `--project` to select a tsconfig file.
+- Use `--out-dir` to point to the emitted JavaScript. The default is the
+  tsconfig's `outDir`, or `dist` if unset.
+- Use `--root-dir` to identify the source directory that corresponds to
+  the output directory. For example, `--root-dir src --out-dir dist`
+  pairs `src/main.ts` with `dist/main.js`.
 
 Ship `package.json`, the production dependencies (including
-`go-content-mapper`) and the entire output directory. Check that your
-copy command includes the hidden `dist/.go/` directory and preserves
-executable permissions. Start the deployed app with
-`node --import go-content-mapper/prebuilt dist/main.js`.
+`go-content-mapper`) and the entire output directory. Preserve executable
+permissions and include the hidden `dist/.go/` directory. The
+[example Dockerfile](../template/basic/Dockerfile) shows how to leave
+the Go toolchain in the build stage.
 
-If Node reports `No prebuilt Go binding`, check that `dist/.go/register.mjs`
-is present and that the JavaScript files are still in their original
-locations relative to it. A nested `package.json` between an importer and
-the registration also stops the lookup.
+Start the deployed app with `node --import go-content-mapper/prebuilt dist/main.js`.
+If you omit `--strip-leading-paths` in the SWC example, use
+`dist/src/main.js` as the entry point instead.
+
+If Node reports `No prebuilt Go binding`, check that `dist/.go/manifest.json`
+and `dist/.go/register.mjs` are present. Keep JavaScript files in their
+original locations relative to `dist/.go/`. A nested `package.json` between
+an importing file and the output root stops Node from finding the bindings.
 
 ### esbuild
 
-Run `npm install -D esbuild@0.28.2` and save this as `build.mjs` in the
-project root. The plugin builds the workers as part of the bundle.
+The esbuild plugin builds the Go workers during bundling. You can run
+the resulting bundle directly with Node. Install `esbuild` with
+`npm install -D esbuild@0.28.2` and save this as `build.mjs` in the project root.
 
 ```js
 import { build } from "esbuild";

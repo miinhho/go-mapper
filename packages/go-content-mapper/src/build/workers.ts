@@ -87,12 +87,7 @@ export function prebuiltSource(
   const metadata: WorkerModule = {
     rules: module.rules,
     schema: module.schema,
-    signatures: module.signatures.map(({ name, params, variadic, result }) => ({
-      name,
-      params,
-      variadic,
-      result,
-    })),
+    signatures: module.signatures.map(({ file: _file, ...signature }) => signature),
   };
   return moduleSource(module, {
     imports,

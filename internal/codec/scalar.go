@@ -76,7 +76,10 @@ func compileScalar(kind string, target reflect.Type, wire protoreflect.Kind) (co
 				out.SetString(text)
 				return nil
 			},
-			encode: func(v reflect.Value, _ encodePath) (protoreflect.Value, error) {
+			encode: func(v reflect.Value, path encodePath) (protoreflect.Value, error) {
+				if err := path.countBytes(v.Len()); err != nil {
+					return protoreflect.Value{}, err
+				}
 				text := v.String()
 				if !utf8.ValidString(text) {
 					return protoreflect.Value{}, fmt.Errorf("invalid UTF-8 string")
@@ -90,7 +93,10 @@ func compileScalar(kind string, target reflect.Type, wire protoreflect.Kind) (co
 				out.SetBytes(append([]byte{}, in.Bytes()...))
 				return nil
 			},
-			encode: func(v reflect.Value, _ encodePath) (protoreflect.Value, error) {
+			encode: func(v reflect.Value, path encodePath) (protoreflect.Value, error) {
+				if err := path.countBytes(v.Len()); err != nil {
+					return protoreflect.Value{}, err
+				}
 				return protoreflect.ValueOfBytes(v.Bytes()), nil
 			},
 		}, nil

@@ -6,6 +6,8 @@ export type ScalarRule = NumericRule | { family: "boolean" | "string" | "bytes" 
 export interface RuntimeRules {
   maxDepth: number;
   maxRecursiveRecords: number;
+  maxRecursiveSlots: number;
+  maxRecursiveBytes: number;
   scalars: Readonly<Partial<Record<Leaf["kind"], ScalarRule>>>;
   nullable: readonly string[];
 }

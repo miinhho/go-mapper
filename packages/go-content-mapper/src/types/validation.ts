@@ -1,11 +1,15 @@
 import { numericCheck } from "./numbers.js";
-import type { Leaf, ScalarRule } from "./signature.js";
+import type { Leaf, RuntimeRules, ScalarRule } from "./signature.js";
 
 // A new path belongs to a single conversion, including reentrant calls from getters.
 // Keep struct fields distinct from raw map keys and array indices. Format
 // them only when a check fails so map traversals never stringify valid keys.
 export class Path {
   private records = 0;
+  private slots = 0;
+  private bytes = 0;
+  private nesting = 0;
+  private limits: RuntimeRules | undefined;
   root: string;
   readonly parts: (string | number | { field: string })[] = [];
 
@@ -18,10 +22,47 @@ export class Path {
     this.offset = offset;
   }
 
-  countRecord(limit: number) {
+  enterRecord(limits: RuntimeRules) {
+    this.nesting++;
+    this.limits = limits;
     this.records++;
-    if (this.records > limit) {
-      throw new TypeError(`${this} exceeds ${limit} recursive records`);
+    if (this.records > limits.maxRecursiveRecords) {
+      throw new TypeError(`${this} exceeds ${limits.maxRecursiveRecords} recursive records`);
+    }
+  }
+
+  leaveRecord() {
+    this.nesting--;
+    if (this.nesting === 0) {
+      this.limits = undefined;
+    }
+  }
+
+  entries(record: Record<string, unknown>): [string, unknown][] {
+    if (!this.limits) {
+      return Object.entries(record);
+    }
+    // Check the width before reading getters or allocating value pairs.
+    const keys = Object.keys(record);
+    this.countSlots(keys.length);
+    return keys.map((key) => [key, record[key]]);
+  }
+
+  countSlots(size: number) {
+    if (this.limits) {
+      this.slots += size;
+      if (this.slots > this.limits.maxRecursiveSlots) {
+        throw new TypeError(`${this} exceeds ${this.limits.maxRecursiveSlots} fields and collection entries`);
+      }
+    }
+  }
+
+  countBytes(value: string | Uint8Array) {
+    if (this.limits) {
+      this.bytes += Buffer.byteLength(value);
+      if (this.bytes > this.limits.maxRecursiveBytes) {
+        throw new TypeError(`${this} exceeds ${this.limits.maxRecursiveBytes} bytes of text and binary data`);
+      }
     }
   }
 
@@ -66,6 +107,7 @@ export function scalarCheck(kind: Leaf["kind"], rule: ScalarRule | undefined) {
           throw new TypeError(`${path} must be ${kind}`);
         }
 
+        path.countBytes(value);
         return value;
       };
     case "bytes":
@@ -74,6 +116,7 @@ export function scalarCheck(kind: Leaf["kind"], rule: ScalarRule | undefined) {
           throw new TypeError(`${path} must be a Uint8Array or null`);
         }
 
+        path.countBytes(value);
         return new Uint8Array(value);
       };
     case "integer":
@@ -123,5 +166,6 @@ export function checkedKey(key: unknown, path: Path): string {
     throw new TypeError(`${path} has an invalid string key`);
   }
 
+  path.countBytes(key);
   return key;
 }

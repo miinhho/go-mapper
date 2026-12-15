@@ -10,6 +10,8 @@ const codec = compileSignature(
     scalars: { int32: { family: "integer", bits: 32 } },
     maxDepth: 128,
     maxRecursiveRecords: 65536,
+    maxRecursiveSlots: 262144,
+    maxRecursiveBytes: 67108864,
     nullable: ["map"],
   },
 );

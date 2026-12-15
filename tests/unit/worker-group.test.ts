@@ -74,6 +74,8 @@ function echo(kind: "int32" | "string", names = ["Echo"]): WorkerModule {
       scalars: { int32: { family: "integer", bits: 32 }, string: { family: "string" } },
       maxDepth: 128,
       maxRecursiveRecords: 65536,
+      maxRecursiveSlots: 262144,
+      maxRecursiveBytes: 67108864,
       nullable: [],
     },
   };

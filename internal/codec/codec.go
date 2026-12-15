@@ -26,10 +26,17 @@ var errDepth = fmt.Errorf("value exceeds %d levels of nesting", contract.MaxValu
 
 var errExpansion = fmt.Errorf("value exceeds %d recursive records", contract.MaxRecursiveRecords)
 
-// Siblings share the record count but have independent nesting depths.
+var errSlots = fmt.Errorf("recursive value exceeds %d fields and collection entries", contract.MaxRecursiveSlots)
+var errBytes = fmt.Errorf("recursive value exceeds %d bytes of text and binary data", contract.MaxRecursiveBytes)
+
+type expansion struct{ records, slots, bytes int }
+
+// Siblings share counters. Only descendants of a recursive record are
+// charged, so a flat slice beside a tree keeps its ordinary limits.
 type encodePath struct {
-	depth   int
-	records *int
+	depth    int
+	budget   *expansion
+	inRecord bool
 }
 
 func (p encodePath) child() encodePath {
@@ -37,10 +44,31 @@ func (p encodePath) child() encodePath {
 	return p
 }
 
-func (p encodePath) countRecord() error {
-	(*p.records)++
-	if *p.records > contract.MaxRecursiveRecords {
+func (p *encodePath) countRecord() error {
+	p.inRecord = true
+	p.budget.records++
+	if p.budget.records > contract.MaxRecursiveRecords {
 		return errExpansion
+	}
+	return nil
+}
+
+func (p encodePath) countSlots(n int) error {
+	if p.inRecord {
+		if n > contract.MaxRecursiveSlots-p.budget.slots {
+			return errSlots
+		}
+		p.budget.slots += n
+	}
+	return nil
+}
+
+func (p encodePath) countBytes(n int) error {
+	if p.inRecord {
+		if n > contract.MaxRecursiveBytes-p.budget.bytes {
+			return errBytes
+		}
+		p.budget.bytes += n
 	}
 	return nil
 }
@@ -121,7 +149,7 @@ func (c Codec) slot(value reflect.Value, path encodePath) (protoreflect.Value, e
 func (c Codec) Encode(message protoreflect.Message, value reflect.Value) error {
 	var path encodePath
 	if c.recursive {
-		path.records = new(int)
+		path.budget = new(expansion)
 	}
 	wire, err := c.slot(value, path)
 	if err != nil {
@@ -266,6 +294,9 @@ func structConversion(desc protoreflect.MessageDescriptor, members []member, rec
 				if err := path.countRecord(); err != nil {
 					return protoreflect.Value{}, err
 				}
+			}
+			if err := path.countSlots(len(members)); err != nil {
+				return protoreflect.Value{}, err
 			}
 			slots := make([]protoreflect.Value, len(members))
 			for i, m := range members {

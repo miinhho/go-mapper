@@ -20,6 +20,8 @@ const rules: RuntimeRules = {
   },
   maxDepth: 128,
   maxRecursiveRecords: 65536,
+  maxRecursiveSlots: 262144,
+  maxRecursiveBytes: 67108864,
   nullable: ["pointer", "slice", "bytes", "map"],
 };
 const compileSignature = (signature: Signature) => bind(signature, rules);
@@ -205,6 +207,8 @@ test("a revision binds the supplied numeric rule and presence policy", () => {
     scalars: { uint8: { family: "integer", bits: 16, unsigned: true } },
     maxDepth: 128,
     maxRecursiveRecords: 65536,
+    maxRecursiveSlots: 262144,
+    maxRecursiveBytes: 67108864,
     nullable: ["uint8"],
   });
   expect(() => original.encode([256])).toThrow("uint8");
@@ -212,7 +216,14 @@ test("a revision binds the supplied numeric rule and presence policy", () => {
   expect(revised.decode(undefined)).toBeNull();
   expect(() => original.decode(undefined)).toThrow("uint8");
   expect(() =>
-    bind(signature, { scalars: {}, maxDepth: 128, maxRecursiveRecords: 65536, nullable: [] }),
+    bind(signature, {
+      scalars: {},
+      maxDepth: 128,
+      maxRecursiveRecords: 65536,
+      maxRecursiveSlots: 262144,
+      maxRecursiveBytes: 67108864,
+      nullable: [],
+    }),
   ).toThrow("Missing Go scalar rule");
 });
 
@@ -245,7 +256,14 @@ test("unsupported numeric widths fail at signature binding", () => {
   for (const family of ["integer", "float"] as const) {
     const scalars = { int32: { family, bits: 128 } };
     expect(() =>
-      bind(signature, { scalars, maxDepth: 128, maxRecursiveRecords: 65536, nullable: [] }),
+      bind(signature, {
+        scalars,
+        maxDepth: 128,
+        maxRecursiveRecords: 65536,
+        maxRecursiveSlots: 262144,
+        maxRecursiveBytes: 67108864,
+        nullable: [],
+      }),
     ).toThrow("128");
   }
 });
@@ -301,4 +319,41 @@ test("recursive records count each copy while ordinary slices stay unrestricted"
   const list = bind({ name: "Rows", params: [rows], result: rows }, limits);
   const values = [{}, {}, {}, {}];
   expect(list.decode(list.encode([values]).arg0)).toStrictEqual(values);
+});
+
+test("recursive expansion includes nullable entries and the bytes copied at each occurrence", () => {
+  const ref = { kind: "pointer", element: { kind: "ref", ref: 1 } } as const;
+  const node: ValueType = {
+    kind: "struct",
+    ref: 1,
+    fields: [
+      { name: "items", value: { kind: "slice", element: ref } },
+      { name: "byKey", value: { kind: "map", element: ref } },
+      { name: "data", value: { kind: "bytes" } },
+      { name: "text", value: { kind: "string" } },
+    ],
+  };
+  const flat = { kind: "slice", element: { kind: "int32" } } as const;
+  const codec = bind(
+    { name: "Send", params: [node, flat], result: { kind: "void" } },
+    { ...rules, maxRecursiveSlots: 18, maxRecursiveBytes: 10 },
+  );
+  const leaf = { items: [null], byKey: { a: null }, data: new Uint8Array(2), text: "\u00e9" };
+  const pair = { items: [leaf, leaf], byKey: {}, data: null, text: "" };
+  expect(() => codec.encode([pair, Array(20).fill(0)])).not.toThrow();
+  expect(() =>
+    codec.encode([
+      {
+        ...pair,
+        byKey: {
+          get b() {
+            throw new Error("over-limit entry read");
+          },
+        },
+      },
+      [],
+    ]),
+  ).toThrow("fields and collection entries");
+  expect(() => codec.encode([{ ...pair, text: "!" }, []])).toThrow("bytes of text");
+  expect(() => codec.encode([{ ...pair, data: new Uint8Array(1) }, []])).toThrow("bytes of text");
 });

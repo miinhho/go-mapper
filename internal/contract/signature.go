@@ -43,8 +43,13 @@ func (s Signature) Outputs() []Output {
 // MaxValueDepth bounds nested Go values on both sides of a worker call.
 const MaxValueDepth = 128
 
-// MaxRecursiveRecords bounds the tree produced when shared nodes are copied.
-const MaxRecursiveRecords = 1 << 16
+// Account separately for copied records, their contents (including nil
+// elements), and variable-size payloads before allocating the wire tree.
+const (
+	MaxRecursiveRecords = 1 << 16
+	MaxRecursiveSlots   = 1 << 18
+	MaxRecursiveBytes   = 64 << 20
+)
 
 type Value struct {
 	// A recursive struct binds Ref within its fields. A "ref" node points

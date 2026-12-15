@@ -57,6 +57,9 @@ func (p compiler) compileCollection(typ contract.Value, target reflect.Type, des
 			if path.depth >= contract.MaxValueDepth {
 				return protoreflect.Value{}, errDepth
 			}
+			if err := path.countSlots(value.Len()); err != nil {
+				return protoreflect.Value{}, err
+			}
 			wrapper := dynamicpb.NewMessage(desc)
 			list := wrapper.Mutable(items).List()
 			for i := range value.Len() {
@@ -151,11 +154,17 @@ func (p compiler) compileMap(elem contract.Value, target reflect.Type, desc prot
 			if path.depth >= contract.MaxValueDepth {
 				return protoreflect.Value{}, errDepth
 			}
+			if err := path.countSlots(value.Len()); err != nil {
+				return protoreflect.Value{}, err
+			}
 			wrapper := dynamicpb.NewMessage(desc)
 			list := wrapper.Mutable(items).List()
 			iter := value.MapRange()
 			for iter.Next() {
 				key := iter.Key().String()
+				if err := path.countBytes(len(key)); err != nil {
+					return protoreflect.Value{}, err
+				}
 				if !utf8.ValidString(key) {
 					return protoreflect.Value{}, fmt.Errorf("invalid UTF-8 map key")
 				}

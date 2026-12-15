@@ -188,6 +188,12 @@ shared nodes each time they appear. For example, two references to the
 same leaf count as two nodes toward the limit of 65,536 recursive records
 across all arguments or in a single return value.
 
+Within those records, the mapper allows a total of 262,144 struct fields,
+array elements and map entries, including `null` values. Strings (including
+map keys) and byte slices can total up to 64 MiB, with strings measured in
+UTF-8. These limits apply to the expanded tree, so use IDs for large
+shared subtrees.
+
 Pass an object with the exported field names, using the name in the Go
 JSON tag when present. A field tagged `json:"-"` is excluded.
 A field tagged `json:"count,omitempty"` still requires a `count` property,

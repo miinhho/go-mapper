@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="#fff">
+  <title>Go Content Mapper</title>
+  <defs>
+    <radialGradient id="gopher" gradientUnits="userSpaceOnUse" cx="123" cy="28" r="168">
+      <stop stop-color="#39c9e6"/>
+      <stop offset=".55" stop-color="#00add8"/>
+      <stop offset="1" stop-color="#0096c5"/>
+    </radialGradient>
+    <linearGradient id="tile" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop stop-color="#4995df"/>
+      <stop offset=".5" stop-color="#3178c6"/>
+      <stop offset="1" stop-color="#225fae"/>
+    </linearGradient>
+  </defs>
+  <g transform="rotate(15 160 80)">
+    <g fill="url(#gopher)">
+      <circle cx="110" cy="32" r="18"/>
+      <circle cx="210" cy="32" r="18"/>
+      <circle cx="110" cy="32" r="9" fill="#007caa"/><circle cx="210" cy="32" r="9" fill="#007caa"/>
+      <path d="M92 88C92-10 228-10 228 88V141C228 183 201 211 160 211S92 183 92 141Z"/>
+    </g>
+    <path fill="#008fbe" d="M206 32Q228 51 228 88V141C228 183 201 211 160 211L156 199C199 195 213 167 213 132V86Q214 52 206 32Z"/>
+    <ellipse cx="135" cy="57" rx="20" ry="21"/>
+    <ellipse cx="184" cy="57" rx="20" ry="21"/>
+    <g fill="#092844">
+      <circle cx="128" cy="64" r="8"/>
+      <circle cx="177" cy="64" r="8"/>
+    </g>
+    <rect x="150" y="80" width="9" height="14" rx="4"/>
+    <rect x="161" y="80" width="9" height="14" rx="4"/>
+    <path fill="#fff1d2" d="M160 70C138 70 136 94 156 83Q160 81 164 83C184 94 182 70 160 70Z"/>
+    <ellipse cx="160" cy="71" rx="9" ry="5.5" fill="#092844"/>
+  </g>
+  <rect x="14" y="100" width="148" height="148" rx="15" fill="#164c95"/>
+  <rect x="14" y="100" width="148" height="141" rx="15" fill="url(#tile)"/>
+  <path d="M29 139H91V155H70V215H50V155H29Z"/>
+  <path d="M146 146L137 160C128 153 113 150 113 159C113 169 147 166 147 191C147 219 112 224 87 205L98 191C110 202 127 205 127 194C127 183 93 187 93 161C93 137 123 130 146 146Z"/>
+  <path fill="#205aa4" d="M76 100H111C113 110 107 114 102 110C99 117 91 116 88 110C81 116 76 110 76 100ZM162 127V154C151 156 148 148 153 142C142 138 149 127 162 127Z"/>
+  <g fill="#fff1d2">
+    <path d="M76 101C75 78 108 77 111 97C112 105 106 108 102 104C101 111 91 112 88 104C84 111 77 109 76 101Z"/>
+    <path d="M162 123C184 123 184 155 162 156V148C154 150 150 142 156 137C146 135 150 124 162 123Z"/>
+  </g>
+</svg>

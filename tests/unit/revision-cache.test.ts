@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import { bind, closeWorkers } from "../../packages/go-content-mapper/src/adapters/node/binding.js";
 import * as analyzer from "../../packages/go-content-mapper/src/compiler/analyze.js";
@@ -130,6 +130,21 @@ test("renaming a module keeps existing and new imports on one package worker", a
 
   expect(analyze).toHaveBeenCalledOnce();
   expect(build).toHaveBeenCalledTimes(2);
+});
+
+test("moving an export to a sibling file invalidates only the old import", async () => {
+  const { call, put, revision, analyze, build } = await fixture();
+  await put("moved.go", "package fixture\nfunc Run() {}\n");
+  const updated = revision();
+  const moved = join(dirname(updated.file), "moved.go");
+  updated.module.signatures[0].file = moved;
+  analyze.mockReturnValue(updated);
+
+  await expect(call("Run", [])).rejects.toThrow("Go export changed: Run");
+  expect(build).not.toHaveBeenCalled();
+  const reimported = bind({ path: moved, ...updated });
+  await expect(reimported("Run", [])).resolves.toBeUndefined();
+  expect(build).toHaveBeenCalledOnce();
 });
 
 test("an iterator selects its revision on first read after a reload", async () => {

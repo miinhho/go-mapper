@@ -2,6 +2,7 @@ import { runInNewContext } from "node:vm";
 import { expect, test, vi } from "vitest";
 import { createWorker } from "../../packages/go-content-mapper/src/runtime/worker-session.js";
 import type {
+  Field,
   RuntimeRules,
   Signature,
   ValueType,
@@ -121,6 +122,19 @@ test("nullable map elements preserve nil, zero and prototype keys", () => {
     "Go worker result has an invalid string key",
   );
   expect(() => codec.encode([new Map()])).toThrow("string-keyed record");
+});
+
+test("ordinary maps skip keys deleted by an earlier getter during enumeration", () => {
+  const type = { kind: "map", key: { kind: "string" }, element: { kind: "int32" } } as const;
+  const codec = compileSignature({ name: "Echo", params: [type], result: type });
+  const input: Record<string, number> = {
+    get first() {
+      delete input.second;
+      return 1;
+    },
+    second: 2,
+  };
+  expect(codec.decode(codec.encode([input]).arg0)).toStrictEqual({ first: 1 });
 });
 
 test("integer and boolean map keys preserve zero values and reject coercion", () => {
@@ -319,6 +333,21 @@ test("map keys must be well-formed strings in both directions", () => {
   );
 });
 
+test("binding rejects missing and incompatible map key rules", () => {
+  const map: ValueType = { kind: "map", key: { kind: "int32" }, element: { kind: "bool" } };
+  const call: Signature = { name: "Lookup", params: [map], result: { kind: "void" } };
+  for (const int32 of [undefined, { family: "float", bits: 32 }] as const) {
+    const scalars = { ...rules.scalars, int32 };
+    expect(() => bind(call, { ...rules, scalars })).toThrow("Unsupported Go map key int32");
+  }
+});
+
+test("binding rejects unknown scalar families in serialized rules", () => {
+  const scalars = JSON.parse('{"int32":{"family":"unknown"}}');
+  const call: Signature = { name: "Count", params: [], result: { kind: "int32" } };
+  expect(() => bind(call, { ...rules, scalars })).toThrow("Unknown Go scalar rule for int32");
+});
+
 test("unsupported numeric widths fail at signature binding", () => {
   const signature: Signature = { name: "Sum", params: [{ kind: "int32" }], result: { kind: "void" } };
   for (const family of ["integer", "float"] as const) {
@@ -333,6 +362,15 @@ test("unsupported numeric widths fail at signature binding", () => {
         nullable: [],
       }),
     ).toThrow("128");
+  }
+});
+
+test("empty Go structs still require objects when the descriptor omits fields", () => {
+  for (const type of [{ kind: "struct" }, { kind: "struct", ref: 1 }] as const) {
+    const codec = compileSignature({ name: "Empty", params: [type], result: type });
+    expect(codec.decode(codec.encode([{}]).arg0)).toStrictEqual({});
+    expect(() => codec.encode([null])).toThrow("argument 1 must be an object");
+    expect(() => codec.decode(undefined)).toThrow("Go worker result must be an object");
   }
 });
 
@@ -352,13 +390,31 @@ test("strings must be well-formed on both sides of the worker", () => {
   }
 });
 
+const linkedNode: ValueType = {
+  kind: "struct",
+  ref: 1,
+  fields: [{ name: "next", value: { kind: "pointer", element: { kind: "ref", ref: 1 } } }],
+};
+
+test("tuple and stream slots preserve the full depth budget for each value", () => {
+  const fields: Field[] = [
+    { name: "ok", value: { kind: "bool" } },
+    { name: "head", value: linkedNode },
+  ];
+  const codec = bind(
+    { name: "Walk", params: [{ kind: "callback", fields }], result: { kind: "tuple", fields } },
+    { ...rules, maxDepth: 2 },
+  );
+  const valid = { field0: true, field1: { field0: {} } };
+  const deep = { field0: true, field1: { field0: { field0: {} } } };
+  expect(codec.decode(valid)).toEqual([true, { next: { next: null } }]);
+  expect(codec.outputs[0].decode(valid)).toEqual([true, { next: { next: null } }]);
+  expect(() => codec.decode(deep)).toThrow("Go worker result[1].next.next exceeds 2 levels");
+  expect(() => codec.outputs[0].decode(deep)).toThrow("Go stream item[1].next.next exceeds 2 levels");
+});
+
 test("recursive fields share a codec while each value has its own depth budget", () => {
-  const type: ValueType = {
-    kind: "struct",
-    ref: 1,
-    fields: [{ name: "next", value: { kind: "pointer", element: { kind: "ref", ref: 1 } } }],
-  };
-  const codec = bind({ name: "Echo", params: [type], result: type }, { ...rules, maxDepth: 3 });
+  const codec = bind({ name: "Echo", params: [linkedNode], result: linkedNode }, { ...rules, maxDepth: 3 });
   const value = { next: { next: { next: null } } };
   const cyclic: { next: unknown } = { next: null };
   cyclic.next = cyclic;

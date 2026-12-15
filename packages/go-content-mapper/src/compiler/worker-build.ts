@@ -136,16 +136,21 @@ export async function buildGroup(
   }
 }
 
+function cppRuntimeFlags(archive: (name: string) => string) {
+  switch (process.platform) {
+    case "linux":
+      return [archive("c++"), archive("c++abi")];
+    case "darwin":
+      return ["-lc++"];
+    default:
+      return [];
+  }
+}
+
 export function workerBuildFlags() {
   const native = nativeDirectory();
   const archive = (name: string) => JSON.stringify(join(native, "lib" + name + ".a"));
   const system = readFileSync(join(native, "gomapper_ipc_linkopts.txt"), "utf8").trim().split(/\s+/);
-  const runtime =
-    process.platform === "linux"
-      ? [archive("c++"), archive("c++abi")]
-      : process.platform === "darwin"
-        ? ["-lc++"]
-        : [];
   return {
     CGO_CPPFLAGS: [process.env.CGO_CPPFLAGS, JSON.stringify("-I" + join(native, "include"))]
       .filter(Boolean)
@@ -154,7 +159,7 @@ export function workerBuildFlags() {
       process.env.CGO_LDFLAGS,
       archive("gomapper_ipc"),
       archive("gomapper_iox"),
-      ...runtime,
+      ...cppRuntimeFlags(archive),
       ...system,
     ]
       .filter(Boolean)

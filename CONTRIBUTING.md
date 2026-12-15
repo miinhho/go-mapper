@@ -84,6 +84,7 @@ Run the checks from the repository root so cgo can find the native headers.
 ```sh
 pnpm exec oxfmt --check
 pnpm exec oxlint --deny-warnings
+pnpm exec oxlint --type-aware -c .oxlintrc.typed.json --deny-warnings packages/go-content-mapper/src
 export CGO_CPPFLAGS="-I$PWD/native/include"
 golangci-lint run
 go run github.com/fe3dback/go-arch-lint@v1.19.3 check

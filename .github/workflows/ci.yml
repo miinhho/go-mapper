@@ -59,6 +59,8 @@ jobs:
         run: pnpm exec oxfmt --check
       - name: Lint TypeScript
         run: pnpm exec oxlint --deny-warnings
+      - name: Check type-aware rules in the TypeScript library
+        run: pnpm exec oxlint --type-aware -c .oxlintrc.typed.json --deny-warnings packages/go-content-mapper/src
       - name: Lint Go
         run: golangci-lint run
       - name: Check Go architecture

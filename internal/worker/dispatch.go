@@ -55,6 +55,7 @@ func compile(packages ...Package) (*dispatcher, error) {
 type call struct {
 	method *binding.Binding
 	input  *dynamicpb.Message
+	emit   func(*dynamicpb.Message) error
 }
 
 // Decode synchronously while the dispatcher still owns the native loan.
@@ -68,7 +69,7 @@ func (d *dispatcher) prepare(index uint32, data []byte) (call, error) {
 	if err := d.decode.Unmarshal(data, input); err != nil {
 		return call{}, err
 	}
-	return call{method, input}, nil
+	return call{method: method, input: input}, nil
 }
 
 type response struct {
@@ -90,7 +91,13 @@ func (d *dispatcher) invoke(ctx context.Context, c call, limit int) (reply respo
 			reply = failure("Go function panicked", limit)
 		}
 	}()
-	output, err := c.method.Invoke(ctx, c.input)
+	var output *dynamicpb.Message
+	var err error
+	if c.method.Streaming() {
+		output, err = c.method.InvokeStream(ctx, c.input, c.emit)
+	} else {
+		output, err = c.method.Invoke(ctx, c.input)
+	}
 	if err != nil {
 		return failure(err.Error(), limit)
 	}
@@ -108,20 +115,21 @@ type responder interface {
 	Respond(uint32, []byte) error
 }
 
-// Only the dispatcher borrows writable IPC memory. A failed marshal must
-// discard its unfinished loan rather than publishing uninitialized bytes.
-func (r response) send(req responder, options proto.MarshalOptions) error {
+// A failed loan or encoding may have already sent a terminal error. In
+// either case the producer must stop even when the send itself succeeded.
+func (r response) sendFrame(req responder, options proto.MarshalOptions, code uint32) (bool, error) {
 	if r.output == nil {
-		return req.Respond(1, []byte(r.reason))
+		return false, req.Respond(1, []byte(r.reason))
 	}
 	dst, connected, err := req.Loan(r.size)
 	if err != nil || !connected {
-		return err
+		return false, err
 	}
 	if err := r.marshal(options, dst); err != nil {
-		return req.Respond(1, []byte(err.Error()))
+		return false, req.Respond(1, []byte(err.Error()))
 	}
-	return req.Commit(0)
+	err = req.Commit(code)
+	return err == nil, err
 }
 
 func (r response) marshal(options proto.MarshalOptions, dst []byte) (err error) {

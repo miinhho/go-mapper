@@ -20,6 +20,7 @@ import (
 
 const (
 	MaxActive = C.GM_MAX_ACTIVE
+	ReplyItem = C.GM_REPLY_ITEM
 	// MaxPayload is the protobuf wire limit, independent of shared-memory capacity.
 	MaxPayload = C.GM_MAX_PAYLOAD
 )

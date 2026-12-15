@@ -7,6 +7,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"google.golang.org/protobuf/types/dynamicpb"
+
 	"github.com/miinhho/go-mapper/internal/ipc"
 )
 
@@ -46,6 +48,7 @@ func Serve(packages ...Package) error {
 type completion struct {
 	started, prepared, invoked, returned tracePoint
 	request                              *ipc.Request
+	resume                               chan struct{}
 	response
 }
 
@@ -95,7 +98,11 @@ func (c *calls) deliver(result completion) error {
 
 func (c *calls) send(result completion, req responder) error {
 	pickedUp := traceNow()
-	err := result.send(req, c.dispatcher.encode)
+	var code uint32
+	if result.resume != nil {
+		code = ipc.ReplyItem
+	}
+	sent, err := result.sendFrame(req, c.dispatcher.encode, code)
 	if errors.Is(err, ipc.ErrBackpressure) {
 		if c.blocked == nil {
 			c.blocked = make(map[*ipc.Request]completion)
@@ -103,11 +110,16 @@ func (c *calls) send(result completion, req responder) error {
 		c.blocked[result.request] = result
 		return nil
 	}
+	delete(c.blocked, result.request)
+	if sent && result.resume != nil {
+		result.resume <- struct{}{}
+		return nil
+	}
 	c.release(result.request)
 	if errors.Is(err, ipc.ErrDisconnected) {
 		return nil
 	}
-	if err == nil && result.output != nil {
+	if sent {
 		c.trace.record(result, pickedUp, traceNow())
 	}
 	return err
@@ -125,7 +137,9 @@ func (c *calls) retryBlocked() error {
 }
 
 func (c *calls) finish(result completion) error {
-	c.running--
+	if result.resume == nil {
+		c.running--
+	}
 	if _, waiting := c.active[result.request]; !waiting {
 		return nil
 	}
@@ -133,14 +147,42 @@ func (c *calls) finish(result completion) error {
 }
 
 func (c *calls) finishReady() error {
-	// One consumer, at most maxRunning completions. Snapshot the queue so
-	// new completions cannot postpone receiving requests or checking cancellation.
+	// Snapshot the queue so new completions cannot postpone cancellation.
 	for range len(c.done) {
 		if err := c.finish(<-c.done); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (c *calls) publish(result completion) {
+	c.done <- result
+	if c.waiting.CompareAndSwap(true, false) {
+		c.server.Wake()
+	}
+}
+
+// Yield may reuse slices immediately after it returns. Keep the producer
+// suspended while the dispatcher reads the message, including on retries.
+func (c *calls) emitter(ctx context.Context, req *ipc.Request) func(*dynamicpb.Message) error {
+	resume := make(chan struct{}, 1)
+	return func(item *dynamicpb.Message) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		size := c.dispatcher.encode.Size(item)
+		if size > ipc.MaxPayload {
+			return errors.New("stream item exceeds protobuf size limit")
+		}
+		c.publish(completion{request: req, resume: resume, response: response{output: item, size: size}})
+		select {
+		case <-resume:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 }
 
 func (c *calls) reject(req *ipc.Request, reason string) error {
@@ -162,7 +204,12 @@ func (c *calls) start(ctx context.Context, req *ipc.Request) error {
 	prepared := traceNow()
 	callCtx := ctx
 	var cancel context.CancelFunc
-	if call.method.HasContext() {
+	if call.method.Streaming() {
+		// Only release may unblock a yield in flight. Parent shutdown
+		// reaches release after the dispatcher stops reading item data.
+		callCtx, cancel = context.WithCancel(context.WithoutCancel(ctx))
+		call.emit = c.emitter(callCtx, req)
+	} else if call.method.HasContext() {
 		callCtx, cancel = context.WithCancel(ctx)
 	}
 	c.active[req] = cancel
@@ -175,10 +222,7 @@ func (c *calls) start(ctx context.Context, req *ipc.Request) error {
 			if !returned {
 				result.response = failure("Go function exited", ipc.MaxPayload)
 			}
-			c.done <- result
-			if c.waiting.CompareAndSwap(true, false) {
-				c.server.Wake()
-			}
+			c.publish(result)
 		}()
 		result.invoked = traceNow()
 		result.response = c.dispatcher.invoke(callCtx, call, ipc.MaxPayload)
@@ -194,8 +238,8 @@ func (d *dispatcher) run(ctx context.Context, server *ipc.Server) (runErr error)
 		dispatcher: d,
 		server:     server,
 		active:     make(map[*ipc.Request]context.CancelFunc, ipc.MaxActive),
-		// Allow every user goroutine to finish even if the dispatcher shuts down.
-		done: make(chan completion, maxRunning),
+		// Shutdown may leave one queued item and a final result per call.
+		done: make(chan completion, 2*maxRunning),
 	}
 	defer func() {
 		for req := range c.active {

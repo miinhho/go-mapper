@@ -266,6 +266,13 @@ func (d *dispatcher) run(ctx context.Context, server *ipc.Server) (runErr error)
 			}
 			nextCheck = time.Now().Add(cancellationCheck)
 		}
+		// Continuous arrivals can keep the dispatcher out of the blocking
+		// wait. Drain release notifications before retrying stalled replies.
+		if check && !woke && len(c.blocked) != 0 {
+			if err := server.Wait(0); err != nil {
+				return err
+			}
+		}
 		if woke || check {
 			woke = false
 			if err := c.retryBlocked(); err != nil {

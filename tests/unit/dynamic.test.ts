@@ -27,6 +27,10 @@ test("dynamic data preserves prototype keys, fractions, signed zero and shared s
   expect(echo.decode(echo.encode([null]).arg0)).toBeNull();
 });
 
+test("dynamic results reject plain objects in place of a protobuf Value", () => {
+  expect(() => echo.decode({})).toThrow("Go worker result must be a protobuf Value");
+});
+
 test("dynamic input rejects lossy or ambiguous data before invoking Go", () => {
   for (const value of [
     undefined,

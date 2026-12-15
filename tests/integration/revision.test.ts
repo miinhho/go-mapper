@@ -2,6 +2,8 @@ import { join } from "node:path";
 import { context } from "esbuild";
 import { goModulePlugin } from "go-content-mapper/esbuild";
 import { expect, test } from "vitest";
+import { projectSettings } from "../../packages/go-content-mapper/dist/build/settings.js";
+import { WorkerBuild } from "../../packages/go-content-mapper/dist/build/workers.js";
 import { goProject } from "../support/go-project.js";
 import { runNode } from "../support/process.js";
 
@@ -54,6 +56,21 @@ assert.equal(await Value(), 4294967297n);
   );
   const result = runNode(["--import", "go-content-mapper/register", join(directory, "entry.ts")]);
   expect(result.status, result.stdout + result.stderr).toBe(0);
+});
+
+test("a new Go source invalidates both pending bindings and worker compilation", async () => {
+  const { directory, put } = await goProject();
+  const file = join(directory, "api.go");
+  const settings = projectSettings(directory);
+  const build = new WorkerBuild(settings, [file]);
+  const { id } = build.binding(file);
+
+  await put("extra.go", "package fixture\nfunc Extra() int32 { return 1 }\n");
+  expect(() => build.binding(file)).toThrow("Go sources changed between imports");
+  await expect(build.compile(id)).rejects.toThrow("Go sources changed while building");
+
+  const fresh = new WorkerBuild(settings, [file]);
+  expect(fresh.binding(file).revision.module.signatures.map(({ name }) => name)).toContain("Extra");
 });
 
 test("rejects mixed sibling revisions and shares one worker on a stable rebuild", async () => {

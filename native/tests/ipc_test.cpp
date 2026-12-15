@@ -307,6 +307,17 @@ TEST_F(Session, RepliesCanCompleteInReverseOrder) {
     EXPECT_EQ(header, 0u);
 }
 
+TEST_F(Session, InvalidOutputArgumentsLeaveTheNextRequestIntact) {
+    ASSERT_EQ(gm_client_send(client, 1, nullptr, 0, nullptr), GM_INVALID);
+    ASSERT_EQ(gm_client_send(client, 2, nullptr, 0, &pending[0]), GM_OK);
+    EXPECT_EQ(gm_server_receive(server, nullptr, &header, &data, &size), GM_INVALID);
+    EXPECT_EQ(gm_server_receive(server, &requests[0], nullptr, &data, &size), GM_INVALID);
+    ASSERT_EQ(gm_server_receive(server, &requests[0], &header, &data, &size), GM_OK);
+    EXPECT_EQ(header, 2u);
+    ASSERT_EQ(gm_request_respond(requests[0], 0, nullptr, 0), GM_OK);
+    EXPECT_EQ(gm_pending_receive(pending[0], &header, &data, &size), GM_OK);
+}
+
 TEST_F(Session, BoundsAndBorrowedLifetimes) {
     constexpr auto too_large = static_cast<size_t>(GM_MAX_PAYLOAD) + 1;
     std::vector<uint8_t> input(2 * 1024 * 1024 + 33, 7);

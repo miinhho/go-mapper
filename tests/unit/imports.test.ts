@@ -1,5 +1,18 @@
 import { expect, test } from "vitest";
 import { relativeImports } from "../../packages/go-content-mapper/src/build/imports.js";
+import { registrationSource } from "../../packages/go-content-mapper/src/build/registration.js";
+
+test("only conflicting bindings for the same importer and specifier are ambiguous", () => {
+  const first = { importer: "a/main.js", specifier: "./math.go", binding: "a.mjs" };
+  const second = { importer: "b/main.js", specifier: "./math.go", binding: "b.mjs" };
+  const source = registrationSource([first, second]);
+  expect(source).toContain("a.mjs");
+  expect(source).toContain("b.mjs");
+  expect(registrationSource([second, first, first])).toBe(source);
+  expect(() => registrationSource([first, { ...first, binding: "b.mjs" }])).toThrow(
+    /Ambiguous Go import.*a\/main\.js.*math\.go/,
+  );
+});
 
 test("read static, re-exported and dynamic literals with decoded escapes", async () => {
   expect(

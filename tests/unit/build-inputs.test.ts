@@ -1,7 +1,9 @@
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
+import { build } from "esbuild";
 import { test, onTestFinished, expect } from "vitest";
+import { goModulePlugin } from "../../packages/go-content-mapper/src/adapters/esbuild.js";
 import { projectInputs } from "../../packages/go-content-mapper/src/build/inputs.js";
 import { discover } from "../../packages/go-content-mapper/src/build/imports.js";
 
@@ -18,6 +20,53 @@ async function fixture(config: object) {
   await writeFile(join(out, "main.js"), 'import "./helper.js";');
   return { dir, rootDir, out, project };
 }
+
+test("esbuild file assets named like workers do not pull in the native addon", async () => {
+  const { dir, rootDir } = await fixture({});
+  await writeFile(join(rootDir, "main.ts"), 'export { default as url } from "./data.bin";');
+  await writeFile(join(rootDir, "data.bin"), "asset");
+  const { outputFiles } = await build({
+    absWorkingDir: dir,
+    entryPoints: ["src/main.ts"],
+    bundle: true,
+    format: "esm",
+    outdir: "dist",
+    loader: { ".bin": "file" },
+    assetNames: "worker-[hash]",
+    plugins: [goModulePlugin()],
+    write: false,
+  });
+  expect(outputFiles.map((file) => basename(file.path)).sort()).toEqual([
+    "main.js",
+    expect.stringMatching(/^worker-.*\.bin$/),
+  ]);
+});
+
+test("allowJs resolves a JavaScript helper's Go import relative to its source", async () => {
+  const { dir, out, rootDir } = await fixture({ compilerOptions: { allowJs: true }, files: ["src/main.ts"] });
+  await writeFile(join(rootDir, "helper.js"), 'import "./calc.go";');
+  await writeFile(join(out, "helper.js"), 'import "./calc.go";');
+  const { imports, bindings } = await discover(projectInputs({ project: dir }));
+  expect(imports).toMatchObject([{ importer: "helper.js", specifier: "./calc.go" }]);
+  expect(bindings.get(imports[0].binding)).toBe("src/calc.go");
+});
+
+test.each([
+  ["main.cjs", "main.cts", 'require("./calc.go");'],
+  [
+    "main.js",
+    "main.ts",
+    'Object.defineProperty(exports, "__esModule", { value: true }); require("./calc.go");',
+  ],
+])("rejects CommonJS Go imports in %s", async (name, source, code) => {
+  const { out, rootDir, project } = await fixture({ files: ["src/" + source] });
+  await writeFile(join(rootDir, source), 'import "./calc.go";');
+  const output = join(out, name);
+  await writeFile(output, code);
+  await expect(discover(projectInputs({ project }))).rejects.toThrow(
+    "Go imports require Node ESM output: " + output,
+  );
+});
 
 test("explicit root resolves ambiguous layouts", async () => {
   const { dir, rootDir, project } = await fixture({ include: ["**/*.ts"] });

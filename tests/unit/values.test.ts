@@ -365,6 +365,15 @@ test("unsupported numeric widths fail at signature binding", () => {
   }
 });
 
+test("empty Go structs still require objects when the descriptor omits fields", () => {
+  for (const type of [{ kind: "struct" }, { kind: "struct", ref: 1 }] as const) {
+    const codec = compileSignature({ name: "Empty", params: [type], result: type });
+    expect(codec.decode(codec.encode([{}]).arg0)).toStrictEqual({});
+    expect(() => codec.encode([null])).toThrow("argument 1 must be an object");
+    expect(() => codec.decode(undefined)).toThrow("Go worker result must be an object");
+  }
+});
+
 test("invalid records and collection wrappers fail at their input path", () => {
   for (const input of [null, 1, []]) {
     expect(() => update.encode([input])).toThrow("argument 1 must be an object");

@@ -17,6 +17,7 @@ go_library(
 go_test(
     name = "mapper_test",
     srcs = glob(["*_test.go"]),
+    embed = [":mapper"],
     deps = [
         "//internal/analyzer",
         "//internal/contract",

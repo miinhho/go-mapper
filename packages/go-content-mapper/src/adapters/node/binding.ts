@@ -11,10 +11,14 @@ const packages = new Map<string, Revision>();
 // Replaced workers remain reachable until their calls finish and cleanup settles.
 const revisions = new Set<Revision>();
 
+function isIterator({ stream }: RuntimeMetadata["signatures"][number]) {
+  return stream !== undefined && stream.callback === undefined;
+}
+
 class Revision {
   private readonly worker: ReturnType<typeof createWorker>;
   readonly dependencies: RuntimeMetadata["dependencies"];
-  private readonly files: Map<string, string>;
+  private readonly exports: Map<string, { file: string; iterator: boolean }>;
   private readonly readStamp: () => string;
   private readonly stamp: string;
   private artifact?: Promise<WorkerArtifact>;
@@ -27,7 +31,9 @@ class Revision {
     this.dependencies = module.dependencies;
     this.readStamp = sourceStampReader(file, this.dependencies);
     this.stamp = stamp;
-    this.files = new Map(module.signatures.map((item) => [item.name, resolve(item.file)]));
+    this.exports = new Map(
+      module.signatures.map((item) => [item.name, { file: resolve(item.file), iterator: isIterator(item) }]),
+    );
 
     this.worker = createWorker(
       async () => {
@@ -49,8 +55,9 @@ class Revision {
     return this.stamp === this.readStamp();
   }
 
-  call(file: string, name: string, args: readonly unknown[]) {
-    if (this.files.get(name) !== file) {
+  call(file: string, name: string, args: readonly unknown[], iterator: boolean) {
+    const current = this.exports.get(name);
+    if (current?.file !== file || current.iterator !== iterator) {
       throw new Error("Go export changed: " + name);
     }
 
@@ -134,10 +141,15 @@ export function bind({ path, stamp, module }: { path: string; stamp: string; mod
   }
 
   const current = () => currentRevision(directory, file);
+  const iterators = new Set(module.signatures.filter(isIterator).map(({ name }) => name));
   const call = (name: string, args: readonly unknown[]) => {
+    const iterator = iterators.has(name);
     try {
-      return current().call(file, name, args);
+      return current().call(file, name, args, iterator);
     } catch (error) {
+      if (iterator) {
+        throw error;
+      }
       return Promise.reject(error);
     }
   };

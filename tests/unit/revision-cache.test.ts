@@ -12,7 +12,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-async function fixture() {
+async function fixture(iterator = false) {
   const { directory, put } = await goProject();
   const path = join(directory, "api.go");
   const dependencies = { directories: [directory], files: [path], embedDirectories: [] };
@@ -25,6 +25,10 @@ async function fixture() {
     rules: { scalars: {}, nullable: [] },
     signatures: [{ name: "Run", file: path, params: [], result: { kind: "void" } }],
   };
+  if (iterator) {
+    module.rules.scalars = { string: { family: "string" } };
+    module.signatures[0].stream = { item: { kind: "string" } };
+  }
   const revision = () => ({
     file: path,
     stamp: packageStamp(path, dependencies),
@@ -119,4 +123,35 @@ test("renaming a module keeps existing and new imports on one package worker", a
 
   expect(analyze).toHaveBeenCalledOnce();
   expect(build).toHaveBeenCalledTimes(2);
+});
+
+test("an iterator import reports the original analysis error on reload", async () => {
+  const { call, put, analyze, build } = await fixture(true);
+  await put("new.go", "package fixture\n");
+  analyze.mockImplementationOnce(() => {
+    throw new Error("invalid Go source");
+  });
+  expect(() => call("Run", [])).toThrow("invalid Go source");
+  expect(build).not.toHaveBeenCalled();
+});
+
+test("a deleted iterator fails before starting a worker", async () => {
+  const { call, put, analyze, revision, build } = await fixture(true);
+  await put("new.go", "package fixture\n");
+  const updated = revision();
+  updated.module.signatures = [];
+  analyze.mockReturnValue(updated);
+  expect(() => call("Run", [])).toThrow("Go export changed: Run");
+  expect(build).not.toHaveBeenCalled();
+});
+
+test.each([true, false])("reload preserves the imported call shape (iterator %s)", async (iterator) => {
+  const { call, put, analyze, revision, build } = await fixture(iterator);
+  await put("new.go", "package fixture\n");
+  const updated = revision();
+  updated.module.rules.scalars = { string: { family: "string" } };
+  updated.module.signatures[0].stream = iterator ? undefined : { item: { kind: "string" } };
+  analyze.mockReturnValue(updated);
+  await expect(async () => call("Run", [])).rejects.toThrow("Go export changed: Run");
+  expect(build).not.toHaveBeenCalled();
 });

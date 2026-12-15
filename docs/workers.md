@@ -42,7 +42,8 @@ timeouts in milliseconds.
 - During development, restart Node after changing the timeouts. The mapper
   looks for the nearest `package.json` starting in the Node entry file's
   directory, or the working directory if there is no entry file.
-  Packages already run separately, so `isolate` has no effect here.
+  Packages already run separately, but every directory listed in
+  `isolate` must exist even during development.
 - For production, [rebuild the app](node.md#build-for-production) after
   changing either setting. The build looks for the nearest `package.json`
   starting in the tsconfig directory. With esbuild and no explicit

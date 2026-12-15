@@ -40,7 +40,13 @@ func (s Signature) Outputs() []Output {
 	return outputs
 }
 
+// MaxValueDepth bounds nested Go values on both sides of a worker call.
+const MaxValueDepth = 128
+
 type Value struct {
+	// A recursive struct binds Ref within its fields. A "ref" node points
+	// to that enclosing struct so the serialized contract stays finite.
+	Ref      int     `json:"ref,omitempty"`
 	StructID int     `json:"-"` // Analyzer-local index shared by the schema and worker generators.
 	Kind     string  `json:"kind"`
 	Length   *int64  `json:"length,omitempty"`

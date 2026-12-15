@@ -59,6 +59,9 @@ func bind{{$i}}() worker.Package {
 {{define "definition" -}}
 contract.Value{
 	Kind: {{printf "%q" .Kind}},
+	{{- if .Ref}}
+	Ref: {{.Ref}},
+	{{- end}}
 	{{- with .Length}}
 	Length: new(int64({{.}})),
 	{{- end}}

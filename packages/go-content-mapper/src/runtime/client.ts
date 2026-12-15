@@ -13,9 +13,9 @@ export function protobufClient(module: WorkerModule, native: NativeClient, offse
     throw new Error("Inconsistent Go worker service");
   }
 
-  // The mapper emits a flat, acyclic descriptor graph. Each level consumes
-  // a distinct message, including entry wrappers for maps and nullable items.
-  const readOptions = { recursionLimit: descriptor.messageType.length };
+  // Each map or nullable list item needs a wrapper and an entry. Allow
+  // the response and tuple envelopes outside the value's nesting budget.
+  const readOptions = { recursionLimit: 2 * module.rules.maxDepth + 2 };
   const methods = new Map(module.signatures.map(({ name }, index) => [name, index]));
   return async (name, input, signal, onItem) => {
     signal.throwIfAborted();

@@ -22,7 +22,7 @@ async function fixture(iterator = false) {
     workspace: "",
     schema: "",
     dependencies,
-    rules: { scalars: {}, nullable: [] },
+    rules: { scalars: {}, maxDepth: 128, nullable: [] },
     signatures: [{ name: "Run", file: path, params: [], result: { kind: "void" } }],
   };
   if (iterator) {

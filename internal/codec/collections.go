@@ -34,7 +34,10 @@ func (p compiler) compileCollection(typ contract.Value, target reflect.Type, des
 		return conversion{}, err
 	}
 	return conversion{
-		decode: func(input protoreflect.Value, out reflect.Value) error {
+		decode: func(input protoreflect.Value, out reflect.Value, depth int) error {
+			if depth >= contract.MaxValueDepth {
+				return errDepth
+			}
 			list := input.Message().Get(items).List()
 			if array {
 				if list.Len() != out.Len() {
@@ -44,17 +47,20 @@ func (p compiler) compileCollection(typ contract.Value, target reflect.Type, des
 				out.Set(reflect.MakeSlice(target, list.Len(), list.Len()))
 			}
 			for i := range list.Len() {
-				if err := child.decode(list.Get(i), out.Index(i)); err != nil {
+				if err := child.decode(list.Get(i), out.Index(i), depth+1); err != nil {
 					return fmt.Errorf("slice element %d: %w", i, err)
 				}
 			}
 			return nil
 		},
-		encode: func(value reflect.Value) (protoreflect.Value, error) {
+		encode: func(value reflect.Value, depth int) (protoreflect.Value, error) {
+			if depth >= contract.MaxValueDepth {
+				return protoreflect.Value{}, errDepth
+			}
 			wrapper := dynamicpb.NewMessage(desc)
 			list := wrapper.Mutable(items).List()
 			for i := range value.Len() {
-				item, err := child.encode(value.Index(i))
+				item, err := child.encode(value.Index(i), depth+1)
 				if err != nil {
 					return protoreflect.Value{}, fmt.Errorf("slice element %d: %w", i, err)
 				}
@@ -81,9 +87,11 @@ func (p compiler) compileItem(typ contract.Value, target reflect.Type, items pro
 	}
 	wrap := recordEncoder(entry)
 	return conversion{
-		decode: func(input protoreflect.Value, out reflect.Value) error { return child.read(input.Message(), out) },
-		encode: func(value reflect.Value) (protoreflect.Value, error) {
-			slot, err := child.slot(value)
+		decode: func(input protoreflect.Value, out reflect.Value, depth int) error {
+			return child.read(input.Message(), out, depth)
+		},
+		encode: func(value reflect.Value, depth int) (protoreflect.Value, error) {
+			slot, err := child.slot(value, depth)
 			if err != nil {
 				return protoreflect.Value{}, err
 			}
@@ -108,7 +116,10 @@ func (p compiler) compileMap(elem contract.Value, target reflect.Type, desc prot
 	}
 	wrap := recordEncoder(entry)
 	return conversion{
-		decode: func(input protoreflect.Value, out reflect.Value) error {
+		decode: func(input protoreflect.Value, out reflect.Value, depth int) error {
+			if depth >= contract.MaxValueDepth {
+				return errDepth
+			}
 			list := input.Message().Get(items).List()
 			out.Set(reflect.MakeMapWithSize(target, list.Len()))
 			// SetMapIndex copies the key. Reuse its typed slot for named strings too.
@@ -128,15 +139,18 @@ func (p compiler) compileMap(elem contract.Value, target reflect.Type, desc prot
 					return fmt.Errorf("duplicate map key %q", text)
 				}
 
-				value, err := child.Decode(msg)
-				if err != nil {
+				value := reflect.New(child.target).Elem()
+				if err := child.read(msg, value, depth+1); err != nil {
 					return fmt.Errorf("map key %q: %w", text, err)
 				}
 				out.SetMapIndex(key, value)
 			}
 			return nil
 		},
-		encode: func(value reflect.Value) (protoreflect.Value, error) {
+		encode: func(value reflect.Value, depth int) (protoreflect.Value, error) {
+			if depth >= contract.MaxValueDepth {
+				return protoreflect.Value{}, errDepth
+			}
 			wrapper := dynamicpb.NewMessage(desc)
 			list := wrapper.Mutable(items).List()
 			iter := value.MapRange()
@@ -145,7 +159,7 @@ func (p compiler) compileMap(elem contract.Value, target reflect.Type, desc prot
 				if !utf8.ValidString(key) {
 					return protoreflect.Value{}, fmt.Errorf("invalid UTF-8 map key")
 				}
-				slot, err := child.slot(iter.Value())
+				slot, err := child.slot(iter.Value(), depth+1)
 				if err != nil {
 					return protoreflect.Value{}, fmt.Errorf("map key %q: %w", key, err)
 				}

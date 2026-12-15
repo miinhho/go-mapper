@@ -8,8 +8,19 @@ export class Path {
   root: string;
   readonly parts: (string | number | { field: string })[] = [];
 
-  constructor(root = "") {
+  readonly maxDepth: number;
+  readonly offset: number;
+
+  constructor(maxDepth: number, root = "", offset = 0) {
+    this.maxDepth = maxDepth;
     this.root = root;
+    this.offset = offset;
+  }
+
+  checkDepth() {
+    if (this.parts.length - this.offset >= this.maxDepth) {
+      throw new TypeError(`${this} exceeds ${this.maxDepth} levels of nesting`);
+    }
   }
 
   toString() {

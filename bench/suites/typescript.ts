@@ -38,15 +38,15 @@ export function typescript(sampling: Sampling) {
     rules,
   );
   const rows = Array.from({ length: 256 }, (_, count) => ({ count, name: "row" + count }));
-  const encoded = row.encode(rows, new Path());
-  assert.deepEqual(row.decode(encoded, new Path()), rows);
-  measure("rows256.encode", 50, () => row.encode(rows, new Path()));
-  measure("rows256.decode", 25, () => row.decode(encoded, new Path()));
+  const encoded = row.encode(rows, new Path(rules.maxDepth));
+  assert.deepEqual(row.decode(encoded, new Path(rules.maxDepth)), rows);
+  measure("rows256.encode", 50, () => row.encode(rows, new Path(rules.maxDepth)));
+  measure("rows256.decode", 25, () => row.decode(encoded, new Path(rules.maxDepth)));
 
   const bytes = compileValue({ kind: "bytes" }, rules);
   const buffer = new Uint8Array(65536);
-  assert.notEqual(bytes.encode(buffer, new Path()), buffer);
-  measure("bytes64KiB.encode", 50, () => bytes.encode(buffer, new Path()));
+  assert.notEqual(bytes.encode(buffer, new Path(rules.maxDepth)), buffer);
+  measure("bytes64KiB.encode", 50, () => bytes.encode(buffer, new Path(rules.maxDepth)));
 
   const read = sourceStampReader(revision.file, dependencies);
   assert.equal(read(), revision.stamp);

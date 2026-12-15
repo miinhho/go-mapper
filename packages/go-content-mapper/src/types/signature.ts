@@ -4,6 +4,7 @@ import type { NumericRule } from "./numbers.js";
 export type Leaf = { kind: NumericKind | "bool" | "string" | "bytes" | "text" | "time" | "duration" };
 export type ScalarRule = NumericRule | { family: "boolean" | "string" | "bytes" };
 export interface RuntimeRules {
+  maxDepth: number;
   scalars: Readonly<Partial<Record<Leaf["kind"], ScalarRule>>>;
   nullable: readonly string[];
 }
@@ -11,7 +12,8 @@ export type ValueType =
   | Leaf
   | { kind: "slice" | "pointer" | "map"; element: ValueType }
   | { kind: "array"; length: number; element: ValueType }
-  | { kind: "struct"; fields?: Field[] };
+  | { kind: "struct"; ref?: number; fields?: Field[] }
+  | { kind: "ref"; ref: number };
 
 export interface Field {
   name: string;

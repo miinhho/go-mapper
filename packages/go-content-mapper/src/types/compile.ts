@@ -26,10 +26,10 @@ function compileSlots(fields: Slots, rules: RuntimeRules) {
 function compileOutput(fields: Slots, rules: RuntimeRules) {
   if (fields.length === 1 && !rules.nullable.includes(fields[0].value.kind)) {
     const { decode } = compileValue(fields[0].value, rules);
-    return (value: unknown) => [decode(value, new Path("Go stream item"))];
+    return (value: unknown) => [decode(value, new Path(rules.maxDepth, "Go stream item"))];
   }
   const decode = compileSlots(fields, rules);
-  return (value: unknown) => decode(value, new Path("Go stream item"));
+  return (value: unknown) => decode(value, new Path(rules.maxDepth, "Go stream item", 1));
 }
 
 export function compileSignature(
@@ -71,7 +71,7 @@ export function compileSignature(
         );
       }
 
-      const path = new Path();
+      const path = new Path(rules.maxDepth);
       const message: Record<string, unknown> = {};
 
       for (const input of inputs) {
@@ -90,7 +90,10 @@ export function compileSignature(
     },
 
     decode(value: unknown) {
-      return decodeResult?.(value, new Path("Go worker result"));
+      return decodeResult?.(
+        value,
+        new Path(rules.maxDepth, "Go worker result", result.kind === "tuple" ? 1 : 0),
+      );
     },
   };
 }

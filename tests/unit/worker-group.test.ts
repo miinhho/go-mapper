@@ -72,6 +72,7 @@ function echo(kind: "int32" | "string", names = ["Echo"]): WorkerModule {
     signatures: names.map((name) => ({ name, params: [{ kind }], result: { kind } })),
     rules: {
       scalars: { int32: { family: "integer", bits: 32 }, string: { family: "string" } },
+      maxDepth: 128,
       nullable: [],
     },
   };

@@ -6,7 +6,7 @@ import { sampling } from "../support/property.ts";
 const table = { kind: "map", element: { kind: "int32" } } as const;
 const codec = compileSignature(
   { name: "Table", params: [table], result: table },
-  { scalars: { int32: { family: "integer", bits: 32 } }, nullable: ["map"] },
+  { scalars: { int32: { family: "integer", bits: 32 } }, maxDepth: 128, nullable: ["map"] },
 );
 
 const key = fc.oneof(

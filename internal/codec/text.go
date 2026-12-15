@@ -21,7 +21,7 @@ func supportsText(target reflect.Type) bool {
 		!target.Implements(reflect.TypeFor[encoding.TextUnmarshaler]())
 }
 
-func decodeText(input protoreflect.Value, out reflect.Value) error {
+func decodeText(input protoreflect.Value, out reflect.Value, _ int) error {
 	text := input.String()
 	if !utf8.ValidString(text) {
 		return fmt.Errorf("invalid UTF-8 string")
@@ -30,7 +30,7 @@ func decodeText(input protoreflect.Value, out reflect.Value) error {
 	return out.Addr().Interface().(encoding.TextUnmarshaler).UnmarshalText([]byte(text))
 }
 
-func encodeText(value reflect.Value) (protoreflect.Value, error) {
+func encodeText(value reflect.Value, _ int) (protoreflect.Value, error) {
 	marshaler, ok := value.Interface().(encoding.TextMarshaler)
 	if !ok {
 		// Map elements and non-pointer return values are not addressable.

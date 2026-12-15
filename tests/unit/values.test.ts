@@ -1,6 +1,10 @@
 import { expect, test, vi } from "vitest";
 import { createWorker } from "../../packages/go-content-mapper/src/runtime/worker-session.js";
-import type { RuntimeRules, Signature } from "../../packages/go-content-mapper/src/types/signature.js";
+import type {
+  RuntimeRules,
+  Signature,
+  ValueType,
+} from "../../packages/go-content-mapper/src/types/signature.js";
 import { compileSignature as bind } from "../../packages/go-content-mapper/src/types/compile.js";
 
 const rules: RuntimeRules = {
@@ -14,6 +18,7 @@ const rules: RuntimeRules = {
     uint8: { family: "integer", bits: 8, unsigned: true },
     float32: { family: "float", bits: 32 },
   },
+  maxDepth: 128,
   nullable: ["pointer", "slice", "bytes", "map"],
 };
 const compileSignature = (signature: Signature) => bind(signature, rules);
@@ -197,13 +202,16 @@ test("a revision binds the supplied numeric rule and presence policy", () => {
   const original = bind(signature, rules);
   const revised = bind(signature, {
     scalars: { uint8: { family: "integer", bits: 16, unsigned: true } },
+    maxDepth: 128,
     nullable: ["uint8"],
   });
   expect(() => original.encode([256])).toThrow("uint8");
   expect(revised.encode([256])).toEqual({ arg0: 256 });
   expect(revised.decode(undefined)).toBeNull();
   expect(() => original.decode(undefined)).toThrow("uint8");
-  expect(() => bind(signature, { scalars: {}, nullable: [] })).toThrow("Missing Go scalar rule");
+  expect(() => bind(signature, { scalars: {}, maxDepth: 128, nullable: [] })).toThrow(
+    "Missing Go scalar rule",
+  );
 });
 
 test("sparse results cannot skip nested element validation", () => {
@@ -234,7 +242,7 @@ test("unsupported numeric widths fail at signature binding", () => {
   const signature: Signature = { name: "Sum", params: [{ kind: "int32" }], result: { kind: "void" } };
   for (const family of ["integer", "float"] as const) {
     const scalars = { int32: { family, bits: 128 } };
-    expect(() => bind(signature, { scalars, nullable: [] })).toThrow("128");
+    expect(() => bind(signature, { scalars, maxDepth: 128, nullable: [] })).toThrow("128");
   }
 });
 
@@ -252,4 +260,23 @@ test("strings must be well-formed on both sides of the worker", () => {
     expect(() => codec.encode([value])).toThrow("argument 1 must be string");
     expect(() => codec.decode(value)).toThrow("Go worker result must be string");
   }
+});
+
+test("recursive fields share a codec while each value has its own depth budget", () => {
+  const type: ValueType = {
+    kind: "struct",
+    ref: 1,
+    fields: [{ name: "next", value: { kind: "pointer", element: { kind: "ref", ref: 1 } } }],
+  };
+  const codec = bind({ name: "Echo", params: [type], result: type }, { ...rules, maxDepth: 3 });
+  const value = { next: { next: { next: null } } };
+  const cyclic: { next: unknown } = { next: null };
+  cyclic.next = cyclic;
+  expect(() => codec.encode([cyclic])).toThrow("argument 1.next.next.next exceeds 3 levels");
+  expect(() => codec.encode([{ next: value }])).toThrow("exceeds 3 levels");
+  expect(() => codec.decode({ field0: { field0: { field0: {} } } })).toThrow("exceeds 3 levels");
+  expect(codec.decode(codec.encode([value]).arg0)).toStrictEqual(value);
+  expect(() => compileSignature({ name: "Bad", params: [], result: { kind: "ref", ref: 1 } })).toThrow(
+    "Unknown Go struct reference",
+  );
 });

@@ -46,11 +46,13 @@ export function list(element: Codec, length?: number): Codec {
 
   return {
     encode(value, path) {
+      path.checkDepth();
       const items = checkedList(value, path, length);
       return { values: convertItems(items, path, item.encode) };
     },
 
     decode(value, path) {
+      path.checkDepth();
       const message = checkedObject(value, path);
       const items = checkedList(message.values, path, length);
       return convertItems(items, path, item.decode);
@@ -61,6 +63,7 @@ export function list(element: Codec, length?: number): Codec {
 export function dictionary(element: Codec): Codec {
   return {
     encode(value, path) {
+      path.checkDepth();
       const entries = Object.entries(checkedMap(value, path));
       const values = entries.map(([rawKey, item]) => {
         const key = checkedKey(rawKey, path);
@@ -74,6 +77,7 @@ export function dictionary(element: Codec): Codec {
     },
 
     decode(value, path) {
+      path.checkDepth();
       const message = checkedObject(value, path);
       const entries = checkedList(message.values, path);
 

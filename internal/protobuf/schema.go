@@ -22,7 +22,7 @@ func Schema(functions []contract.Signature) (string, error) {
 	}
 	service := &descriptorpb.ServiceDescriptorProto{Name: proto.String("Worker")}
 	file.Service = []*descriptorpb.ServiceDescriptorProto{service}
-	messages := make(structMessages)
+	messages := structMessages{shared: make(map[int]string), active: make(map[int]string)}
 	for i, fn := range functions {
 		method := fmt.Sprintf("Call%d", i)
 		request := &descriptorpb.DescriptorProto{Name: proto.String(method + "Request")}
@@ -117,7 +117,10 @@ func optionalMessages(messages protoreflect.MessageDescriptors) bool {
 	return true
 }
 
-type structMessages map[int]string
+type structMessages struct {
+	shared map[int]string
+	active map[int]string
+}
 
 func (messages structMessages) field(file *descriptorpb.FileDescriptorProto, name string, number int32, value contract.Value) (*descriptorpb.FieldDescriptorProto, error) {
 	result := &descriptorpb.FieldDescriptorProto{
@@ -125,6 +128,14 @@ func (messages structMessages) field(file *descriptorpb.FileDescriptorProto, nam
 		Label: descriptorpb.FieldDescriptorProto_LABEL_OPTIONAL.Enum(),
 	}
 	switch value.Kind {
+	case "ref":
+		target := messages.active[value.Ref]
+		if target == "" {
+			return nil, fmt.Errorf("unknown struct reference %d", value.Ref)
+		}
+		result.Type = descriptorpb.FieldDescriptorProto_TYPE_MESSAGE.Enum()
+		result.TypeName = proto.String(target)
+		return result, nil
 	case "pointer", "map", "slice", "array":
 		if value.Element == nil {
 			return nil, fmt.Errorf("missing %s element", value.Kind)
@@ -142,15 +153,19 @@ func (messages structMessages) field(file *descriptorpb.FileDescriptorProto, nam
 		return result, nil
 	}
 	result.Type = descriptorpb.FieldDescriptorProto_TYPE_MESSAGE.Enum()
-	if existing := messages[value.StructID]; existing != "" {
+	if existing := messages.shared[value.StructID]; existing != "" {
 		result.TypeName = proto.String(existing)
 		return result, nil
 	}
 	message := &descriptorpb.DescriptorProto{Name: proto.String(fmt.Sprintf("Value%d", len(file.MessageType)))}
 	file.MessageType = append(file.MessageType, message)
 	result.TypeName = proto.String(".gomapper." + message.GetName())
+	if value.Kind == "struct" && value.Ref != 0 {
+		messages.active[value.Ref] = result.GetTypeName()
+		defer delete(messages.active, value.Ref)
+	}
 	if value.StructID != 0 {
-		messages[value.StructID] = result.GetTypeName()
+		messages.shared[value.StructID] = result.GetTypeName()
 	}
 	if value.Kind == "map" || ((value.Kind == "array" || value.Kind == "slice") && value.Element.Nullable()) {
 		// Repeated protobuf fields cannot contain null. An entry message preserves presence.

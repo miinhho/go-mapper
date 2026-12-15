@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { expect, test, vi } from "vitest";
 import { analyzeRevision } from "../../packages/go-content-mapper/dist/compiler/analyze.js";
 import { buildWorker } from "../../packages/go-content-mapper/dist/compiler/worker-build.js";
+import * as control from "../../packages/go-content-mapper/dist/runtime/worker-control.js";
 import { startWorker } from "../../packages/go-content-mapper/dist/runtime/worker-process.js";
 import { createWorker } from "../../packages/go-content-mapper/dist/runtime/worker-session.js";
 import { goProject, waitUntil } from "../support/go-project.js";
@@ -129,6 +130,92 @@ assert.notEqual(await PID(), Number(pid));
   expect(result.status, result.stdout + result.stderr).toBe(0);
 });
 
+test("a corrupt schema in the generated worker reports a binding failure", async () => {
+  const { directory } = await goProject();
+  const revision = analyzeRevision(join(directory, "api.go"));
+  const { module } = revision;
+  module.worker = module.worker.replace(module.schema, "invalid-schema");
+  const artifact = await buildWorker(revision);
+  const worker = createWorker(() => artifact.binary, module);
+  try {
+    await expect(worker.call("PID", [])).rejects.toMatchObject({
+      code: "GM_BINDINGS",
+      stage: "bindings",
+      message: expect.stringMatching(/rebuild/i),
+    });
+  } finally {
+    await worker.stop();
+    await artifact.remove();
+  }
+});
+
+test("concurrent callers share a worker-side IPC failure and retry after cleanup", async () => {
+  const { artifact, revision, path } = await trackedWorker();
+  const worker = createWorker(() => artifact.binary, revision.module);
+  // Corrupt only the child's copy after Node has opened a valid service.
+  const send = control.openControl;
+  using channel = vi
+    .spyOn(control, "openControl")
+    .mockImplementationOnce((child, service, controller) => send(child, "\0" + service.slice(1), controller));
+  try {
+    const calls = () => Array.from({ length: 32 }, () => worker.call("PID", []));
+    const results = await Promise.allSettled(calls());
+    const failures = results.filter((result) => result.status === "rejected");
+    expect(failures).toHaveLength(32);
+    expect(new Set(failures.map((result) => result.reason)).size).toBe(1);
+    expect(failures[0].reason).toMatchObject({
+      code: "GM_IPC_OPEN",
+      stage: "ipc.open",
+      message: expect.stringMatching(/shared memory permissions/i),
+    });
+    const pid = Number(await readFile(path, "utf8"));
+    expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: "ESRCH" }));
+    const retries = await Promise.all(calls());
+    expect(new Set(retries).size).toBe(1);
+    expect(channel).toHaveBeenCalledTimes(2);
+    expect(channel.mock.calls[1][1]).not.toBe(channel.mock.calls[0][1]);
+  } finally {
+    await worker.stop();
+    await artifact.remove();
+  }
+});
+
+test("Go initializers see stdin EOF and no mapper arguments or environment overrides", async () => {
+  const { directory, put } = await goProject();
+  await put(
+    "streams.go",
+    `package fixture
+
+import (
+  "fmt"
+  "io"
+  "os"
+)
+
+func init() {
+  if os.Getenv("GO_MAPPER_SHM_NAME") != "user value" { panic("environment overwritten") }
+  if len(os.Args) != 1 { panic("unexpected worker arguments") }
+  if _, err := os.Stdin.Read(make([]byte, 1)); err != io.EOF { panic("expected EOF") }
+  fmt.Println("initializer stdout")
+  fmt.Fprintln(os.Stderr, "GM_SHM_FULL from user code")
+}
+`,
+  );
+  await put(
+    "entry.ts",
+    `import assert from "node:assert/strict";
+import { PID } from "./api.go";
+
+process.env.GO_MAPPER_SHM_NAME = "user value";
+assert.ok(await PID() > 0);
+`,
+  );
+  const result = runNode(["--import", "go-content-mapper/register", "entry.ts"], { cwd: directory });
+  expect(result.status, result.stdout + result.stderr).toBe(0);
+  expect(result.stdout.trim()).toBe("initializer stdout");
+  expect(result.stderr).toContain("GM_SHM_FULL from user code");
+});
+
 test("concurrent callers share early exit and retry with one fresh worker", async () => {
   const { directory, put } = await goProject();
   await put(
@@ -138,14 +225,22 @@ test("concurrent callers share early exit and retry with one fresh worker", asyn
 import (
   "fmt"
   "os"
+  "os/exec"
+  "runtime"
 )
 
 func init() {
   log, err := os.OpenFile("starts", os.O_APPEND|os.O_WRONLY, 0600)
   if err != nil { panic(err) }
-  fmt.Fprintln(log, os.Getpid(), os.Getenv("GO_MAPPER_SHM_NAME"))
+  fmt.Fprintln(log, os.Getpid())
   log.Close()
-  if os.Getenv("TEST_EARLY_EXIT") != "" { os.Exit(17) }
+  if os.Getenv("TEST_EARLY_EXIT") != "" {
+    if runtime.GOOS == "linux" {
+      // A subprocess must not hold the startup pipe open after this worker exits.
+      if err := exec.Command("sh", "-c", "test ! -e /proc/self/fd/3").Run(); err != nil { panic(err) }
+    }
+    os.Exit(17)
+  }
 }
 
 func PID() int32 { return int32(os.Getpid()) }
@@ -158,16 +253,16 @@ func PID() int32 { return int32(os.Getpid()) }
 import { readFileSync } from "node:fs";
 import { PID } from "./api.go";
 
-const starts = () => readFileSync("starts", "utf8").trim().split(/\\r?\\n/).map(line => line.split(" "));
+const starts = () => readFileSync("starts", "utf8").trim().split(/\\r?\\n/).map(Number);
 process.env.TEST_EARLY_EXIT = "1";
 await Promise.all(Array.from({ length: 32 }, () => assert.rejects(PID(), /Go worker stopped \\(17\\)/)));
-const [[pid, service]] = starts();
-assert.throws(() => process.kill(Number(pid), 0), { code: "ESRCH" });
+const [pid] = starts();
+assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
 delete process.env.TEST_EARLY_EXIT;
 const pids = await Promise.all(Array.from({ length: 32 }, () => PID()));
 assert.equal(new Set(pids).size, 1);
 assert.equal(starts().length, 2);
-assert.notEqual(starts()[1][1], service);
+assert.equal(starts()[1], pids[0]);
 `,
   );
   const result = runNode(["--import", "go-content-mapper/register", "entry.ts"], { cwd: directory });

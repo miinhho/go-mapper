@@ -1,11 +1,13 @@
 #include "go_mapper/ipc.h"
 
 #include <atomic>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <thread>
+#include <unistd.h>
 
 namespace {
 
@@ -19,8 +21,8 @@ struct Session {
 };
 
 void watch_parent(std::weak_ptr<Session> parent) {
-    while (std::getchar() != EOF) {
-        // As in the Go worker, stdin signals parent lifetime only.
+    char byte;
+    while (read(3, &byte, 1) < 0 && errno == EINTR) {
     }
     if (auto session = parent.lock()) {
         session->stopped = true;
@@ -74,7 +76,18 @@ int serve(Session& session, bool add) {
 } // namespace
 
 int main() {
-    const char* name = std::getenv("GO_MAPPER_SHM_NAME");
+    // Match worker-control.ts so both benchmarks use the same launch path.
+    char name[sizeof("gomapper-") + 2 * 24]{};
+    for (size_t offset = 0; offset < sizeof(name) - 1;) {
+        const auto n = read(3, name + offset, sizeof(name) - 1 - offset);
+        if (n < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n <= 0) {
+            return EXIT_FAILURE;
+        }
+        offset += n;
+    }
     const char* mode = std::getenv("GO_MAPPER_BENCH_REPLY");
     const bool add = mode && std::strcmp(mode, "add") == 0;
     auto session = std::make_shared<Session>();

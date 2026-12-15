@@ -29,6 +29,8 @@ type Server struct {
 	wakeMu sync.Mutex
 }
 
+var ErrSharedMemoryFull = errors.New("open worker service: insufficient space on /dev/shm")
+
 func Open(name string) (*Server, error) {
 	if name == "" || strings.IndexByte(name, 0) >= 0 {
 		return nil, errors.New("invalid worker service name")
@@ -41,7 +43,7 @@ func Open(name string) (*Server, error) {
 	case C.GM_OK:
 		return &Server{handle: handle}, nil
 	case C.GM_SHM_FULL:
-		return nil, errors.New("open worker service: insufficient space on /dev/shm")
+		return nil, ErrSharedMemoryFull
 	default:
 		return nil, fmt.Errorf("open worker service: IPC status %d", status)
 	}

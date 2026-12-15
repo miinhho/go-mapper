@@ -3,8 +3,6 @@ package worker
 import (
 	"context"
 	"errors"
-	"io"
-	"os"
 	"runtime"
 	"sync/atomic"
 	"time"
@@ -13,14 +11,24 @@ import (
 )
 
 func Serve(packages ...Package) error {
+	service, err := readService()
+	if err != nil {
+		return err
+	}
 	d, err := compile(packages...)
 	if err != nil {
+		reportStartupFailure(bindingsFailed)
 		return err
 	}
 	// The C API requires serialized ownership, not thread affinity. Only
 	// this goroutine accesses the server and its loans, except for Wake.
-	server, err := ipc.Open(os.Getenv("GO_MAPPER_SHM_NAME"))
+	server, err := ipc.Open(service)
 	if err != nil {
+		if errors.Is(err, ipc.ErrSharedMemoryFull) {
+			reportStartupFailure(sharedMemoryFull)
+		} else {
+			reportStartupFailure(openFailed)
+		}
 		return err
 	}
 	defer server.Close()
@@ -28,8 +36,7 @@ func Serve(packages ...Package) error {
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	go func() {
-		// The pipe signals parent lifetime. User functions keep stdout and stderr.
-		_, _ = io.Copy(io.Discard, os.Stdin)
+		waitForParent()
 		stop()
 		server.Wake()
 	}()

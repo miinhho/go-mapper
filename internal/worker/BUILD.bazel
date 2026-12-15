@@ -7,6 +7,7 @@ _SOURCES = glob(["*.go"], exclude = ["*_test.go"])
 go_library(
     name = "worker",
     srcs = _SOURCES,
+    cgo = True,
     importpath = "github.com/miinhho/go-mapper/internal/worker",
     visibility = ["//:__subpackages__"],
     deps = [

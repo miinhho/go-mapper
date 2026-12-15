@@ -1,5 +1,4 @@
 import { once } from "node:events";
-import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { Worker } from "node:worker_threads";
 import { join } from "node:path";
@@ -8,8 +7,9 @@ import { buildWorker } from "../../packages/go-content-mapper/dist/compiler/work
 import { openClient, type NativeClient } from "../../packages/go-content-mapper/dist/platform/binding.js";
 import { nativeDirectory } from "../../packages/go-content-mapper/dist/platform/platform.js";
 import { invokeWorker, protobufClient } from "../../packages/go-content-mapper/dist/runtime/client.js";
+import * as control from "../../packages/go-content-mapper/dist/runtime/worker-control.js";
 import { startWorker } from "../../packages/go-content-mapper/dist/runtime/worker-process.js";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { goProject, waitUntil } from "../support/go-project.js";
 import { runNode } from "../support/process.js";
 
@@ -202,8 +202,8 @@ func Total() int32 { return calls.Load() }
 
 test("terminating a Node worker releases a live iceoryx2 listener with pending calls", async () => {
   const { directory, put } = await goProject();
-  const path = join(directory, "service.txt");
-  await put("service.txt", "");
+  const name = control.serviceName();
+  using _service = vi.spyOn(control, "serviceName").mockReturnValue(name);
   await put(
     "api.go",
     `package fixture
@@ -222,10 +222,6 @@ func AwaitWait() error {
   case <-waiting: return nil
   case <-time.After(5*time.Second): return os.ErrDeadlineExceeded
   }
-}
-
-func init() {
-  if err:=os.WriteFile(${JSON.stringify(path)}, []byte(os.Getenv("GO_MAPPER_SHM_NAME")),0600); err!=nil { panic(err) }
 }
 `,
   );
@@ -263,7 +259,7 @@ func init() {
           eval: true,
           workerData: {
             addon: createRequire(import.meta.url).resolve("../../native/bindings/node/mapper.node"),
-            name: await readFile(path, "utf8"),
+            name,
             pid: index("PID"),
             wait: index("Wait"),
             barrier: index("AwaitWait"),
@@ -275,7 +271,7 @@ func init() {
       } finally {
         await worker.terminate();
       }
-      const replacement = openClient(nativeDirectory(), await readFile(path, "utf8"));
+      const replacement = openClient(nativeDirectory(), name);
       try {
         await replacement.connect();
         const send = protobufClient(revision.module, replacement);

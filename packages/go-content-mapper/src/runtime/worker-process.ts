@@ -1,10 +1,9 @@
 import { resolveTimeouts, type TimeoutDefaults } from "../settings.js";
 import { spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
 import { addAbortListener } from "node:events";
-import { Socket } from "node:net";
 import { openClient, type NativeClient } from "../platform/binding.js";
 import { nativeDirectory } from "../platform/platform.js";
+import { openControl, serviceName } from "./worker-control.js";
 
 export type WorkerClient = (
   name: string,
@@ -26,14 +25,12 @@ function spawnWorker(binary: string, service: string, controller: AbortControlle
   const child = spawn(binary, [], {
     cwd: process.cwd(),
     windowsHide: true,
-    env: { ...process.env, GO_MAPPER_SHM_NAME: service },
-    stdio: ["pipe", "inherit", "inherit"],
+    stdio: ["ignore", "inherit", "inherit", "pipe"],
   });
-  // The child can exit before stdin closes. Report its exit status instead of a pipe error.
-  child.stdin.on("error", () => {});
+  const control = openControl(child, service, controller);
   let failure: Error | undefined;
   child.once("error", (error) => {
-    failure = error;
+    failure ??= error;
   });
   const closed = new Promise<void>((done) => {
     child.once("close", (code, signal) => {
@@ -44,8 +41,8 @@ function spawnWorker(binary: string, service: string, controller: AbortControlle
   });
   const shutdown = async () => {
     child.ref();
-    child.stdin.end();
-    // Go package init can block before the stdin watcher starts and ignore SIGTERM.
+    control?.end();
+    // Go package init can block before the control pipe watcher starts and ignore SIGTERM.
     const terminate = setTimeout(() => child.kill("SIGTERM"), Math.max(1, Math.floor(shutdownMs / 2)));
     const force = setTimeout(() => child.kill("SIGKILL"), shutdownMs);
 
@@ -57,7 +54,7 @@ function spawnWorker(binary: string, service: string, controller: AbortControlle
     }
   };
   let stopping: Promise<void> | undefined;
-  return { child, stop: () => (stopping ??= shutdown()) };
+  return { child, control, stop: () => (stopping ??= shutdown()) };
 }
 
 function watchStartup(controller: AbortController, timeoutMs: number, closing?: AbortSignal) {
@@ -94,7 +91,7 @@ export async function startWorker(
   closing?: AbortSignal,
 ): Promise<WorkerSession> {
   const timeouts = resolveTimeouts(defaults);
-  const service = "gomapper-" + randomBytes(24).toString("hex");
+  const service = serviceName();
   const controller = new AbortController();
   const { signal } = controller;
   const startup = watchStartup(controller, timeouts.startup, closing);
@@ -112,9 +109,7 @@ export async function startWorker(
 
     const { child, stop } = worker;
     child.unref();
-    if (child.stdin instanceof Socket) {
-      child.stdin.unref();
-    }
+    worker.control?.unref();
     // Failed launches stay shared until cleanup finishes and startWorker rejects.
     child.once("close", onExit);
     return { pid: child.pid, signal, send, stop, startupMs, callTimeoutMs: timeouts.call };

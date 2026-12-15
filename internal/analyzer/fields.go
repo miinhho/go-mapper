@@ -53,15 +53,11 @@ func (w *typeWalk) structType(typ *types.Struct, qualify types.Qualifier) (mappe
 		// A promoted group can contribute zero fields. A named property
 		// or a pointer still needs a representable value of its own.
 		promote := field.Embedded() && name == ""
-		visit := w.subtree
-		if promote {
-			visit = w.resolve
-		}
-		member, err := visit(field.Type(), qualify)
-		if promote && err == nil && member.value.Ref != 0 {
-			// Promotion removes the named wrapper. Analyze its fields in
-			// place so recursive links still target a complete record.
-			member, err = w.resolve(field.Type().Underlying(), qualify)
+		var member mappedType
+		if _, record := field.Type().Underlying().(*types.Struct); promote && record {
+			member, err = w.resolve(field.Type(), qualify, true)
+		} else {
+			member, err = w.subtree(field.Type(), qualify)
 		}
 		if err != nil {
 			return mappedType{}, fmt.Errorf("field %s: %w", field.Name(), err)

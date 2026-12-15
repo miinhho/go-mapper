@@ -22,6 +22,7 @@ type mappedType struct {
 
 type typeFrame struct {
 	typ        types.Type
+	promoted   bool
 	referenced bool
 }
 
@@ -44,7 +45,7 @@ func (w *typeWalk) visit(typ types.Type, qualify types.Qualifier) (contract.Valu
 }
 
 func (w *typeWalk) subtree(typ types.Type, qualify types.Qualifier) (mappedType, error) {
-	mapped, err := w.resolve(typ, qualify)
+	mapped, err := w.resolve(typ, qualify, false)
 	if mapped.excluded {
 		return mappedType{}, fmt.Errorf("type %s has no mapped Go fields", types.TypeString(typ, qualify))
 	}
@@ -56,6 +57,9 @@ func (w *typeWalk) subtree(typ types.Type, qualify types.Qualifier) (mappedType,
 func (w *typeWalk) reference(typ types.Type, qualify types.Qualifier) (int, error) {
 	throughStruct := false
 	for i := len(w.path) - 1; i >= 0; i-- {
+		if w.path[i].promoted {
+			continue
+		}
 		parent := w.path[i].typ
 		_, record := parent.Underlying().(*types.Struct)
 		if parent == typ {
@@ -73,11 +77,13 @@ func (w *typeWalk) reference(typ types.Type, qualify types.Qualifier) (int, erro
 	return 0, nil
 }
 
-func (w *typeWalk) resolve(typ types.Type, qualify types.Qualifier) (mappedType, error) {
+func (w *typeWalk) resolve(typ types.Type, qualify types.Qualifier, promoted bool) (mappedType, error) {
 	goType := types.Unalias(typ)
 	cached, ok := w.cache[goType]
 	var ref int
-	if !ok {
+	// Promotion removes the wrapper from the wire shape. Its fields must
+	// expand in place and only records that survive can be link targets.
+	if !ok && !promoted {
 		var err error
 		ref, err = w.reference(goType, qualify)
 		if err != nil {
@@ -102,7 +108,7 @@ func (w *typeWalk) resolve(typ types.Type, qualify types.Qualifier) (mappedType,
 	}
 
 	depth, refs := len(w.path), w.references
-	w.path = append(w.path, typeFrame{typ: goType})
+	w.path = append(w.path, typeFrame{typ: goType, promoted: promoted})
 	value, err := w.mapType(typ, qualify)
 	if w.path[depth].referenced {
 		value.value.Ref = depth + 1

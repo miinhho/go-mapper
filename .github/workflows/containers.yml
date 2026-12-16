@@ -1,0 +1,90 @@
+name: Containers
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Container suite
+        type: choice
+        options: [all, deployment, resource-pressure, fault-recovery, isolation, endurance, compatibility]
+        default: all
+      rounds:
+        description: Endurance rounds (1–10000)
+        type: number
+        default: 100
+      concurrency:
+        description: Concurrent echo calls per round (1–128)
+        type: number
+        default: 32
+      bytes:
+        description: Large payload bytes (1–16777216)
+        type: number
+        default: 2097152
+
+permissions:
+  contents: read
+
+jobs:
+  containers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.27.x"
+          cache: false
+      - uses: bazel-contrib/setup-bazel@0.19.2
+        with:
+          bazelisk-cache: true
+          repository-cache: true
+          cache-save: ${{ github.event_name == 'push' }}
+      - name: Run selected container suites
+        env:
+          SUITE: ${{ inputs.suite }}
+          CONTAINER_ROUNDS: ${{ github.event.inputs.rounds }}
+          CONTAINER_CONCURRENCY: ${{ github.event.inputs.concurrency }}
+          CONTAINER_BYTES: ${{ github.event.inputs.bytes }}
+        run: |
+          export GOROOT="$(go env GOROOT)"
+          export CONTAINER_PROFILE=full
+          targets=(//:containers-deployment //:containers-resource-pressure //:containers-fault-recovery)
+          case "$GITHUB_EVENT_NAME" in
+            pull_request) CONTAINER_PROFILE=core ;;
+            push)
+              CONTAINER_PROFILE=short
+              targets+=(//:containers-isolation //:containers-endurance)
+              ;;
+            schedule|workflow_dispatch)
+              if [[ -z "$SUITE" || "$SUITE" == all ]]; then
+                targets=(//:containers)
+              else
+                targets=("//:containers-$SUITE")
+              fi
+              ;;
+          esac
+          bazel test -c opt --keep_going --local_test_jobs=1 --test_output=errors \
+            --test_env=CONTAINER_PROFILE --test_env=CONTAINER_ROUNDS \
+            --test_env=CONTAINER_CONCURRENCY --test_env=CONTAINER_BYTES \
+            --test_env=GOCACHE="$RUNNER_TEMP/worker-cache/build" \
+            --test_env=GOMODCACHE="$RUNNER_TEMP/worker-cache/modules" \
+            --test_env=npm_config_cache="$RUNNER_TEMP/worker-cache/npm" \
+            "${targets[@]}"
+      - name: Save test logs and resource samples
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: container-logs
+          path: bazel-testlogs/containers-*/test.log
+          retention-days: 14

@@ -103,34 +103,15 @@ cases or give the Go fuzzer a time budget.
 FC_RUNS=1000 FC_SEED=312 bazel run -c opt //:property
 go test ./internal/codec -run TestNullableCollectionsRoundTrip -rapid.checks=1000 -rapid.seed=312
 go test ./internal/codec -run '^$' -fuzz '^FuzzStringEncoding$' -fuzztime=30s
+bazel run -c opt //:mutation
 ```
 
 Replay failures with the reported seed and keep the smallest failing input as
-a regression case.
-
-### Run mutation tests
-
-Run [Gremlins](https://github.com/go-gremlins/gremlins) for the Go packages
-you changed. Bazel prepares the native libraries for cgo. The first run
-downloads the pinned tool through Go.
-
-```sh
-bazel run -c opt //:mutation-go -- ./internal/protocol ./internal/worker
-bazel run -c opt //:mutation-go -- ./internal --dry-run
-```
-
-With no arguments, `//:mutation-go` checks all packages under `internal/`.
-Arguments after `--` go to `gremlins unleash`. Use `--dry-run` to estimate the
-scope before running the mutants. Inspect `LIVED` mutations for missing
-assertions and `NOT COVERED` lines for execution paths the tests never reach.
-
-For TypeScript, run `bazel run -c opt //:mutation`. Stryker pairs selected
-source files in `stryker.config.json` with tests in `vitest.mutation.config.ts`
-and writes an HTML report. Run `//:check` and `//:types` separately to catch
-type errors.
-
-For either tool, add a regression case when a surviving mutation changes
-observable behavior.
+a regression case. The mutation target pairs selected source files in
+`stryker.config.json` with fast unit tests in `vitest.mutation.config.ts`.
+Open the HTML report and check whether a surviving mutation changes observable
+behavior. Add a regression case if it does. Run `//:check` and `//:types`
+separately to catch type errors.
 
 ## Before opening a pull request
 

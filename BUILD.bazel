@@ -157,17 +157,6 @@ stryker.stryker_binary(
     tags = ["manual"],
 )
 
-js_binary(
-    name = "mutation-go",
-    entry_point = "tools/mutation-go.ts",
-    data = [
-        "//packages/go-content-mapper:compile",
-        "//packages/go-content-mapper:manifest",
-        "//packages/go-content-mapper:runtime_files",
-    ],
-    tags = ["manual"],
-)
-
 vitest.vitest_binary(
     name = "property",
     args = ["run", "property.test.ts"],
@@ -183,7 +172,6 @@ typescript.tsc_test(
     ],
     data = _TEST_DATA + _UNIT + [
         ":integration_sources",
-        "tools/mutation-go.ts",
         "tools/typecheck.ts",
         ":release_sources",
     ],

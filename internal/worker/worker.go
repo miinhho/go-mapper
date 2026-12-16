@@ -37,14 +37,21 @@ func Serve(packages ...Package) error {
 		return err
 	}
 	defer server.Close()
-	bus, err := ipc.OpenBus(service, server)
-	if err != nil {
-		reportStartupFailure(openFailed)
-		return err
+	// The worker knows every package at startup, including late imports.
+	for _, method := range d.methods {
+		if !method.Streaming() {
+			continue
+		}
+		bus, err := ipc.OpenBus(service, server)
+		if err != nil {
+			reportStartupFailure(openFailed)
+			return err
+		}
+		defer bus.Close()
+		d.exchange = bus.Exchange
+		d.pump = bus.Pump
+		break
 	}
-	defer bus.Close()
-	d.exchange = bus.Exchange
-	d.pump = bus.Pump
 
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()

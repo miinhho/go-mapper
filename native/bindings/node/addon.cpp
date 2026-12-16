@@ -130,7 +130,7 @@ struct Session : std::enable_shared_from_this<Session> {
     bool closed = false;
     bool detached = false;
 
-    void start(napi_env environment, std::string service) {
+    void start(napi_env environment, const std::string& service) {
         env = environment;
         gm_client* raw = nullptr;
         const int status = gm_client_open_limit(service.c_str(), &raw, limit);
@@ -142,11 +142,6 @@ struct Session : std::enable_shared_from_this<Session> {
         if (status != GM_OK) {
             throw failure(env, "GM_ERROR", "Cannot open Go IPC client");
         }
-        gm_bus* endpoint = nullptr;
-        if (gm_bus_open(service.c_str(), 0, &endpoint) != GM_OK) {
-            throw failure(env, "GM_ERROR", "Cannot open callback channels");
-        }
-        bus.reset(endpoint);
         dispatcher.start(env, this, ready, cleanup);
         if (!dispatcher.watch(raw)) {
             throw failure(env, "GM_ERROR", "Cannot watch Go IPC replies");
@@ -425,7 +420,7 @@ Napi::Value open(const Napi::CallbackInfo& info) {
         session.limit = static_cast<size_t>(limit);
     }
     try {
-        session.start(env, std::move(name));
+        session.start(env, name);
     } catch (const Napi::Error&) {
         throw;
     } catch (const std::exception& error) {
@@ -438,13 +433,24 @@ Napi::Value open(const Napi::CallbackInfo& info) {
                    }
                    client->state->dispatcher.keep_alive(args[0].As<Napi::Boolean>().Value());
                }));
-    result.Set("onOperation", Napi::Function::New(env, [client](const Napi::CallbackInfo& args) {
-                   if (client->state->closed || !args[0].IsFunction()) {
-                       throw Napi::TypeError::New(
-                           args.Env(), "Expected an operation handler on an open client");
-                   }
-                   client->state->on_operation = Napi::Persistent(args[0].As<Napi::Function>());
-               }));
+    result.Set(
+        "onOperation",
+        Napi::Function::New(env, [client, name = std::move(name)](const Napi::CallbackInfo& args) {
+            if (client->state->closed || !args[0].IsFunction()) {
+                throw Napi::TypeError::New(args.Env(),
+                                           "Expected an operation handler on an open client");
+            }
+            // Packages can join a running worker. Open once, before its
+            // first call with a callback or iterator reaches Go.
+            if (!client->state->bus) {
+                gm_bus* endpoint = nullptr;
+                if (gm_bus_open(name.c_str(), 0, &endpoint) != GM_OK) {
+                    throw failure(args.Env(), "GM_ERROR", "Cannot open callback channels");
+                }
+                client->state->bus.reset(endpoint);
+            }
+            client->state->on_operation = Napi::Persistent(args[0].As<Napi::Function>());
+        }));
     result.Set("publish", Napi::Function::New(env, [client](const Napi::CallbackInfo& args) {
                    if (!args[0].IsTypedArray() ||
                        args[0].As<Napi::TypedArray>().TypedArrayType() != napi_uint8_array) {

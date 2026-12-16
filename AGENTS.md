@@ -26,7 +26,7 @@ Preserve the developer experience of importing ordinary Go from TypeScript. Keep
 
 ## Code Review Rules
 
-- For repository reviews and pre-merge independent reviews, delegate to the project `reviewer` using the `repository-review` skill. Keep the reviewer independent of the implementation. Resume an interrupted full review after scoped reviews.
+- For repository reviews and pre-merge independent reviews, delegate to the project `reviewer` using `code-review` for changes and `code-audit` for existing code. Keep the reviewer independent of the implementation. Resume an interrupted full review after scoped reviews.
 - Check why each constraint, fallback and adapter still exists. Trace inherited limits to their introduction. Look for deleted requirements, redundant branches, duplicated logic and useful refactors even when tests pass.
 - Check type fidelity, buffer ownership, copy cost, cancellation, resource exhaustion and process exit across language boundaries. Verify that tests exercise user-visible behavior, including inputs beyond old limits.
 - Read each changed documentation section in full from the target reader's perspective. Check that they can tell when the guidance applies, what to do and what to expect. Flag accurate details that obscure those answers.

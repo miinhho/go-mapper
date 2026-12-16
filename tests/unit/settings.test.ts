@@ -109,7 +109,12 @@ test("project stream and worker limits can be overridden independently", async (
     expect(() => projectSettings(root)).toThrow("go-content-mapper.concurrency");
   }
   expect(() => timeoutDefaults({ stream: 0 })).toThrow("timeout.stream");
-  expect(() => resolveWorkerSettings({}, { GO_MAPPER_CONCURRENCY: "0" })).toThrow("GO_MAPPER_CONCURRENCY");
+  expect(resolveWorkerSettings(settings, {})).toMatchObject({ concurrency: 1, stream: false });
+  for (const limit of ["0", "129", " 2", "2 ", "1e2", "+2", "2.5"]) {
+    expect(() => resolveWorkerSettings(settings, { GO_MAPPER_CONCURRENCY: limit })).toThrow(
+      "GO_MAPPER_CONCURRENCY",
+    );
+  }
 });
 
 test("withOptions snapshots validated call and stream deadlines", () => {
@@ -117,6 +122,9 @@ test("withOptions snapshots validated call and stream deadlines", () => {
   const read = withOptions(() => options.getStore()?.timeout, { timeout });
   timeout.call = 0;
   expect(read()).toEqual({ call: 100, stream: false });
+  expect(withOptions(() => options.getStore()?.timeout, { timeout: { stream: 250 } })()).toEqual({
+    stream: 250,
+  });
   expect(() => withOptions(read, { timeout })).toThrow("withOptions.timeout.call");
   const projectOnly = { call: 100, startup: 1 };
   expect(() => withOptions(read, { timeout: projectOnly })).toThrow("withOptions.timeout.startup");

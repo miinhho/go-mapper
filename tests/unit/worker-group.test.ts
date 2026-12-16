@@ -7,7 +7,7 @@ import { FieldDescriptorProto_Type, FileDescriptorProtoSchema } from "@bufbuild/
 import { afterEach, expect, test, vi } from "vitest";
 import type { WorkerModule } from "../../packages/go-content-mapper/src/contract.js";
 import type { NativeClient } from "../../packages/go-content-mapper/src/platform/binding.js";
-import { withOptions } from "../../packages/go-content-mapper/src/runtime/options.js";
+import { createListener, withOptions } from "../../packages/go-content-mapper/src/runtime/options.js";
 import { bindBundled, bindPrebuilt } from "../../packages/go-content-mapper/src/runtime/prebuilt.js";
 import * as processManager from "../../packages/go-content-mapper/src/runtime/worker-process.js";
 import { createWorkerGroup } from "../../packages/go-content-mapper/src/runtime/worker-session.js";
@@ -625,4 +625,38 @@ test("callback options and reentry status end with their respective scopes", asy
   after.resolve();
   await expect(late.promise).resolves.toBe(42);
   expect(native.send.mock.calls.map((args) => args[2])).toEqual([undefined, true, undefined]);
+});
+
+test("wrapped callbacks keep the worker alive until close or worker exit", async () => {
+  const { native, call, controller } = streamGroup();
+  native.first.mockResolvedValue(complete);
+  const listener = createListener();
+  const other = createListener();
+  const handler = listener.wrap((n: number) => n + 1);
+  expect(handler(2)).toBe(3);
+  await call("Progress", [handler, 1]);
+  await call("Progress", [other.wrap(() => {}), 2]);
+  expect(native.keepAlive.mock.calls).toEqual([[true]]);
+  listener.close();
+  listener.close();
+  expect(await listener.closed).toStrictEqual({});
+  expect(() => listener.wrap(() => {})).toThrow(expect.objectContaining({ name: "AbortError" }));
+  expect(native.keepAlive).toHaveBeenCalledOnce();
+  const reason = new Error("worker exited");
+  controller.abort(reason);
+  expect((await other.closed).error).toBe(reason);
+  other.close();
+  expect((await other.closed).error).toBe(reason);
+});
+
+test("failed registration releases a listener without closing its owner", async () => {
+  const { native, call } = streamGroup();
+  const listener = createListener();
+  const wrapped = listener.wrap(() => {});
+  native.first.mockRejectedValueOnce(new Error("registration failed")).mockResolvedValueOnce(complete);
+  await expect(call("Progress", [wrapped, 1])).rejects.toThrow("registration failed");
+  expect(native.keepAlive.mock.calls).toEqual([[true], [false]]);
+  await call("Progress", [wrapped, 2]);
+  listener.close();
+  expect(native.keepAlive.mock.calls).toEqual([[true], [false], [true], [false]]);
 });

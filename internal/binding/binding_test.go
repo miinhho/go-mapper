@@ -40,7 +40,7 @@ func TestProcedures(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err = b.Invoke(t.Context(), b.NewRequest()); !errors.Is(err, tc.want) {
+		if _, err = b.Invoke(t.Context(), b.NewRequest(), nil); !errors.Is(err, tc.want) {
 			t.Fatalf("got %v, want %v", err, tc.want)
 		}
 	}
@@ -69,7 +69,7 @@ func TestVariadicCall(t *testing.T) {
 		t.Fatal(err)
 	}
 	request := b.NewRequest()
-	if _, err := b.Invoke(t.Context(), request); err == nil {
+	if _, err := b.Invoke(t.Context(), request, nil); err == nil {
 		t.Fatal("accepted missing required argument")
 	} else if _, ok := errors.AsType[ArgumentError](err); !ok {
 		t.Fatal(err)
@@ -78,7 +78,7 @@ func TestVariadicCall(t *testing.T) {
 	wrapper := request.Mutable(desc.Input().Fields().Get(1)).Message()
 	items := wrapper.Mutable(wrapper.Descriptor().Fields().Get(0)).List()
 	items.Append(protoreflect.ValueOfInt32(3))
-	output, err := b.Invoke(t.Context(), request)
+	output, err := b.Invoke(t.Context(), request, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestInvalidResult(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.Invoke(t.Context(), b.NewRequest()); err == nil {
+	if _, err := b.Invoke(t.Context(), b.NewRequest(), nil); err == nil {
 		t.Fatal("accepted invalid UTF-8")
 	} else if _, ok := errors.AsType[ResultError](err); !ok {
 		t.Fatal(err)

@@ -46,7 +46,7 @@ func TestContextVariadicResults(t *testing.T) {
 	wrapper := request.Mutable(desc.Input().Fields().Get(1)).Message()
 	wrapper.Mutable(wrapper.Descriptor().Fields().Get(0)).List().Append(protoreflect.ValueOfInt32(-5))
 
-	response, err := b.Invoke(t.Context(), request)
+	response, err := b.Invoke(t.Context(), request, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestContextVariadicResults(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if response, err := b.Invoke(ctx, request); !errors.Is(err, context.Canceled) || response != nil {
+	if response, err := b.Invoke(ctx, request, nil); !errors.Is(err, context.Canceled) || response != nil {
 		t.Fatalf("canceled invocation returned %v, %v", response, err)
 	}
 }
@@ -74,7 +74,7 @@ func TestAllNilTuplePresence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	response, err := b.Invoke(t.Context(), b.NewRequest())
+	response, err := b.Invoke(t.Context(), b.NewRequest(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestTupleErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	var invalid ResultError
-	if _, err := b.Invoke(t.Context(), b.NewRequest()); !errors.As(err, &invalid) || !strings.Contains(err.Error(), "slot 2") {
+	if _, err := b.Invoke(t.Context(), b.NewRequest(), nil); !errors.As(err, &invalid) || !strings.Contains(err.Error(), "slot 2") {
 		t.Fatalf("expected a slot 2 result error, got %v", err)
 	}
 

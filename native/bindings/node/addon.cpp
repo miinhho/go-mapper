@@ -7,6 +7,7 @@
 
 #include <cmath>
 #include <cstring>
+#include <iterator>
 #include <list>
 #include <memory>
 #include <utility>
@@ -82,14 +83,13 @@ struct Frame {
 
 struct Pending {
     const uint64_t method;
-    const size_t input_size;
     Handle handle{nullptr, gm_pending_close};
     napi_ref token = nullptr;
     Napi::Promise::Deferred demand;
     Frame frame;
 
-    Pending(Napi::Env env, uint64_t method, size_t size, Napi::Promise::Deferred result)
-        : method(method), input_size(size), demand(result) {
+    Pending(Napi::Env env, uint64_t method, Napi::Promise::Deferred result)
+        : method(method), demand(result) {
         if (napi_create_reference(env, result.Promise(), 1, &token) != napi_ok) {
             throw failure(env, "GM_ERROR", "Cannot retain Go call");
         }
@@ -99,16 +99,6 @@ struct Pending {
         napi_value value = nullptr;
         return napi_get_reference_value(env, token, &value) == napi_ok &&
                key.StrictEquals(Napi::Value(env, value));
-    }
-};
-
-struct Backlog {
-    static constexpr size_t budget = 16 << 20;
-    size_t count = 0;
-    size_t bytes = 0;
-
-    bool accepts(size_t size) const {
-        return !count || (bytes <= budget && size <= budget - bytes);
     }
 };
 
@@ -124,8 +114,11 @@ struct Session : std::enable_shared_from_this<Session> {
     Napi::FunctionReference on_operation;
     std::list<Pending> calls;
     std::shared_ptr<Session> active;
-    Backlog backlog;
-    size_t limit = GM_MAX_ACTIVE;
+    static constexpr size_t queue_budget = 16 << 20;
+    size_t queued_bytes = 0;
+    size_t cancellations = 0;
+    bool listening = false;
+    size_t limit;
     size_t in_flight = 0;
     bool closed = false;
     bool detached = false;
@@ -151,6 +144,21 @@ struct Session : std::enable_shared_from_this<Session> {
     static void cleanup(void* owner, int) {
         auto self = static_cast<Session*>(owner)->shared_from_this();
         self->shutdown();
+    }
+
+    void keep_alive(bool enabled) {
+        if (closed || listening == enabled) {
+            return;
+        }
+        listening = enabled;
+        if (!on_operation.IsEmpty()) {
+            if (enabled) {
+                on_operation.Ref();
+            } else {
+                on_operation.Unref();
+            }
+        }
+        dispatcher.keep_alive(enabled);
     }
 
     void shutdown() {
@@ -196,10 +204,10 @@ struct Session : std::enable_shared_from_this<Session> {
     }
 
     void release(std::list<Pending>::iterator it) {
-        --backlog.count;
-        backlog.bytes -= it->input_size;
         if (it->handle) {
             --in_flight;
+        } else {
+            queued_bytes -= it->frame.size;
         }
         napi_delete_reference(env, it->token);
         calls.erase(it);
@@ -219,6 +227,7 @@ struct Session : std::enable_shared_from_this<Session> {
         }
         // Return capacity before rejecting. Promise hooks can start another call.
         auto demand = request->demand;
+        ++cancellations;
         release(request);
         schedule(0);
         demand.Reject(failure(env, "GM_CANCELED", "Go call canceled").Value());
@@ -231,6 +240,7 @@ struct Session : std::enable_shared_from_this<Session> {
         gm_pending* handle = nullptr;
         call.frame.status = gm_client_send(client.get(), call.method, bytes, size, &handle);
         if (call.frame.status == GM_OK) {
+            queued_bytes -= call.frame.size;
             call.handle.reset(handle);
             call.frame.bytes.reset();
             call.frame.size = 0;
@@ -257,17 +267,14 @@ struct Session : std::enable_shared_from_this<Session> {
         // A nested call may depend on the very call holding the last slot.
         const auto flag = info[2];
         const bool nested = !connect && flag.IsBoolean() && flag.As<Napi::Boolean>().Value();
-        if (closed || calls.size() >= capacity || !backlog.accepts(input.ByteLength()) ||
-            (nested && calls.size() >= limit)) {
+        if (closed || calls.size() >= capacity || (nested && calls.size() >= limit)) {
             auto reason = closed ? failure(environment, "GM_CLOSED", "Go client closed")
                                  : failure(environment, "GM_BUSY", "Go client backlog is full");
             result.Reject(reason.Value());
             return result.Promise();
         }
         const uint64_t id = connect ? GM_CONNECT : static_cast<uint32_t>(method);
-        auto& call = calls.emplace_back(environment, id, input.ByteLength(), result);
-        ++backlog.count;
-        backlog.bytes += call.input_size;
+        auto& call = calls.emplace_back(environment, id, result);
         GM_MARK(enqueue, call.method);
         // Preserve queue order. Only requests that cannot be loaned now
         // require an input snapshot before returning to JS.
@@ -275,10 +282,19 @@ struct Session : std::enable_shared_from_this<Session> {
             submit(call, input.Data(), input.ByteLength());
         }
         if (!call.handle && call.frame.status == GM_AGAIN && input.ByteLength()) {
+            // Only queued snapshots occupy the Node budget. Allow one oversized
+            // snapshot if the queue is empty, as with an immediate submission.
+            if (queued_bytes && (queued_bytes >= queue_budget ||
+                                 input.ByteLength() > queue_budget - queued_bytes)) {
+                release(std::prev(calls.end()));
+                result.Reject(failure(env, "GM_BUSY", "Go client input queue is full").Value());
+                return result.Promise();
+            }
             call.frame.bytes.reset(new (std::nothrow) uint8_t[input.ByteLength()]);
             if (call.frame.bytes) {
                 std::memcpy(call.frame.bytes.get(), input.Data(), input.ByteLength());
                 call.frame.size = input.ByteLength();
+                queued_bytes += call.frame.size;
             } else {
                 call.frame.status = GM_ERROR;
             }
@@ -347,18 +363,23 @@ struct Session : std::enable_shared_from_this<Session> {
 
         // The watcher also wakes for listeners between calls.
         if (!on_operation.IsEmpty()) {
-            on_operation.Call({});
+            auto handler = on_operation.Value();
+            if (!handler.IsEmpty()) {
+                handler.Call({});
+            }
         }
 
         // Promise hooks can reenter close, cancel or send. Detach each frame
         // and settle the request state before touching JavaScript.
         size_t remaining = calls.size();
-        while (!closed && remaining--) {
-            auto it =
-                std::find_if(calls.begin(), calls.end(), [&](auto& item) { return poll(item); });
-            if (it == calls.end()) {
-                break;
+        auto cursor = calls.begin();
+        while (!closed && remaining && cursor != calls.end()) {
+            auto it = cursor++;
+            if (!poll(*it)) {
+                continue;
             }
+            --remaining;
+            const auto before = cancellations;
             const auto method = it->method;
             GM_MARK(notify, method);
             auto demand = it->demand;
@@ -369,6 +390,11 @@ struct Session : std::enable_shared_from_this<Session> {
                 frame.finish(env, demand, method == GM_CONNECT);
             } catch (const Napi::Error& error) {
                 demand.Reject(error.Value());
+            }
+            // Appending preserves list iterators. A reentrant cancellation may
+            // erase the next call, so restart only in that case.
+            if (cancellations != before) {
+                cursor = calls.begin();
             }
         }
         if (closed) {
@@ -409,16 +435,14 @@ Napi::Value open(const Napi::CallbackInfo& info) {
 
     auto client = std::make_shared<Connection>();
     auto& session = *client->state;
-    if (!info[1].IsUndefined()) {
-        if (!info[1].IsNumber()) {
-            throw Napi::TypeError::New(env, "Expected numeric concurrency");
-        }
-        const double limit = info[1].As<Napi::Number>().DoubleValue();
-        if (limit < 1 || limit > GM_CONCURRENCY_LIMIT || std::floor(limit) != limit) {
-            throw Napi::RangeError::New(env, "Invalid Go worker concurrency");
-        }
-        session.limit = static_cast<size_t>(limit);
+    if (!info[1].IsNumber()) {
+        throw Napi::TypeError::New(env, "Expected numeric concurrency");
     }
+    const double limit = info[1].As<Napi::Number>().DoubleValue();
+    if (limit < 1 || limit > GM_CONCURRENCY_LIMIT || std::floor(limit) != limit) {
+        throw Napi::RangeError::New(env, "Invalid Go worker concurrency");
+    }
+    session.limit = static_cast<size_t>(limit);
     try {
         session.start(env, name);
     } catch (const Napi::Error&) {
@@ -431,7 +455,7 @@ Napi::Value open(const Napi::CallbackInfo& info) {
                    if (!args[0].IsBoolean()) {
                        throw Napi::TypeError::New(args.Env(), "Expected a boolean");
                    }
-                   client->state->dispatcher.keep_alive(args[0].As<Napi::Boolean>().Value());
+                   client->state->keep_alive(args[0].As<Napi::Boolean>().Value());
                }));
     result.Set(
         "onOperation",
@@ -449,7 +473,12 @@ Napi::Value open(const Napi::CallbackInfo& info) {
                 }
                 client->state->bus.reset(endpoint);
             }
-            client->state->on_operation = Napi::Persistent(args[0].As<Napi::Function>());
+            // The JS router owns its handler. Only a live listener needs a
+            // native root while there are no calls retaining the worker.
+            client->state->on_operation = Napi::Weak(args[0].As<Napi::Function>());
+            if (client->state->listening) {
+                client->state->on_operation.Ref();
+            }
         }));
     result.Set("publish", Napi::Function::New(env, [client](const Napi::CallbackInfo& args) {
                    if (!args[0].IsTypedArray() ||

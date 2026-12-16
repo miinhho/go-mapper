@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/miinhho/go-mapper/internal/binding"
 	"github.com/miinhho/go-mapper/internal/contract"
 	"github.com/miinhho/go-mapper/internal/ipc"
@@ -84,7 +86,11 @@ func TestStreamSnapshotsReusedBufferAndRetriesFinalResult(t *testing.T) {
 				buf[0]++
 			}
 		}
-	}, func(_ context.Context, _ byte, _, _ uint64, payload []byte) (byte, []byte, error) {
+	}, func(_ context.Context, _ byte, _, _ uint64, message proto.Message) (byte, []byte, error) {
+		payload, err := proto.Marshal(message)
+		if err != nil {
+			return 0, nil, err
+		}
 		items = append(items, payload)
 		return 0, nil, nil
 	})
@@ -116,7 +122,7 @@ func TestDisconnectDuringYield(t *testing.T) {
 		return func(yield func(int32) bool) {
 			stopped <- !yield(1) && ctx.Err() != nil
 		}
-	}, func(ctx context.Context, _ byte, _, _ uint64, _ []byte) (byte, []byte, error) {
+	}, func(ctx context.Context, _ byte, _, _ uint64, _ proto.Message) (byte, []byte, error) {
 		close(started)
 		<-ctx.Done()
 		return 0, nil, ctx.Err()
@@ -140,12 +146,16 @@ func TestProgressAndResultUseSeparateFrames(t *testing.T) {
 		start()
 		report(7)
 		return 8
-	}, func(_ context.Context, _ byte, _, _ uint64, payload []byte) (byte, []byte, error) {
+	}, func(_ context.Context, _ byte, _, _ uint64, message proto.Message) (byte, []byte, error) {
+		payload, err := proto.Marshal(message)
+		if err != nil {
+			return 0, nil, err
+		}
 		frames = append(frames, payload)
 		return 0, nil, nil
 	})
 	out := new(streamRequest)
-	if err := c.send(nextFrame(t, c), out); err != nil || out.code != 0 || !bytes.Equal(out.loan, []byte{8, 8}) || len(frames) != 2 || !bytes.Equal(frames[0], []byte{0x12, 0}) || !bytes.Equal(frames[1], []byte{0x18, 7}) {
+	if err := c.send(nextFrame(t, c), out); err != nil || out.code != 0 || !bytes.Equal(out.loan, []byte{8, 8}) || len(frames) != 2 || !bytes.Equal(frames[0], nil) || !bytes.Equal(frames[1], []byte{8, 7}) {
 		t.Fatalf("callbacks %x, result %x, error %v", frames, out.loan, err)
 	}
 }

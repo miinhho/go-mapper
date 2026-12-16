@@ -13,48 +13,38 @@ import (
 	"github.com/miinhho/go-mapper/internal/contract"
 )
 
-type outputBinding struct {
-	callback reflect.Type
-	wrapper  protoreflect.FieldDescriptor
-	values   []codec.Codec
-	iterator bool
-	input    bool
-	reply    protoreflect.MessageDescriptor
-	results  []codec.Codec
-	hasError bool
+type operation struct {
+	callback        reflect.Type
+	kind            byte
+	output, reply   protoreflect.MessageDescriptor
+	values, results []codec.Codec
 }
 
-func (b *Binding) Streaming() bool { return b.callbacks+b.inputs != 0 || b.iterator != nil }
+func (o *operation) input() bool   { return o.kind == next || o.kind == nextWithError }
+func (b *Binding) Streaming() bool { return b.targets != nil }
 
-func (b *Binding) compileOutput(callback reflect.Type, spec contract.Output, index int, iterator bool) (*outputBinding, error) {
+func validYield(t reflect.Type) bool {
+	return t.Kind() == reflect.Func && !t.IsVariadic() && t.NumOut() == 1 && t.Out(0) == reflect.TypeFor[bool]() &&
+		(t.NumIn() == 1 || t.NumIn() == 2 && t.In(1) == reflect.TypeFor[error]())
+}
+
+func (b *Binding) compileOutput(callback reflect.Type, fields []contract.Field, index int, kind byte) (*operation, error) {
 	if callback.Kind() != reflect.Func || callback.IsVariadic() {
 		return nil, fmt.Errorf("expected non-variadic callback")
 	}
-	if iterator {
-		if callback.NumOut() != 1 || callback.Out(0) != reflect.TypeFor[bool]() ||
-			(callback.NumIn() != 1 && (callback.NumIn() != 2 || callback.In(1) != reflect.TypeFor[error]())) {
+	if kind == yieldItem {
+		if !validYield(callback) {
 			return nil, fmt.Errorf("invalid iterator yield signature")
 		}
-	} else if callback.NumIn() != len(spec.Values) {
-		return nil, fmt.Errorf("expected callback with %d arguments", len(spec.Values))
+	} else if callback.NumIn() != len(fields) {
+		return nil, fmt.Errorf("expected callback with %d arguments", len(fields))
 	}
-
-	field := b.output.Fields().ByNumber(protoreflect.FieldNumber(index + 2))
-	if field == nil || field.ContainingOneof() == nil || field.ContainingOneof().Name() != "output" {
-		return nil, fmt.Errorf("missing output %d", index)
+	out := &operation{callback: callback, kind: kind, output: b.output.Messages().ByName(protoreflect.Name(fmt.Sprintf("Output%d", index)))}
+	if out.output == nil || out.output.Fields().Len() != len(fields) {
+		return nil, fmt.Errorf("inconsistent output %d", index)
 	}
-	out := &outputBinding{callback: callback, iterator: iterator}
-	if spec.Wrapped() {
-		if field.Kind() != protoreflect.MessageKind || field.Message().Fields().Len() != len(spec.Values) {
-			return nil, fmt.Errorf("inconsistent output wrapper")
-		}
-		out.wrapper = field
-	}
-	for i, value := range spec.Values {
-		if out.wrapper != nil {
-			field = out.wrapper.Message().Fields().ByNumber(protoreflect.FieldNumber(i + 1))
-		}
-		c, err := codec.Compile(value, callback.In(i), field)
+	for i, field := range fields {
+		c, err := codec.Compile(field.Value, callback.In(i), out.output.Fields().Get(i))
 		if err != nil {
 			return nil, fmt.Errorf("output argument %d: %w", i+1, err)
 		}
@@ -63,8 +53,8 @@ func (b *Binding) compileOutput(callback reflect.Type, spec contract.Output, ind
 	return out, nil
 }
 
-func (out *outputBinding) prepare(desc protoreflect.MessageDescriptor, args []reflect.Value) (item *dynamicpb.Message, err error) {
-	if out.iterator && len(args) == 2 && !args[1].IsNil() {
+func (o *operation) prepare(args []reflect.Value) (item *dynamicpb.Message, err error) {
+	if o.kind == yieldItem && len(args) == 2 && !args[1].IsNil() {
 		return nil, args[1].Interface().(error)
 	}
 	defer func() {
@@ -72,14 +62,9 @@ func (out *outputBinding) prepare(desc protoreflect.MessageDescriptor, args []re
 			err = ResultError{fmt.Errorf("stream item encoding panicked")}
 		}
 	}()
-	item = dynamicpb.NewMessage(desc)
-	var message protoreflect.Message = item
-	if out.wrapper != nil {
-		// Select the output even for a zero-argument callback or a nil item.
-		message = message.Mutable(out.wrapper).Message()
-	}
-	for i, c := range out.values {
-		if err := c.Encode(message, args[i]); err != nil {
+	item = dynamicpb.NewMessage(o.output)
+	for i, c := range o.values {
+		if err := c.Encode(item, args[i]); err != nil {
 			return nil, ResultError{fmt.Errorf("output argument %d: %w", i+1, err)}
 		}
 	}
@@ -89,18 +74,13 @@ func (out *outputBinding) prepare(desc protoreflect.MessageDescriptor, args []re
 // Completion closes admission, then waits for callbacks already in flight.
 type emission struct {
 	exchange Exchange
-	targets  []uint64
+	targets  protoreflect.List
 	mu       sync.Mutex
 	active   sync.WaitGroup
 	closed   bool
-	output   protoreflect.MessageDescriptor
 	ctx      context.Context
 	cancel   context.CancelFunc
 	err      error
-}
-
-func (e *emission) callback(out *outputBinding, index int) reflect.Value {
-	return e.remote(out, e.targets[index])
 }
 
 func (e *emission) failure() error {
@@ -113,7 +93,7 @@ func (e *emission) finish() error {
 	e.mu.Lock()
 	e.closed = true
 	e.mu.Unlock()
-	// No new callbacks can start. Keep the writer alive for those encoding
+	// No new callbacks can start. Wait for operations still encoding
 	// their arguments when the target returned.
 	e.active.Wait()
 	e.mu.Lock()
@@ -121,7 +101,7 @@ func (e *emission) finish() error {
 	e.ctx = nil
 	e.exchange = nil
 	e.targets = nil
-	e.output = nil
+
 	e.cancel = nil
 	err := e.err
 	e.err = nil

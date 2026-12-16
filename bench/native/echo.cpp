@@ -77,9 +77,9 @@ int serve(Session& session, bool add) {
 
 int main() {
     // Match worker-control.ts so both benchmarks use the same launch path.
-    char name[sizeof("gomapper-") + 2 * 24]{};
-    for (size_t offset = 0; offset < sizeof(name) - 1;) {
-        const auto n = read(3, name + offset, sizeof(name) - 1 - offset);
+    char control[1 + sizeof("gomapper-") + 2 * 24]{};
+    for (size_t offset = 0; offset < sizeof(control) - 1;) {
+        const auto n = read(3, control + offset, sizeof(control) - 1 - offset);
         if (n < 0 && errno == EINTR) {
             continue;
         }
@@ -91,7 +91,8 @@ int main() {
     const char* mode = std::getenv("GO_MAPPER_BENCH_REPLY");
     const bool add = mode && std::strcmp(mode, "add") == 0;
     auto session = std::make_shared<Session>();
-    if (gm_server_open(name, &session->server) != GM_OK) {
+    const auto limit = static_cast<uint8_t>(control[0]);
+    if (gm_server_open_limit(control + 1, &session->server, limit) != GM_OK) {
         std::fputs("Cannot start native benchmark worker\n", stderr);
         return EXIT_FAILURE;
     }

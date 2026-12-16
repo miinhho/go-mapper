@@ -1,4 +1,5 @@
-import { bindOperations, reverse, type Scope } from "./operations.js";
+import { bindOperations, type Consumer } from "./operations.js";
+import { isReentrant } from "./router.js";
 import { options } from "./options.js";
 import { create, createFileRegistry, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { FileDescriptorProtoSchema, file_google_protobuf_struct } from "@bufbuild/protobuf/wkt";
@@ -27,7 +28,16 @@ export function protobufClient(module: WorkerModule, native: NativeClient, offse
     }
 
     const method = service.methods[index];
-    const bindings = scope && bindOperations(native, module, index, method, scope, signal);
+    const bindings =
+      scope &&
+      bindOperations(
+        native,
+        module.signatures[index].params.length,
+        module.rules.maxDepth,
+        method,
+        scope,
+        signal,
+      );
     let success = false;
     try {
       const request = toBinary(
@@ -35,10 +45,9 @@ export function protobufClient(module: WorkerModule, native: NativeClient, offse
         create(method.input, bindings ? { ...input, targets: bindings.ids } : input),
       );
       signal.throwIfAborted();
-      const pending =
-        reverse.getStore() === native
-          ? native.send(offset + index, request, true)
-          : native.send(offset + index, request);
+      const pending = isReentrant(native)
+        ? native.send(offset + index, request, true)
+        : native.send(offset + index, request);
       const cancel = () => native.cancel(pending);
       signal.addEventListener("abort", cancel, { once: true });
       if (signal.aborted) {
@@ -60,14 +69,6 @@ export function protobufClient(module: WorkerModule, native: NativeClient, offse
       bindings?.release(success);
     }
   };
-}
-
-interface Consumer {
-  outputs: Scope["outputs"];
-  targets: Scope["targets"];
-  subscription?: AbortSignal;
-  args: readonly unknown[];
-  yieldItem?: (item: unknown) => Promise<void>;
 }
 
 export async function withAbort<T>(signal: AbortSignal, run: () => T | Promise<T>): Promise<T> {
@@ -118,12 +119,9 @@ export async function invokeWorker(
       args,
       signal,
       consumer && {
-        outputs: consumer.outputs,
-        targets: consumer.targets,
-        args: consumer.args,
+        ...consumer,
         worker: session.signal,
         stop: session.stop,
-        yieldItem: consumer.yieldItem,
         timeout: streamTimeout,
         abort: (error) => deadline.abort(error),
         refresh: () => {

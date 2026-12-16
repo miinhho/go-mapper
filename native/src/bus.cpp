@@ -7,22 +7,21 @@ using namespace mapper;
 
 struct gm_bus {
     Node node;
-    iox2::Publisher<ipc, Bytes, uint64_t> tx;
-    iox2::Subscriber<ipc, Bytes, uint64_t> rx;
-    std::optional<iox2::Sample<ipc, Bytes, uint64_t>> sample;
+    iox2::Publisher<ipc, Bytes, void> tx;
+    iox2::Subscriber<ipc, Bytes, void> rx;
+    std::optional<iox2::Sample<ipc, Bytes, void>> sample;
 };
 
 namespace {
 auto topic(Node& node, const iox2::ServiceName& id) {
     return node.service_builder(id)
         .publish_subscribe<Bytes>()
-        .user_header<uint64_t>()
         .max_nodes(2)
         .max_publishers(1)
         .max_subscribers(1)
         .history_size(0)
         .subscriber_max_borrowed_samples(1)
-        .subscriber_max_buffer_size(32)
+        .subscriber_max_buffer_size(GM_BUS_CAPACITY)
         .enable_safe_overflow(false)
         .open_or_create();
 }

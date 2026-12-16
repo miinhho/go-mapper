@@ -1,4 +1,3 @@
-import { defaultConcurrency } from "../settings.js";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 
@@ -21,7 +20,7 @@ interface Addon {
   open(service: string, concurrency: number): NativeClient & { connect(): Promise<void> };
 }
 
-export function openClient(directory: string, service: string, concurrency = defaultConcurrency) {
+export function openClient(directory: string, service: string, concurrency: number) {
   const addon: Addon = createRequire(import.meta.url)(join(directory, "mapper.node"));
   return addon.open(service, concurrency);
 }

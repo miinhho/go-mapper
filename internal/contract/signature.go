@@ -12,34 +12,6 @@ type Signature struct {
 	File     string  `json:"file,omitempty"`
 }
 
-// Output describes one arm of the response oneof. Callback arguments
-// share a frame so they are delivered together, even when all are nil.
-type Output struct {
-	Values []Value
-}
-
-func (o Output) Wrapped() bool {
-	return len(o.Values) != 1 || o.Values[0].Nullable()
-}
-
-// Outputs are numbered in declaration order, with iterator items last.
-func (s Signature) Outputs() []Output {
-	var outputs []Output
-	for _, param := range s.Params {
-		if param.Kind == "callback" {
-			values := make([]Value, len(param.Fields))
-			for i, field := range param.Fields {
-				values[i] = field.Value
-			}
-			outputs = append(outputs, Output{Values: values})
-		}
-	}
-	if s.Iterator != nil {
-		outputs = append(outputs, Output{Values: []Value{*s.Iterator}})
-	}
-	return outputs
-}
-
 // MaxValueDepth bounds nested Go values on both sides of a worker call.
 const MaxValueDepth = 128
 

@@ -142,7 +142,7 @@ func BenchmarkProtobufBinding(b *testing.B) {
 				if err := decode.Unmarshal(data, input); err != nil {
 					b.Fatal(err)
 				}
-				output, err := bound.Invoke(ctx, input)
+				output, err := bound.Invoke(ctx, input, nil)
 				if err != nil {
 					b.Fatal(err)
 				}

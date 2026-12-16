@@ -2,17 +2,24 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, onTestFinished, test } from "vitest";
+import { options, withOptions } from "../../packages/go-content-mapper/src/runtime/options.js";
 import { projectSettings } from "../../packages/go-content-mapper/src/build/settings.js";
 import { resolveWorkerSettings, timeoutDefaults } from "../../packages/go-content-mapper/src/settings.js";
 
 test("each timeout resolves independently from environment, project and built-in defaults", () => {
   const project = timeoutDefaults({ startup: 1, call: 200 });
   expect(resolveWorkerSettings(project, { GO_MAPPER_CALL_TIMEOUT_MS: "300" })).toEqual({
+    concurrency: 32,
     startup: 1,
     call: 300,
     shutdown: 4000,
   });
-  expect(resolveWorkerSettings(project, {})).toEqual({ startup: 1, call: 200, shutdown: 4000 });
+  expect(resolveWorkerSettings(project, {})).toEqual({
+    concurrency: 32,
+    startup: 1,
+    call: 200,
+    shutdown: 4000,
+  });
   expect(
     resolveWorkerSettings(
       {},
@@ -21,7 +28,7 @@ test("each timeout resolves independently from environment, project and built-in
         GO_MAPPER_SHUTDOWN_TIMEOUT_MS: "2147483647",
       },
     ),
-  ).toEqual({ startup: 100, call: 10000, shutdown: 2147483647 });
+  ).toEqual({ concurrency: 32, startup: 100, call: 10000, shutdown: 2147483647 });
 });
 
 test.each(["", " 2", "0", "-1", "+1", "1.5", "1e3", "2147483648"])(
@@ -103,4 +110,14 @@ test("project stream and worker limits can be overridden independently", async (
   }
   expect(() => timeoutDefaults({ stream: 0 })).toThrow("timeout.stream");
   expect(() => resolveWorkerSettings({}, { GO_MAPPER_CONCURRENCY: "0" })).toThrow("GO_MAPPER_CONCURRENCY");
+});
+
+test("withOptions snapshots validated call and stream deadlines", () => {
+  const timeout = { call: 100, stream: false as const };
+  const read = withOptions(() => options.getStore()?.timeout, { timeout });
+  timeout.call = 0;
+  expect(read()).toEqual({ call: 100, stream: false });
+  expect(() => withOptions(read, { timeout })).toThrow("withOptions.timeout.call");
+  const projectOnly = { call: 100, startup: 1 };
+  expect(() => withOptions(read, { timeout: projectOnly })).toThrow("withOptions.timeout.startup");
 });

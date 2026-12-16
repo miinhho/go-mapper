@@ -23,13 +23,18 @@ export interface WorkerSession {
   streamTimeoutMs?: number | false;
 }
 
-function spawnWorker(binary: string, service: string, controller: AbortController, shutdownMs: number) {
+function spawnWorker(
+  binary: string,
+  service: string,
+  controller: AbortController,
+  settings: ReturnType<typeof resolveWorkerSettings>,
+) {
   const child = spawn(binary, [], {
     cwd: process.cwd(),
     windowsHide: true,
     stdio: ["ignore", "inherit", "inherit", "pipe"],
   });
-  const control = openControl(child, service, controller);
+  const control = openControl(child, service, settings.concurrency, controller);
   let failure: Error | undefined;
   child.once("error", (error) => {
     failure ??= error;
@@ -45,8 +50,8 @@ function spawnWorker(binary: string, service: string, controller: AbortControlle
     child.ref();
     control?.end();
     // Go package init can block before the control pipe watcher starts and ignore SIGTERM.
-    const terminate = setTimeout(() => child.kill("SIGTERM"), Math.max(1, Math.floor(shutdownMs / 2)));
-    const force = setTimeout(() => child.kill("SIGKILL"), shutdownMs);
+    const terminate = setTimeout(() => child.kill("SIGTERM"), Math.max(1, Math.floor(settings.shutdown / 2)));
+    const force = setTimeout(() => child.kill("SIGKILL"), settings.shutdown);
 
     try {
       await closed;
@@ -93,7 +98,7 @@ export async function startWorker(
   closing?: AbortSignal,
 ): Promise<WorkerSession> {
   const settings = resolveWorkerSettings(defaults);
-  const service = serviceName(settings.concurrency);
+  const service = serviceName();
   const controller = new AbortController();
   const { signal } = controller;
   const startup = watchStartup(controller, settings.startup, closing);
@@ -103,7 +108,7 @@ export async function startWorker(
     // Opening the addon can run a module hook that already closed the group.
     addAbortListener(signal, () => client.close());
     startup.check();
-    worker = spawnWorker(binary, service, controller, settings.shutdown);
+    worker = spawnWorker(binary, service, controller, settings);
     await client.connect();
     startup.check();
     const send = createClient(client);

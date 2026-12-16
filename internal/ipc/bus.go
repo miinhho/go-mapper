@@ -20,12 +20,13 @@ import (
 // during a worker session, even after the parent request has been reused.
 type Bus struct {
 	mu      sync.Mutex
+	report  sync.Mutex
 	handle  *C.gm_bus
 	next    uint64
 	pending map[uint64]chan reply
 	queue   list.List
 	server  *Server
-	limit   int
+	slots   chan struct{}
 	failure error
 }
 
@@ -38,7 +39,7 @@ type reply struct {
 func OpenBus(name string, server *Server) (*Bus, error) {
 	key := C.CString(name)
 	defer C.free(unsafe.Pointer(key))
-	b := &Bus{pending: make(map[uint64]chan reply), server: server, limit: 4 * server.Limit()}
+	b := &Bus{pending: make(map[uint64]chan reply), server: server, slots: make(chan struct{}, 4*server.Limit())}
 	if status := C.gm_bus_open(key, 1, &b.handle); status != C.GM_OK {
 		return nil, fmt.Errorf("open callback channels: %d", status)
 	}
@@ -64,7 +65,7 @@ func (b *Bus) fail(err error) {
 
 func (b *Bus) drain() (released bool) {
 	// Bound one turn to one subscriber queue, including stale replies.
-	for range 32 {
+	for range C.GM_BUS_CAPACITY {
 		var data *C.uint8_t
 		var size C.size_t
 		status := C.gm_bus_receive(b.handle, &data, &size)
@@ -96,6 +97,7 @@ func (b *Bus) drain() (released bool) {
 type operation struct {
 	id    uint64
 	frame []byte
+	ctx   context.Context
 }
 
 // Pump is called by the dispatcher. Publishing and receiving share its
@@ -110,6 +112,10 @@ func (b *Bus) Pump() {
 	for b.failure == nil && b.queue.Len() > 0 {
 		front := b.queue.Front()
 		op := front.Value.(operation)
+		if op.ctx.Err() != nil || b.pending[op.id] == nil {
+			b.queue.Remove(front)
+			continue
+		}
 		status := C.gm_bus_publish(b.handle, (*C.uint8_t)(unsafe.Pointer(&op.frame[0])), C.size_t(len(op.frame)))
 		if status == C.GM_AGAIN {
 			break
@@ -130,33 +136,69 @@ func (b *Bus) Pump() {
 }
 
 // Exchange transfers a private snapshot. A stalled JS handler retains no loan.
-func (b *Bus) Exchange(ctx context.Context, kind byte, target, ref uint64, payload []byte) (byte, []byte, error) {
+func (b *Bus) Exchange(ctx context.Context, kind byte, target, ref uint64, encode func(header int) ([]byte, error)) (byte, []byte, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, nil, err
 	}
-	if len(payload) > MaxPayload-24 {
-		return 0, nil, errors.New("callback payload too large")
+	// Bound frame allocations as well as published operations. Reentrant
+	// calls must fail promptly when this worker's reverse window is full.
+	select {
+	case b.slots <- struct{}{}:
+		defer func() { <-b.slots }()
+	default:
+		return 0, nil, errors.New("worker busy: callback limit reached")
+	}
+	return b.exchange(ctx, kind, target, ref, encode)
+}
+
+// Report serializes terminal notices independently of user work. A decoder
+// can fail after another callback has taken the last ordinary slot. The
+// receiver acknowledges notices without invoking user code.
+func (b *Bus) Report(ctx context.Context, kind byte, target uint64, encode func(int) ([]byte, error)) (byte, []byte, error) {
+	b.report.Lock()
+	defer b.report.Unlock()
+	return b.exchange(ctx, kind, target, 0, encode)
+}
+
+func (b *Bus) exchange(ctx context.Context, kind byte, target, ref uint64, encode func(int) ([]byte, error)) (byte, []byte, error) {
+	const header = 24
+	var frame []byte
+	if encode == nil {
+		frame = make([]byte, header)
+	} else {
+		var err error
+		frame, err = encode(header)
+		if err != nil {
+			return 0, nil, err
+		}
+		if len(frame) < header || len(frame) > MaxPayload {
+			return 0, nil, errors.New("invalid callback frame size")
+		}
 	}
 	b.mu.Lock()
+	if err := ctx.Err(); err != nil {
+		b.mu.Unlock()
+		return 0, nil, err
+	}
 	if b.failure != nil {
 		err := b.failure
 		b.mu.Unlock()
 		return 0, nil, err
 	}
-	if len(b.pending) >= b.limit || b.next >= (1<<53)-1 {
+	if b.next >= (1<<53)-1 {
 		b.mu.Unlock()
-		return 0, nil, errors.New("worker busy: callback limit reached")
+		return 0, nil, errors.New("callback operation ID exhausted")
 	}
 	b.next++
 	id := b.next
 	done := make(chan reply, 1)
 	b.pending[id] = done
-	frame := make([]byte, 24+len(payload))
+
 	binary.LittleEndian.PutUint64(frame, id|uint64(kind)<<56)
 	binary.LittleEndian.PutUint64(frame[8:], target)
 	binary.LittleEndian.PutUint64(frame[16:], ref)
-	copy(frame[24:], payload)
-	queued := b.queue.PushBack(operation{id, frame})
+
+	queued := b.queue.PushBack(operation{id, frame, ctx})
 	b.mu.Unlock()
 	b.server.Wake()
 	select {

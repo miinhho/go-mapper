@@ -94,6 +94,10 @@ All calls waiting for the worker reject with the same error. The next call
 tries to start a new worker. If startup times out, check whether a package
 initializer is waiting for a file, a network connection or another resource.
 
+If you see `Incompatible Go worker protocol`, rebuild the application with
+the installed version of `go-content-mapper` and redeploy the worker and
+bindings together. Retrying the same build will fail again.
+
 If the error includes a code, use `error.code` to narrow down the cause.
 
 - `GM_BINDINGS` means Go could not load the generated bindings. Rebuild the

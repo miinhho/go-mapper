@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"github.com/miinhho/go-mapper/internal/contract"
@@ -23,7 +24,7 @@ func runRemote(t *testing.T, param contract.Value, target any, id uint64, exchan
 	ids := input.Mutable(b.input.Fields().ByName("targets")).List()
 	ids.Append(protoreflect.ValueOfUint64(id))
 	ids.Append(protoreflect.ValueOfUint64(0))
-	_, err = b.InvokeRemote(t.Context(), input, exchange)
+	_, err = b.Invoke(t.Context(), input, exchange)
 	return err
 }
 
@@ -41,7 +42,7 @@ func TestCallbackResultAndErrorContract(t *testing.T) {
 				t.Fatalf("error result %v, %v", n, err)
 			}
 		}
-		err := runRemote(t, param, target, 1, func(_ context.Context, kind byte, _, _ uint64, _ []byte) (byte, []byte, error) {
+		err := runRemote(t, param, target, 1, func(_ context.Context, kind byte, _, _ uint64, _ proto.Message) (byte, []byte, error) {
 			if kind != invokeWithError {
 				t.Fatalf("operation %d", kind)
 			}
@@ -60,7 +61,7 @@ func TestCallbackLifetimeAfterReturn(t *testing.T) {
 	for _, id := range []uint64{1, retained + 1} {
 		var handler func() error
 		calls := 0
-		err := runRemote(t, callback(), func(fn func() error) { handler = fn }, id, func(ctx context.Context, _ byte, target, _ uint64, _ []byte) (byte, []byte, error) {
+		err := runRemote(t, callback(), func(fn func() error) { handler = fn }, id, func(ctx context.Context, _ byte, target, _ uint64, _ proto.Message) (byte, []byte, error) {
 			calls++
 			if target != id || ctx.Err() != nil {
 				t.Fatalf("invalid invocation %v, %v", target, ctx.Err())
@@ -100,7 +101,7 @@ func TestInputIteratorClosesOnlyEarlyIteration(t *testing.T) {
 	}
 	var refs []uint64
 	var kinds []byte
-	err := runRemote(t, param, target, 1, func(_ context.Context, kind byte, _, ref uint64, _ []byte) (byte, []byte, error) {
+	err := runRemote(t, param, target, 1, func(_ context.Context, kind byte, _, ref uint64, _ proto.Message) (byte, []byte, error) {
 		refs = append(refs, ref)
 		kinds = append(kinds, kind)
 		if ref == 2 {

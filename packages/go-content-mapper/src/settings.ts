@@ -1,4 +1,4 @@
-export const defaultConcurrency = 32;
+const defaultConcurrency = 32;
 const defaults = { startup: 10_000, call: 10_000, shutdown: 4_000 };
 export type Timeouts = typeof defaults;
 export type WorkerDefaults = Partial<Timeouts> & { stream?: number | false; concurrency?: number };
@@ -18,11 +18,11 @@ function milliseconds(value: unknown, name: string) {
   return value;
 }
 
-export function timeoutDefaults(input: unknown): WorkerDefaults {
+export function timeoutDefaults(input: unknown, scope: "project" | "call" = "project"): WorkerDefaults {
   if (input === undefined) {
     return {};
   }
-  const name = "go-content-mapper.timeout";
+  const name = scope === "project" ? "go-content-mapper.timeout" : "withOptions.timeout";
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     throw new Error(name + " must be an object");
   }
@@ -33,7 +33,7 @@ export function timeoutDefaults(input: unknown): WorkerDefaults {
       result.stream = value === false ? false : milliseconds(value, name + ".stream");
       continue;
     }
-    if (!Object.hasOwn(defaults, key)) {
+    if (scope === "call" ? key !== "call" : !Object.hasOwn(defaults, key)) {
       throw new Error("Unknown setting " + name + "." + key);
     }
     result[key as keyof Timeouts] = milliseconds(value, name + "." + key);
@@ -42,7 +42,7 @@ export function timeoutDefaults(input: unknown): WorkerDefaults {
 }
 
 export function resolveWorkerSettings(project: WorkerDefaults = {}, env = process.env) {
-  const result = { ...defaults, ...project };
+  const result = { ...defaults, ...project, concurrency: project.concurrency ?? defaultConcurrency };
   for (const key of [...Object.keys(defaults), "stream"] as (keyof Timeouts | "stream")[]) {
     const variable = "GO_MAPPER_" + key.toUpperCase() + "_TIMEOUT_MS";
     const value = env[variable];

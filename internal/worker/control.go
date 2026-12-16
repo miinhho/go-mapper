@@ -27,8 +27,6 @@ import "C"
 
 import (
 	"errors"
-	"strconv"
-	"strings"
 	"unsafe"
 
 	"github.com/miinhho/go-mapper/internal/ipc"
@@ -44,29 +42,28 @@ const (
 	sharedMemoryFull startupFailure = 3
 )
 
-// worker-control.ts prefixes the 23-byte nonce with a hex concurrency byte.
-func serviceLimit(name string) (int, error) {
-	suffix, ok := strings.CutPrefix(name, "gomapper-")
-	if !ok || len(suffix) != 48 {
-		return 0, errors.New("invalid worker service name")
+// The bootstrap record is written once by worker-control.ts. The first byte
+// is the active request limit, followed by the independent service name.
+type bootstrap [1 + len("gomapper-") + 2*24]byte
+
+func (b bootstrap) parse() (string, int, error) {
+	limit := int(b[0])
+	if limit == 0 || limit > ipc.ConcurrencyLimit {
+		return "", 0, errors.New("invalid worker concurrency")
 	}
-	n, err := strconv.ParseUint(suffix[:2], 16, 8)
-	if err != nil || n == 0 || n > ipc.ConcurrencyLimit {
-		return 0, errors.New("invalid worker concurrency")
-	}
-	return int(n), nil
+	return string(b[1:]), limit, nil
 }
 
-func readService() (string, error) {
-	var name [len("gomapper-") + 2*24]byte
-	for offset := 0; offset < len(name); {
-		n := C.read_control(unsafe.Pointer(&name[offset]), C.int(len(name)-offset))
+func readService() (string, int, error) {
+	var b bootstrap
+	for offset := 0; offset < len(b); {
+		n := C.read_control(unsafe.Pointer(&b[offset]), C.int(len(b)-offset))
 		if n <= 0 {
-			return "", errors.New("incomplete worker service name on control pipe")
+			return "", 0, errors.New("incomplete worker bootstrap on control pipe")
 		}
 		offset += int(n)
 	}
-	return string(name[:]), nil
+	return b.parse()
 }
 
 func reportStartupFailure(status startupFailure) {

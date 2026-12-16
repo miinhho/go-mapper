@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 	"sync/atomic"
 
 	"github.com/miinhho/go-mapper/internal/codec"
@@ -12,9 +13,10 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/dynamicpb"
+	"google.golang.org/protobuf/types/known/wrapperspb"
 )
 
-type Exchange func(context.Context, byte, uint64, uint64, []byte) (byte, []byte, error)
+type Exchange func(context.Context, byte, uint64, uint64, proto.Message) (byte, []byte, error)
 
 const (
 	invoke byte = iota + 1
@@ -23,6 +25,7 @@ const (
 	yieldItem
 	invokeWithError
 	nextWithError
+	InvalidListenerResult
 )
 const (
 	okReply byte = iota
@@ -32,15 +35,18 @@ const (
 )
 const retained = 1 << 52
 
-func (b *Binding) compileInput(t reflect.Type, i int, p contract.Value) (*outputBinding, error) {
+func (b *Binding) compileInput(t reflect.Type, i int, p contract.Value) (*operation, error) {
 	if t.Kind() != reflect.Func || t.NumIn() != 1 || t.NumOut() != 0 || p.Element == nil {
 		return nil, errors.New("invalid iterator")
 	}
 	y := t.In(0)
-	if y.Kind() != reflect.Func || y.NumOut() != 1 || y.Out(0) != reflect.TypeFor[bool]() || (y.NumIn() != 1 && (y.NumIn() != 2 || y.In(1) != reflect.TypeFor[error]())) {
+	if !validYield(y) {
 		return nil, errors.New("invalid iterator yield")
 	}
-	o := &outputBinding{input: true, callback: t, hasError: y.NumIn() == 2}
+	o := &operation{kind: next, callback: t}
+	if y.NumIn() == 2 {
+		o.kind = nextWithError
+	}
 	o.reply = b.input.Messages().ByName(protoreflect.Name(fmt.Sprintf("Reply%d", i)))
 	if o.reply == nil || o.reply.Fields().Len() != 1 {
 		return nil, errors.New("invalid iterator schema")
@@ -50,14 +56,17 @@ func (b *Binding) compileInput(t reflect.Type, i int, p contract.Value) (*output
 	return o, err
 }
 
-func (o *outputBinding) compileReply(input protoreflect.MessageDescriptor, i int, p contract.Value, t reflect.Type) error {
+func (o *operation) compileReply(input protoreflect.MessageDescriptor, i int, p contract.Value, t reflect.Type) error {
 	o.reply = input.Messages().ByName(protoreflect.Name(fmt.Sprintf("Reply%d", i)))
 	n := t.NumOut()
 	if n > 0 && t.Out(n-1) == reflect.TypeFor[error]() {
 		n--
-		o.hasError = true
+		o.kind = invokeWithError
 	}
-	if o.reply == nil || o.reply.Fields().Len() != n || (n > 0 && p.Element == nil) {
+	if n == 0 && p.Element == nil {
+		return nil
+	}
+	if o.reply == nil || o.reply.Fields().Len() != n || p.Element == nil || (p.Element.Kind == "tuple" && len(p.Element.Fields) != n) {
 		return errors.New("inconsistent callback results")
 	}
 	for j := range n {
@@ -74,14 +83,17 @@ func (o *outputBinding) compileReply(input protoreflect.MessageDescriptor, i int
 	return nil
 }
 
-func (o *outputBinding) decode(data []byte, values []reflect.Value) (err error) {
+func (o *operation) decode(data []byte, values []reflect.Value) (err error) {
 	// UnmarshalText can panic on a goroutine outside the worker dispatcher.
 	defer func() {
 		if recover() != nil {
 			err = errors.New("callback reply decoding panicked")
 		}
 	}()
-	if len(o.results) == 0 && len(data) == 0 {
+	if len(o.results) == 0 {
+		if len(data) != 0 {
+			return errors.New("unexpected callback result")
+		}
 		return nil
 	}
 	result := dynamicpb.NewMessage(o.reply)
@@ -98,33 +110,6 @@ func (o *outputBinding) decode(data []byte, values []reflect.Value) (err error) 
 	return nil
 }
 
-func (b *Binding) InvokeRemote(ctx context.Context, input protoreflect.Message, exchange Exchange) (*dynamicpb.Message, error) {
-	if ctx == nil || !b.Streaming() || exchange == nil || input == nil || input.Descriptor() != b.input {
-		return nil, ArgumentError{errors.New("expected stream, context, request and exchange")}
-	}
-	ids := input.Get(b.input.Fields().ByName("targets")).List()
-	if ids.Len() != len(b.params)+1 {
-		return nil, errors.New("invalid callback targets")
-	}
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	e := &emission{ctx: ctx, cancel: cancel, output: b.output, exchange: exchange, targets: make([]uint64, ids.Len())}
-	for i := range ids.Len() {
-		id := ids.Get(i).Uint()
-		var out *outputBinding
-		if i < len(b.params) {
-			out = b.params[i].callback
-		} else {
-			out = b.iterator
-		}
-		if (id == 0) != (out == nil) || id >= (1<<53) || (id >= retained && (out.input || out.iterator)) {
-			return nil, errors.New("invalid callback target")
-		}
-		e.targets[i] = id
-	}
-	return b.invoke(ctx, input, e)
-}
-
 func (e *emission) fail(err error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -136,94 +121,107 @@ func (e *emission) fail(err error) {
 	}
 }
 
-func (e *emission) remote(o *outputBinding, target uint64) reflect.Value {
-	// Retained handlers have their own lifetime. Never capture the parent's
-	// request, context, other callbacks or wait group in the retained closure.
+func (e *emission) begin() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.closed || e.err != nil || e.ctx.Err() != nil {
+		return false
+	}
+	e.active.Add(1)
+	return true
+}
+
+func (o *operation) rejected(err error) []reflect.Value {
+	results := make([]reflect.Value, o.callback.NumOut())
+	for i := range results {
+		results[i] = reflect.Zero(o.callback.Out(i))
+	}
+	if o.kind == invokeWithError {
+		results[len(results)-1] = reflect.ValueOf(err)
+	}
+	return results
+}
+
+func (e *emission) callback(o *operation, target uint64) reflect.Value {
 	if target >= retained {
-		e = &emission{ctx: context.Background(), output: e.output, exchange: e.exchange}
+		// A listener cannot keep its registration call or its arguments alive.
+		e = &emission{ctx: context.Background(), exchange: e.exchange}
 	}
 	var iteration atomic.Uint64
 	return reflect.MakeFunc(o.callback, func(args []reflect.Value) []reflect.Value {
-		results := make([]reflect.Value, o.callback.NumOut())
-		for i := range results {
-			results[i] = reflect.Zero(o.callback.Out(i))
+		if !e.begin() {
+			return o.rejected(context.Canceled)
 		}
-		e.mu.Lock()
-		if e.closed || e.err != nil || e.ctx.Err() != nil {
-			e.mu.Unlock()
-			if o.hasError && !o.input {
-				results[len(results)-1] = reflect.ValueOf(context.Canceled)
-			}
-			return results
-		}
-		e.active.Add(1)
-		e.mu.Unlock()
 		defer e.active.Done()
-		if o.input {
+		if o.input() {
 			e.consume(o, target, iteration.Add(1), args[0])
 			return nil
 		}
-		msg, err := o.prepare(e.output, args)
-		var data []byte
-		if err == nil {
-			data, err = proto.Marshal(msg)
-		}
-		if err == nil {
-			err = e.ctx.Err()
-		}
-		if err == nil {
-			kind := invoke
-			if o.hasError {
-				kind = invokeWithError
-			}
-			if o.iterator {
-				kind = yieldItem
-			}
-			var status byte
-			status, data, err = e.exchange(e.ctx, kind, target, 0, data)
-			if err == nil {
-				err = e.ctx.Err()
-			}
-			if err == nil {
-				switch {
-				case status == userError && o.hasError:
-					results[len(results)-1] = reflect.ValueOf(errors.New(string(data)))
-					return results
-				case status != okReply:
-					err = errors.New(string(data))
-					if target >= retained && status == fatalError {
-						e.fail(err)
-					}
-				case o.iterator:
-					results[0] = reflect.ValueOf(true)
-				default:
-					err = o.decode(data, results)
-				}
-			}
-		}
+		results, err := e.send(o, target, args)
 		if err != nil {
-			// Only a terminal reply closes a listener. A local encoding or capacity error affects one invocation.
+			// A listener survives local encoding and capacity failures.
 			if target < retained {
 				e.fail(err)
 			}
-			for i := range results {
-				results[i] = reflect.Zero(o.callback.Out(i))
-			}
-			if o.hasError {
-				results[len(results)-1] = reflect.ValueOf(err)
-			}
+			return o.rejected(err)
 		}
 		return results
 	})
 }
 
-func (e *emission) consume(o *outputBinding, target, ref uint64, yield reflect.Value) {
-	for e.ctx.Err() == nil {
-		kind := next
-		if o.hasError {
-			kind = nextWithError
+func (e *emission) send(o *operation, target uint64, args []reflect.Value) ([]reflect.Value, error) {
+	msg, err := o.prepare(args)
+	if err != nil {
+		return nil, err
+	}
+	// MarshalText may have called another callback and canceled this call.
+	if err = e.ctx.Err(); err != nil {
+		return nil, err
+	}
+	status, data, err := e.exchange(e.ctx, o.kind, target, 0, msg)
+	if err != nil {
+		return nil, err
+	}
+	if err = e.ctx.Err(); err != nil {
+		return nil, err
+	}
+	if status != okReply {
+		err = errors.New(string(data))
+		if status == userError && o.kind == invokeWithError {
+			return o.rejected(err), nil
 		}
-		status, data, err := e.exchange(e.ctx, kind, target, ref, nil)
+		if status == fatalError && target >= retained {
+			e.fail(err)
+		}
+		return nil, err
+	}
+	if o.kind == yieldItem {
+		return []reflect.Value{reflect.ValueOf(true)}, nil
+	}
+	results := make([]reflect.Value, o.callback.NumOut())
+	if o.kind == invokeWithError {
+		results[len(results)-1] = reflect.Zero(reflect.TypeFor[error]())
+	}
+	err = o.decode(data, results)
+	// A custom Go decoder can reject a value after TypeScript has accepted
+	// it. Only detached callbacks lack an outer call to carry this error.
+	if err != nil && target >= retained {
+		// Custom errors need not be valid UTF-8 or fit into a single frame.
+		detail := fmt.Sprint(err)
+		if len(detail) > 4096 {
+			detail = detail[:4096] + "…"
+		}
+		status, _, notifyErr := e.exchange(e.ctx, InvalidListenerResult, target, 0, wrapperspb.String(strings.ToValidUTF8(detail, "�")))
+		if notifyErr == nil && status == fatalError {
+			e.fail(err)
+		}
+	}
+	return results, err
+}
+
+func (e *emission) consume(o *operation, target, ref uint64, yield reflect.Value) {
+	for e.ctx.Err() == nil {
+		status, data, err := e.exchange(e.ctx, o.kind, target, ref, nil)
 		if err != nil {
 			e.fail(err)
 			return
@@ -232,14 +230,14 @@ func (e *emission) consume(o *outputBinding, target, ref uint64, yield reflect.V
 			return
 		}
 		args := []reflect.Value{reflect.Zero(yield.Type().In(0))}
-		if o.hasError {
+		if o.kind == nextWithError {
 			args = append(args, reflect.Zero(yield.Type().In(1)))
 		}
 		switch status {
 		case end:
 			return
 		case userError:
-			if o.hasError {
+			if o.kind == nextWithError {
 				args[1] = reflect.ValueOf(errors.New(string(data)))
 				yield.Call(args)
 				return

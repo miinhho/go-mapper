@@ -180,11 +180,11 @@ func analyzeFunction(pkg *Package, object *types.Func) (Function, error) {
 				return Function{}, fmt.Errorf("parameter #%d: callbacks must have fixed parameters", i+1)
 			}
 			wire := contract.Value{Kind: "callback"}
-			if callback.Results().Len() > 0 {
-				result, err := walk.results(callback.Results(), qualifier)
-				if err != nil {
-					return Function{}, fmt.Errorf("parameter #%d callback: %w", i+1, err)
-				}
+			result, err := walk.results(callback.Results(), qualifier)
+			if err != nil {
+				return Function{}, fmt.Errorf("parameter #%d callback: %w", i+1, err)
+			}
+			if result.Kind != "void" {
 				wire.Element = &result
 			}
 			for j := range callback.Params().Len() {

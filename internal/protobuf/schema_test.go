@@ -118,7 +118,11 @@ func TestReverseDescriptors(t *testing.T) {
 	if item.Fields().Len() != 1 || item.Fields().Get(0).Message() != row || values.Fields().Len() != 2 || values.Fields().Get(0).Message() != row || values.Fields().Get(1).Kind() != protoreflect.StringKind {
 		t.Fatalf("unexpected reverse payloads: %v", msg.Messages())
 	}
-	if msg.Messages().ByName("Reply3").Fields().Len() != 0 {
-		t.Fatal("void callback reply should be empty")
+	outputs := msg.ParentFile().Services().Get(0).Methods().Get(0).Output()
+	if outputs.Fields().Len() != 1 || outputs.Oneofs().Len() != 0 || outputs.Messages().ByName("Output3").Fields().Len() != 0 {
+		t.Fatalf("unexpected callback request descriptors: %v", outputs)
+	}
+	if msg.Messages().ByName("Reply3") != nil {
+		t.Fatal("void callback needs no reply descriptor")
 	}
 }

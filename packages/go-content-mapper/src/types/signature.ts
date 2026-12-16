@@ -53,14 +53,16 @@ export type Value =
   | Value[]
   | { [key: string]: Value };
 
+export type Result = ValueType | { kind: "tuple"; fields: Field[] };
+
 export interface Signature {
   name: string;
   params: (
     | ValueType
-    | { kind: "callback"; fields?: { value: ValueType }[]; element?: Signature["result"] }
+    | { kind: "callback"; fields?: { value: ValueType }[]; element?: Result }
     | { kind: "iterator"; element: ValueType }
   )[];
   variadic?: boolean;
   iterator?: ValueType;
-  result: ValueType | { kind: "void" } | { kind: "tuple"; fields: Field[] };
+  result: Result | { kind: "void" };
 }

@@ -15,15 +15,15 @@ interface Client {
 
 const require = createRequire(import.meta.url);
 const addon = require.resolve("../../native/bindings/node/mapper.node");
-const { open } = require(addon) as { open(name: string, concurrency?: number): Client };
+const { open } = require(addon) as { open(name: string, concurrency: number): Client };
 
 test("the native binding validates the complete service name and message envelope", () => {
   for (const limit of [0, 1.5, NaN, Infinity, 129]) {
     expect(() => open(randomUUID(), limit)).toThrow(RangeError);
   }
-  expect(() => open("")).toThrow(TypeError);
-  expect(() => open("service\0suffix")).toThrow(TypeError);
-  const client = open(randomUUID());
+  expect(() => open("", 32)).toThrow(TypeError);
+  expect(() => open("service\0suffix", 32)).toThrow(TypeError);
+  const client = open(randomUUID(), 32);
   try {
     for (const method of [-1, 0.5, Infinity, NaN, 2 ** 32]) {
       expect(() => client.send(method, Buffer.alloc(0))).toThrow(RangeError);
@@ -36,21 +36,33 @@ test("the native binding validates the complete service name and message envelop
 
 test("a pending handshake releases its listener on close", async () => {
   const name = randomUUID();
-  const client = open(name);
+  const client = open(name, 32);
   const pending = client.connect();
   client.close();
   await expect(pending).rejects.toMatchObject({ code: "GM_CLOSED" });
-  const replacement = open(name);
+  const replacement = open(name, 32);
   replacement.close();
 });
 
 test("the input budget bounds concurrent copies and admits a larger request by itself", async () => {
-  const client = open(randomUUID());
+  const client = open(randomUUID(), 32);
   const large = Buffer.alloc((16 << 20) + 1);
   try {
+    // With no server, the direct send will report disconnection on dispatch.
+    // Its size must not consume the budget for a second call's queued copy.
+    const direct = client.send(1, large);
+    const queued = client.send(2, Buffer.of(1));
+    await Promise.all([
+      expect(direct).rejects.toMatchObject({ code: "GM_DISCONNECTED" }),
+      expect(queued).rejects.toMatchObject({ code: "GM_DISCONNECTED" }),
+    ]);
+
+    const handshake = client.connect();
     const first = client.send(1, large);
     const blocked = client.send(2, Buffer.of(1));
+    client.cancel(handshake);
     await Promise.all([
+      expect(handshake).rejects.toMatchObject({ code: "GM_CANCELED" }),
       expect(first).rejects.toMatchObject({ code: "GM_DISCONNECTED" }),
       expect(blocked).rejects.toMatchObject({ code: "GM_BUSY" }),
     ]);
@@ -61,7 +73,7 @@ test("the input budget bounds concurrent copies and admits a larger request by i
 });
 
 test("cancel identifies a single promise and remains safe after settlement", async () => {
-  const client = open(randomUUID());
+  const client = open(randomUUID(), 32);
   try {
     const first = client.send(1, Buffer.alloc(0));
     const second = client.send(2, Buffer.alloc(0));
@@ -72,6 +84,28 @@ test("cancel identifies a single promise and remains safe after settlement", asy
     ]);
     client.cancel(first);
   } finally {
+    client.close();
+  }
+});
+
+test("settlement hooks can cancel the next queued call while replies are dispatched", async () => {
+  const client = open(randomUUID(), 2);
+  const first = client.send(1, Buffer.alloc(0));
+  const second = client.send(2, Buffer.alloc(0));
+  const third = client.send(3, Buffer.alloc(0));
+  const stop = promiseHooks.onSettled((promise) => {
+    if (promise === first) {
+      client.cancel(second);
+    }
+  });
+  try {
+    await Promise.all([
+      expect(first).rejects.toMatchObject({ code: "GM_DISCONNECTED" }),
+      expect(second).rejects.toMatchObject({ code: "GM_CANCELED" }),
+      expect(third).rejects.toMatchObject({ code: "GM_DISCONNECTED" }),
+    ]);
+  } finally {
+    stop();
     client.close();
   }
 });
@@ -94,7 +128,7 @@ test("nested calls use every available slot and fail immediately at capacity", a
 });
 
 test("canceling the backlog tail preserves every other completion and releases its budget", async () => {
-  const client = open(randomUUID());
+  const client = open(randomUUID(), 32);
   try {
     const input = Buffer.alloc(64 << 10);
     const calls = Array.from({ length: 256 }, (_, method) => client.send(method, input));
@@ -106,10 +140,13 @@ test("canceling the backlog tail preserves every other completion and releases i
         expect(call).rejects.toMatchObject({ code: call === tail ? "GM_CANCELED" : "GM_DISCONNECTED" }),
       ),
     );
+    const handshake = client.connect();
     const rest = client.send(1, Buffer.alloc((16 << 20) - input.length));
     const exact = client.send(2, input);
     const over = client.send(3, Buffer.of(1));
+    client.cancel(handshake);
     await Promise.all([
+      expect(handshake).rejects.toMatchObject({ code: "GM_CANCELED" }),
       expect(rest).rejects.toMatchObject({ code: "GM_DISCONNECTED" }),
       expect(exact).rejects.toMatchObject({ code: "GM_DISCONNECTED" }),
       expect(over).rejects.toMatchObject({ code: "GM_BUSY" }),
@@ -120,7 +157,7 @@ test("canceling the backlog tail preserves every other completion and releases i
 });
 
 test("the native backlog is bounded and closing rejects every accepted call", async () => {
-  const client = open(randomUUID());
+  const client = open(randomUUID(), 32);
   const input = Buffer.alloc(0);
   const calls = Array.from({ length: 256 }, () => client.send(1, input));
   const overflow = client.send(1, input);
@@ -135,7 +172,7 @@ test("the native backlog is bounded and closing rejects every accepted call", as
 
 test("an idle client allows a worker thread to exit", async () => {
   const worker = new Worker(
-    'const { workerData } = require("node:worker_threads"); globalThis.client = require(workerData.addon).open(workerData.service); client.onOperation(() => {});',
+    'const { workerData } = require("node:worker_threads"); globalThis.client = require(workerData.addon).open(workerData.service, 32); client.onOperation(() => {});',
     { eval: true, workerData: { addon, service: randomUUID() } },
   );
   try {
@@ -149,7 +186,8 @@ test("a live listener keeps its worker thread running until released", async () 
   const worker = new Worker(
     `
       const { workerData, parentPort } = require("node:worker_threads");
-      const client = require(workerData.addon).open(workerData.service);
+      const client = require(workerData.addon).open(workerData.service, 32);
+      client.onOperation(() => {});
       client.keepAlive(true);
       setTimeout(() => {
         parentPort.postMessage("alive");
@@ -172,7 +210,7 @@ test("terminating a worker with queued completions does not abort Node", async (
   const worker = new Worker(
     `
       const { workerData, parentPort } = require("node:worker_threads");
-      const client = require(workerData.addon).open(workerData.service);
+      const client = require(workerData.addon).open(workerData.service, 32);
       for (let method = 0; method < 256; method++) {
         client.send(method, Buffer.of(1)).catch(() => {});
       }
@@ -189,7 +227,7 @@ test("terminating a worker with queued completions does not abort Node", async (
 });
 
 test("closing from a promise init hook cannot strand a submission", async () => {
-  const client = open(randomUUID());
+  const client = open(randomUUID(), 32);
   const stop = promiseHooks.onInit(() => client.close());
   let pending;
   try {

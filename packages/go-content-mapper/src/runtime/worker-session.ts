@@ -1,3 +1,4 @@
+import { bindConsumer } from "./operations.js";
 import { options } from "./options.js";
 import { isDeepStrictEqual } from "node:util";
 import type { WorkerModule } from "../contract.js";
@@ -99,33 +100,10 @@ export function bindCalls(module: WorkerModule, dispatch: Dispatch): Call {
       ? subscription((signal, yieldItem) =>
           settings
             ? options.run(settings, dispatch, name, args, { signal, yieldItem })
-            : dispatch(name, args, { signal, yieldItem }),
+            : options.exit(dispatch, name, args, { signal, yieldItem }),
         )
       : dispatch(name, args);
   };
-}
-
-function bindOutputs(
-  name: string,
-  outputs: ReturnType<typeof compileSignature>["outputs"],
-  targets: ReturnType<typeof compileSignature>["targets"],
-  args: readonly unknown[],
-  observer?: Observer,
-) {
-  if (!observer && !targets.length) {
-    return undefined;
-  }
-  for (const { kind, index } of targets) {
-    const arg = args[index];
-    if (kind === "iterator") {
-      if (typeof (arg as AsyncIterable<unknown>)?.[Symbol.asyncIterator] !== "function") {
-        throw new TypeError(name + " requires an AsyncIterable at argument " + (index + 1));
-      }
-    } else if (typeof arg !== "function") {
-      throw new TypeError(name + " requires a callback at argument " + (index + 1));
-    }
-  }
-  return { outputs, targets, args, subscription: observer?.signal, yieldItem: observer?.yieldItem };
 }
 
 function bindPackage(
@@ -162,7 +140,7 @@ function bindPackage(
     try {
       // Capture arguments and callbacks before yielding to worker startup.
       const inputs = codec.encode(args);
-      const consumer = bindOutputs(name, codec.outputs, codec.targets, args, observer);
+      const consumer = bindConsumer(name, codec.targets, args, observer);
       const session = signal ? await withAbort(signal, worker.start) : await worker.start();
       worker.signal.throwIfAborted();
       const result = await invokeWorker(session, key, inputs, consumer);

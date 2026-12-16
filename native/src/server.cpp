@@ -20,10 +20,6 @@ struct gm_request {
     bool finished = false;
 };
 
-int gm_server_open(const char* name, gm_server** server) {
-    return gm_server_open_limit(name, server, GM_MAX_ACTIVE);
-}
-
 int gm_server_open_limit(const char* name, gm_server** server, size_t limit) try {
     if (!limit || limit > GM_CONCURRENCY_LIMIT) {
         return GM_INVALID;

@@ -1,6 +1,6 @@
 import { compileValue, type Codec } from "./codec.js";
-import type { RuntimeRules, Signature, Value, ValueType } from "./signature.js";
-import { checkedObject, Path, present } from "./validation.js";
+import type { Result, RuntimeRules, Signature, Value, ValueType } from "./signature.js";
+import { checkedList, checkedObject, Path, present } from "./validation.js";
 
 type Slots = { value: ValueType }[];
 
@@ -21,15 +21,55 @@ function compileSlots(fields: Slots, rules: RuntimeRules) {
   };
 }
 
-// A oneof must distinguish an emitted null from a missing output. Only a
-// single non-nullable value can occupy its own oneof field directly.
-function compileOutput(fields: Slots, rules: RuntimeRules) {
-  if (fields.length === 1 && !rules.nullable.includes(fields[0].value.kind)) {
-    const { decode } = compileValue(fields[0].value, rules);
-    return (value: unknown) => [decode(value, new Path(rules.maxDepth, "Go stream item"))];
+type EncodeReply = (value: unknown) => Record<string, unknown>;
+
+export type OperationSpec =
+  | { kind: "iterator"; index: number; encode: EncodeReply }
+  | {
+      kind: "callback" | "yield";
+      index: number;
+      encode?: EncodeReply;
+      output: string;
+      decode(value: unknown): Value[];
+    };
+
+function compileReply(reply: Result, root: string, rules: RuntimeRules): EncodeReply {
+  if (reply.kind !== "tuple") {
+    const { encode } = compileValue(reply, rules);
+    return (value) => ({ field0: encode(value, new Path(rules.maxDepth, root)) });
   }
+  const slots = reply.fields.map(({ value }, index) => ({
+    key: "field" + index,
+    encode: compileValue(value, rules).encode,
+  }));
+  return (value) => {
+    const path = new Path(rules.maxDepth, root, 1);
+    const values = checkedList(value, path, slots.length);
+    const message: Record<string, unknown> = {};
+    for (const [index, slot] of slots.entries()) {
+      path.parts.push(index);
+      message[slot.key] = slot.encode(values[index], path);
+      path.parts.pop();
+    }
+    return message;
+  };
+}
+
+function compileOutput(
+  kind: "callback" | "yield",
+  index: number,
+  fields: Slots,
+  rules: RuntimeRules,
+  reply?: Result,
+): OperationSpec {
   const decode = compileSlots(fields, rules);
-  return (value: unknown) => decode(value, new Path(rules.maxDepth, "Go stream item", 1));
+  return {
+    kind,
+    index,
+    encode: reply && compileReply(reply, "callback result", rules),
+    output: "Output" + index,
+    decode: (value) => decode(value, new Path(rules.maxDepth, "Go stream item", 1)),
+  };
 }
 
 function compileResult(result: Signature["result"], rules: RuntimeRules) {
@@ -46,22 +86,14 @@ export function compileSignature(
   { name, params, result, variadic, iterator }: Signature,
   rules: RuntimeRules,
 ) {
-  const targets: { kind: "iterator" | "callback"; index: number; codecs: Codec[] }[] = [];
+  const targets: OperationSpec[] = [];
   const inputs: { codec: Codec; key: string; index: number; path: string }[] = [];
-  const outputs: { argument?: number; decode: (value: unknown) => Value[] }[] = [];
   for (const [index, param] of params.entries()) {
-    if (param.kind === "callback" || param.kind === "iterator") {
-      const result = param.element;
-      let codecs: Codec[] = [];
-      if (result && result.kind !== "void") {
-        const fields = result.kind === "tuple" ? result.fields : [{ value: result }];
-        codecs = fields.map((f) => compileValue(f.value, rules));
-      }
-      targets.push({ kind: param.kind, index, codecs });
-    }
-    if (param.kind === "callback") {
-      outputs.push({ argument: index, decode: compileOutput(param.fields ?? [], rules) });
-    } else if (param.kind !== "iterator") {
+    if (param.kind === "iterator") {
+      targets.push({ kind: "iterator", index, encode: compileReply(param.element, "iterator item", rules) });
+    } else if (param.kind === "callback") {
+      targets.push(compileOutput("callback", index, param.fields ?? [], rules, param.element));
+    } else {
       inputs.push({
         codec: compileValue(param, rules),
         key: "arg" + index,
@@ -71,14 +103,13 @@ export function compileSignature(
     }
   }
   if (iterator) {
-    outputs.push({ decode: compileOutput([{ value: iterator }], rules) });
+    targets.push(compileOutput("yield", params.length, [{ value: iterator }], rules));
   }
   const rest = variadic ? inputs.pop() : undefined;
   const fixed = params.length - (rest ? 1 : 0);
   const decodeResult = compileResult(result, rules);
 
   return {
-    outputs,
     targets,
     encode(args: readonly unknown[]): Record<string, unknown> {
       if (args.length < fixed || (!rest && args.length > fixed)) {

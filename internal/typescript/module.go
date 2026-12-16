@@ -192,7 +192,7 @@ func (w *moduleWriter) function(fn analyzer.Function) {
 			}
 			w.mode = ""
 			w.WriteString(") => ")
-			if wire.Element == nil || wire.Element.Kind == "void" {
+			if wire.Element == nil {
 				w.WriteString("void")
 			} else {
 				results := callback.Results()

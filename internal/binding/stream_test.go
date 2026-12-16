@@ -27,12 +27,8 @@ func (b *Binding) testStream(ctx context.Context, request *dynamicpb.Message, em
 		}
 		ids.Append(protoreflect.ValueOfUint64(id))
 	}
-	return b.InvokeRemote(ctx, request, func(_ context.Context, _ byte, _, _ uint64, payload []byte) (byte, []byte, error) {
-		msg := dynamicpb.NewMessage(b.output)
-		if err := proto.Unmarshal(payload, msg); err != nil {
-			return 0, nil, err
-		}
-		return okReply, nil, emit(msg)
+	return b.Invoke(ctx, request, func(_ context.Context, _ byte, _, _ uint64, payload proto.Message) (byte, []byte, error) {
+		return okReply, nil, emit(payload.(*dynamicpb.Message))
 	})
 }
 func callback(values ...contract.Value) contract.Value {
@@ -63,7 +59,7 @@ func TestIteratorStopsOnError(t *testing.T) {
 	}
 	var items []string
 	response, err := b.testStream(t.Context(), b.NewRequest(), func(item *dynamicpb.Message) error {
-		items = append(items, item.Get(desc.Output().Fields().ByNumber(2)).String())
+		items = append(items, item.Get(item.Descriptor().Fields().ByNumber(1)).String())
 		return nil
 	})
 	if response != nil || !errors.Is(err, fail) || !slices.Equal(items, []string{"first"}) {
@@ -178,15 +174,10 @@ func TestCallbacksAndIteratorShareOutputOrder(t *testing.T) {
 	}
 	req := b.NewRequest()
 	req.Set(desc.Input().Fields().ByNumber(2), protoreflect.ValueOfInt32(7))
-	oneof := desc.Output().Oneofs().ByName("output")
-	var fields []protoreflect.FieldNumber
+	var fields []protoreflect.Name
 	_, err = b.testStream(t.Context(), req, func(msg *dynamicpb.Message) error {
-		field := msg.WhichOneof(oneof)
-		if field == nil {
-			t.Fatal("missing output")
-		}
-		fields = append(fields, field.Number())
-		payload := msg.Get(field).Message()
+		fields = append(fields, msg.Descriptor().Name())
+		payload := msg
 		slots := payload.Descriptor().Fields()
 		switch len(fields) {
 		case 1:
@@ -209,7 +200,7 @@ func TestCallbacksAndIteratorShareOutputOrder(t *testing.T) {
 		return nil
 	})
 	retained()
-	if err != nil || !slices.Equal(fields, []protoreflect.FieldNumber{2, 3, 4, 5, 5}) {
+	if err != nil || !slices.Equal(fields, []protoreflect.Name{"Output0", "Output2", "Output3", "Output4", "Output4"}) {
 		t.Fatalf("outputs = %v, error = %v", fields, err)
 	}
 }
@@ -267,13 +258,12 @@ func TestReentrantCallbackDuringMarshal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	oneof := desc.Output().Oneofs().ByName("output")
-	var fields []protoreflect.FieldNumber
+	var fields []protoreflect.Name
 	_, err = b.testStream(t.Context(), b.NewRequest(), func(message *dynamicpb.Message) error {
-		fields = append(fields, message.WhichOneof(oneof).Number())
+		fields = append(fields, message.Descriptor().Name())
 		return nil
 	})
-	if err != nil || !slices.Equal(fields, []protoreflect.FieldNumber{3, 2}) {
+	if err != nil || !slices.Equal(fields, []protoreflect.Name{"Output1", "Output0"}) {
 		t.Fatalf("outputs = %v, error = %v", fields, err)
 	}
 	failure := errors.New("nested callback failed")
@@ -356,7 +346,7 @@ func TestProgressLifetime(t *testing.T) {
 	response, err := b.testStream(t.Context(), request, func(item *dynamicpb.Message) error {
 		mu.Lock()
 		defer mu.Unlock()
-		items = append(items, item.Get(desc.Output().Fields().ByNumber(2)).Int())
+		items = append(items, item.Get(item.Descriptor().Fields().ByNumber(1)).Int())
 		return nil
 	})
 	retained(5)

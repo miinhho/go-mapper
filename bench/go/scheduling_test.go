@@ -36,7 +36,7 @@ func BenchmarkScheduling(b *testing.B) {
 				runtime.LockOSThread()
 				defer runtime.UnlockOSThread()
 			}
-			server, err := ipc.Open("gomapper-" + rand.Text())
+			server, err := ipc.Open("gomapper-"+rand.Text(), 16)
 			if err != nil {
 				b.Fatal(err)
 			}
@@ -51,7 +51,7 @@ func BenchmarkScheduling(b *testing.B) {
 			done := make(chan int, 1)
 			var waiting atomic.Bool
 			run := func(ctx context.Context) {
-				output, err := binding.Invoke(ctx, request)
+				output, err := binding.Invoke(ctx, request, nil)
 				if err != nil {
 					b.Error(err)
 					done <- 0

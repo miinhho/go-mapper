@@ -11,11 +11,7 @@ import (
 )
 
 func Serve(packages ...Package) error {
-	service, err := readService()
-	if err != nil {
-		return err
-	}
-	limit, err := serviceLimit(service)
+	service, limit, err := readService()
 	if err != nil {
 		reportStartupFailure(openFailed)
 		return err
@@ -48,7 +44,7 @@ func Serve(packages ...Package) error {
 			return err
 		}
 		defer bus.Close()
-		d.exchange = bus.Exchange
+		d.exchange = reverseExchange(bus)
 		d.pump = bus.Pump
 		break
 	}
@@ -119,8 +115,6 @@ func (c *calls) send(result completion, req responder) error {
 		c.blocked[result.request] = result
 		return nil
 	}
-	delete(c.blocked, result.request)
-
 	c.release(result.request)
 	if errors.Is(err, ipc.ErrDisconnected) {
 		return nil

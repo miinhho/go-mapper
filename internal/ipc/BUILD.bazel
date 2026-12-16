@@ -1,4 +1,4 @@
-load("@rules_go//go:def.bzl", "go_library")
+load("@rules_go//go:def.bzl", "go_library", "go_test")
 
 _SOURCES = glob(["*.go"], exclude = ["*_test.go"])
 
@@ -9,6 +9,12 @@ go_library(
     cgo = True,
     importpath = "github.com/miinhho/go-mapper/internal/ipc",
     visibility = ["//:__subpackages__"],
+)
+
+go_test(
+    name = "ipc_test",
+    srcs = ["bus_test.go"],
+    embed = [":ipc"],
 )
 
 filegroup(

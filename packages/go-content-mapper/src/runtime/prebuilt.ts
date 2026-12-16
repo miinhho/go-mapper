@@ -1,27 +1,32 @@
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { WorkerModule } from "../contract.js";
+import { workerProtocol, type PrebuiltModule } from "../contract.js";
 import type { WorkerDefaults } from "../settings.js";
 import { createWorkerGroup } from "./worker-session.js";
 
 const workers = new Map<string, ReturnType<typeof createWorkerGroup>>();
 
-export function bindPrebuilt(url: URL, module: WorkerModule, offset = 0, defaults?: WorkerDefaults) {
+export function bindPrebuilt(url: URL, module: PrebuiltModule, offset: number, defaults: WorkerDefaults) {
   return bind(fileURLToPath(url), module, offset, defaults);
 }
 
-export function bindBundled(url: URL, module: WorkerModule, offset = 0, defaults?: WorkerDefaults) {
+export function bindBundled(url: URL, module: PrebuiltModule, offset: number, defaults: WorkerDefaults) {
   const binary = fileURLToPath(url);
   return bind(binary, module, offset, defaults, dirname(binary));
 }
 
 function bind(
   binary: string,
-  module: WorkerModule,
+  module: PrebuiltModule,
   offset: number,
-  defaults?: WorkerDefaults,
+  defaults: WorkerDefaults,
   native?: string,
 ) {
+  if (module.protocol !== workerProtocol) {
+    throw new Error(
+      "Incompatible Go worker protocol. Rebuild the application with the installed go-content-mapper.",
+    );
+  }
   let worker = workers.get(binary);
   if (!worker) {
     worker = createWorkerGroup(() => binary, native, defaults);

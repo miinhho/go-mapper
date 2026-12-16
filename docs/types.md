@@ -127,7 +127,8 @@ available. Cancellation or worker exit also requests cleanup. A pending
 
 If the producer throws, a `Seq2` receives one final pair with the zero
 value of `T` and a non-nil error. For a `Seq`, the call rejects with the
-producer's error. An item of the wrong type always fails the call.
+producer's error. The mapper requests cleanup of the failed iterator
+before Go receives the error. An item of the wrong type always fails the call.
 
 ## Reporting progress
 
@@ -186,7 +187,9 @@ Call your Go API's unregister function separately if it stores handlers.
 
 `closed` resolves with an error on worker exit, timeout, an invalid return
 value or a callback failure that Go cannot receive as a trailing error.
-Register a new listener after restarting a worker.
+For example, if Go rejects a returned string in `UnmarshalText` after
+registration, check `closed` for the conversion error. Register a new
+listener after restarting a worker.
 
 ## Numeric values
 

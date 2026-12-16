@@ -316,6 +316,12 @@ func First(rows iter.Seq[int32], seen func(int32)) {
     break
   }
 }
+func Retry(rows iter.Seq2[int32, error]) (int32, error) {
+  if _, err := Read(rows); err != nil {
+    return Read(rows)
+  }
+  return 0, nil
+}
 func Read(rows iter.Seq2[int32, error]) (int32, error) {
   var n int32
   for row, err := range rows {
@@ -354,6 +360,22 @@ async function* bad() {
   throw error;
 }
 await assert.rejects(api.Read(bad()), /producer failed/);
+let attempts = 0;
+let returned = 0;
+const retryable = {
+  [Symbol.asyncIterator]() {
+    if (++attempts === 1) {
+      return {
+        async next() { throw error; },
+        async return() { returned++; return { done: true }; },
+      };
+    }
+    assert.equal(returned, 1);
+    return rows();
+  },
+};
+assert.equal(await api.Retry(retryable), 12);
+assert.equal(returned, 1);
 await assert.rejects(
   api.First(bad(), () => {}),
   (e) => e === error,
@@ -400,7 +422,24 @@ for (const crash of [false, true]) {
 test("listener lifetime survives registration, isolates old targets and ends on worker exit", async () => {
   const result = await exercise(
     `
-import "time"
+import (
+  "errors"
+  "time"
+)
+
+type badError struct{}
+func (badError) Error() string { panic("formatting failed") }
+type Identifier struct { raw string }
+func (v Identifier) MarshalText() ([]byte,error) { return []byte(v.raw),nil }
+func (v *Identifier) UnmarshalText(data []byte) error {
+  if string(data) == "panic" { return badError{} }
+  if string(data) != "valid" { return errors.New("invalid identifier" + string([]byte{0xff})) }
+  v.raw = string(data)
+  return nil
+}
+var identifier func() Identifier
+func OnIdentifier(f func() Identifier) { identifier = f }
+func ResolveIdentifier() string { return identifier().raw }
 
 var returned = make(chan struct{})
 
@@ -417,6 +456,14 @@ func Fire(i int32) bool                     { ok, err := handlers[i]("event"); r
 `,
     `
 import { createListener, withOptions } from "go-content-mapper";
+const invalid = createListener();
+await api.OnIdentifier(invalid.wrap(() => "bad"));
+assert.equal(await api.ResolveIdentifier(), "");
+assert.match((await invalid.closed).error.message, /invalid identifier/);
+const broken = createListener();
+await api.OnIdentifier(broken.wrap(() => "panic"));
+assert.equal(await api.ResolveIdentifier(), "");
+assert.ok((await broken.closed).error instanceof TypeError);
 const background = createListener();
 const received = Promise.withResolvers();
 await api.Later(background.wrap(() => received.resolve()));
@@ -444,6 +491,9 @@ await api.Notify(
   }),
 );
 assert.equal((await failed.closed).error, reason);
+const rejected = createListener();
+await api.Notify(rejected.wrap(() => Promise.reject()));
+assert.match((await rejected.closed).error.message, /Listener callback failed/);
 const listener = createListener();
 const entered = Promise.withResolvers();
 const gate = Promise.withResolvers();

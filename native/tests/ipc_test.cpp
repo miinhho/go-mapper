@@ -19,6 +19,8 @@
 
 namespace {
 
+constexpr unsigned window = 32;
+
 class Session : public testing::Test {
   protected:
     std::string name = "go-mapper-test-" + std::to_string(std::random_device{}());
@@ -31,8 +33,8 @@ class Session : public testing::Test {
     uint32_t header = 0;
 
     void SetUp() override {
-        ASSERT_EQ(gm_server_open(name.c_str(), &server), GM_OK);
-        ASSERT_EQ(gm_client_open(name.c_str(), &client), GM_OK);
+        ASSERT_EQ(gm_server_open_limit(name.c_str(), &server, window), GM_OK);
+        ASSERT_EQ(gm_client_open_limit(name.c_str(), &client, window), GM_OK);
     }
 
     void TearDown() override {
@@ -126,7 +128,7 @@ TEST_F(Session, ADirectLoanIsPublishedOnlyOnceAtCommit) {
 }
 
 TEST_F(Session, UnreadRepliesDoNotPolluteReusedChannels) {
-    for (uint32_t i = 0; i < 4 * GM_MAX_ACTIVE; ++i) {
+    for (uint32_t i = 0; i < 4 * window; ++i) {
         ASSERT_EQ(gm_client_send(client, 1, nullptr, 0, &pending[0]), GM_OK);
         ASSERT_EQ(gm_server_receive(server, &requests[0], &header, &data, &size), GM_OK);
         ASSERT_EQ(gm_request_respond(requests[0], i, nullptr, 0), GM_OK);
@@ -283,7 +285,7 @@ TEST_F(Session, DroppingRequestDisconnectsThePendingCall) {
 }
 
 TEST_F(Session, CanceledRequestsCanFillTheQueueWithoutDisconnectingTheWorker) {
-    for (uint32_t i = 0; i < GM_MAX_ACTIVE; ++i) {
+    for (uint32_t i = 0; i < window; ++i) {
         ASSERT_EQ(gm_client_send(client, i, nullptr, 0, &pending[0]), GM_OK);
         gm_pending_close(pending[0]);
         pending[0] = nullptr;
@@ -311,7 +313,7 @@ class Window : public Session, public testing::WithParamInterface<unsigned> {
     }
 };
 
-INSTANTIATE_TEST_SUITE_P(Concurrency, Window, testing::Values(1, GM_MAX_ACTIVE, GM_MAX_ACTIVE + 1));
+INSTANTIATE_TEST_SUITE_P(Concurrency, Window, testing::Values(1, window, window + 1));
 
 TEST_P(Window, OverloadDoesNotEvictEarlierRequests) {
     for (uint32_t i = 0; i < GetParam(); ++i) {
@@ -369,16 +371,16 @@ TEST_F(Session, ReverseChannelsRetryWithoutOverwritingUnreadMessages) {
 
 TEST_F(Session, ServiceHasOneOwnerAndCanBeRecreated) {
     gm_server* duplicate = nullptr;
-    EXPECT_EQ(gm_server_open(name.c_str(), &duplicate), GM_ERROR);
+    EXPECT_EQ(gm_server_open_limit(name.c_str(), &duplicate, window), GM_ERROR);
     gm_server_close(duplicate);
     gm_client_close(client);
     client = nullptr;
     gm_server_close(server);
     server = nullptr;
-    ASSERT_EQ(gm_client_open(name.c_str(), &client), GM_OK);
+    ASSERT_EQ(gm_client_open_limit(name.c_str(), &client, window), GM_OK);
     EXPECT_EQ(gm_client_send(client, 1, nullptr, 0, &pending[0]), GM_DISCONNECTED);
     EXPECT_EQ(gm_client_send(client, GM_CONNECT, nullptr, 0, &pending[0]), GM_AGAIN);
-    ASSERT_EQ(gm_server_open(name.c_str(), &server), GM_OK);
+    ASSERT_EQ(gm_server_open_limit(name.c_str(), &server, window), GM_OK);
     // Consume the startup hint before submitting. Progress requires no second hint.
     ASSERT_EQ(gm_client_wait(client, 100), GM_OK);
     ASSERT_EQ(gm_client_send(client, GM_CONNECT, nullptr, 0, &pending[0]), GM_OK);

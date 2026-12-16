@@ -1,3 +1,4 @@
+import { workerProtocol } from "../../packages/go-content-mapper/src/contract.js";
 import { dirname, resolve } from "node:path";
 import { setImmediate } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
@@ -27,33 +28,25 @@ function echo(kind: "int32" | "string", names = ["Echo"]): WorkerModule {
     messageType: [
       { name: "Request", field: [{ name: "arg0", number: 1, type }] },
       { name: "ProgressRequest", field: [{ name: "arg1", number: 2, type }] },
-      { name: "Empty" },
-      { name: "Optional", field: [{ name: "field0", number: 1, type }] },
-      {
-        name: "Pair",
-        field: [
-          { name: "field0", number: 1, type },
-          { name: "field1", number: 2, type },
-        ],
-      },
       {
         name: "MixedResponse",
-        oneofDecl: [{ name: "output" }],
-        field: ["Empty", "Pair", "Optional", "Optional"].map((wrapper, index) => ({
-          name: "output" + index,
-          number: index + 2,
-          type: FieldDescriptorProto_Type.MESSAGE,
-          typeName: ".gomapper." + wrapper,
-          oneofIndex: 0,
-        })),
+        nestedType: [
+          { name: "Output0" },
+          {
+            name: "Output2",
+            field: [
+              { name: "field0", number: 1, type },
+              { name: "field1", number: 2, type },
+            ],
+          },
+          { name: "Output3", field: [{ name: "field0", number: 1, type }] },
+          { name: "Output4", field: [{ name: "field0", number: 1, type }] },
+        ],
       },
       {
         name: "Response",
-        oneofDecl: [{ name: "output" }],
-        field: [
-          { name: "value", number: 1, type },
-          { name: "output0", number: 2, type, oneofIndex: 0 },
-        ],
+        field: [{ name: "value", number: 1, type }],
+        nestedType: [0, 1].map((i) => ({ name: "Output" + i, field: [{ name: "field0", number: 1, type }] })),
       },
     ],
     service: [
@@ -230,10 +223,14 @@ test.each([
   async (mode, bind) => {
     const { start, calls } = fakeProcesses();
     const binary = resolve("workers", mode);
+    expect(() => Reflect.apply(bind, undefined, [pathToFileURL(binary), echo("int32"), 0, {}])).toThrow(
+      "Rebuild",
+    );
+    expect(start).not.toHaveBeenCalled();
     const url = pathToFileURL(binary);
     const defaults = { call: 3000, startup: 2000, shutdown: 1000 };
-    const left = bind(url, echo("int32"), 0, defaults);
-    const right = bind(url, echo("string"), 1, defaults);
+    const left = bind(url, { ...echo("int32"), protocol: workerProtocol }, 0, defaults);
+    const right = bind(url, { ...echo("string"), protocol: workerProtocol }, 1, defaults);
     await expect(Promise.all([left("Echo", [7]), right("Echo", ["x"])])).resolves.toEqual([7, "x"]);
     expect(start).toHaveBeenCalledOnce();
     expect(start).toHaveBeenCalledWith(
@@ -293,7 +290,7 @@ function streamGroup(callbackKind = 1) {
           return;
         }
         const frame = Buffer.alloc(24);
-        const slot = method === 10 && reply.data.length ? (reply.data[0] >> 3) - 2 : 0;
+        const slot = (reply as typeof complete & { slot?: number }).slot ?? 0;
         frame.writeUInt32LE(++operation);
         frame[7] = method === 7 || slot === 3 ? 4 : callbackKind;
         frame.writeUInt32LE(base + slot, 8);
@@ -344,7 +341,7 @@ function streamGroup(callbackKind = 1) {
   return { controller, native, group, stop, call, events, mixed };
 }
 
-const item = (value: number) => ({ code: 2, data: Buffer.from([16, value]) });
+const item = (value: number) => ({ code: 2, data: Buffer.from([8, value]) });
 const complete = { code: 0, data: Buffer.from([8, 42]) };
 
 test("a slow subscriber holds its session without prefetching or blocking other calls", async () => {
@@ -505,20 +502,17 @@ test("progress argument positions include the callback while request fields skip
   expect([...native.send.mock.calls[0][1]]).toEqual([16, 7]);
 });
 
-const wrapped = (output: number, ...body: number[]) => ({
-  code: 2,
-  data: Buffer.from([(output + 2) * 8 + 2, body.length, ...body]),
-});
+const operation = (slot: number, ...body: number[]) => ({ code: 2, slot, data: Buffer.from(body) });
 
 test("callbacks run in wire order before the next iterator value, including nulls", async () => {
   const { native, mixed } = streamGroup();
-  native.first.mockResolvedValue(wrapped(0));
+  native.first.mockResolvedValue(operation(0));
   native.next
-    .mockResolvedValueOnce(wrapped(1, 8, 4, 16, 9))
-    .mockResolvedValueOnce(wrapped(2))
-    .mockResolvedValueOnce(wrapped(3))
-    .mockResolvedValueOnce(wrapped(2, 8, 0))
-    .mockResolvedValueOnce(wrapped(3, 8, 7))
+    .mockResolvedValueOnce(operation(1, 8, 4, 16, 9))
+    .mockResolvedValueOnce(operation(2))
+    .mockResolvedValueOnce(operation(3))
+    .mockResolvedValueOnce(operation(2, 8, 0))
+    .mockResolvedValueOnce(operation(3, 8, 7))
     .mockResolvedValueOnce(complete);
   const ready = Promise.withResolvers<void>();
   const tick = vi.fn<() => Promise<void>>(() => ready.promise);
@@ -563,7 +557,7 @@ test("stream idle timeout resets when a callback arrives", async () => {
   const pending = Promise.allSettled([iterator.next()]);
   await vi.advanceTimersByTimeAsync(80);
   expect(native.cancel).not.toHaveBeenCalled();
-  event.resolve(wrapped(0));
+  event.resolve(operation(0));
   await vi.advanceTimersByTimeAsync(80);
   expect(native.cancel).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(21);
@@ -575,7 +569,7 @@ test("stream idle timeout resets when a callback arrives", async () => {
 
 test("return interrupts a mixed callback and prevents later outputs", async () => {
   const { native, mixed } = streamGroup();
-  native.first.mockResolvedValue(wrapped(0));
+  native.first.mockResolvedValue(operation(0));
   const callback = vi.fn<() => Promise<void>>(() => new Promise(() => {}));
   const iterator = mixed(callback);
   const pending = iterator.next();
@@ -589,8 +583,8 @@ test("return interrupts a mixed callback and prevents later outputs", async () =
 
 test("a failed callback rejects the pending iterator read once", async () => {
   const { native, mixed } = streamGroup();
-  native.first.mockResolvedValue(wrapped(3, 8, 1));
-  native.next.mockResolvedValue(wrapped(1, 8, 2, 16, 3));
+  native.first.mockResolvedValue(operation(3, 8, 1));
+  native.next.mockResolvedValue(operation(1, 8, 2, 16, 3));
   const error = new Error("callback failed");
   const iterator = mixed(undefined, () => {
     throw error;
@@ -601,9 +595,34 @@ test("a failed callback rejects the pending iterator read once", async () => {
   expect(native.cancel).toHaveBeenCalledOnce();
 });
 
-test("a frame without a selected output cannot deliver a nullable item", async () => {
-  const { native, mixed } = streamGroup();
-  native.first.mockResolvedValue({ code: 2, data: Buffer.alloc(0) });
-  await expect(mixed().next()).rejects.toThrow("Missing stream output");
+test("an operation with an invalid kind rejects the pending read", async () => {
+  const { native, mixed } = streamGroup(4);
+  native.first.mockResolvedValue(operation(0));
+  await expect(mixed().next()).rejects.toThrow("Unexpected callback operation");
   expect(native.cancel).toHaveBeenCalledOnce();
+});
+
+test("callback options and reentry status end with their respective scopes", async () => {
+  const { native, call } = streamGroup();
+  native.first.mockResolvedValue(item(1));
+  native.next.mockResolvedValue(complete);
+  const after = Promise.withResolvers<void>();
+  const late = Promise.withResolvers<unknown>();
+  const outer = new AbortController();
+  const progress = withOptions(
+    () =>
+      call("Progress", [
+        async () => {
+          await call("Unary", [1]);
+          void after.promise.then(() => call("Unary", [2])).then(late.resolve, late.reject);
+        },
+        1,
+      ]),
+    { signal: outer.signal },
+  );
+  await progress();
+  outer.abort();
+  after.resolve();
+  await expect(late.promise).resolves.toBe(42);
+  expect(native.send.mock.calls.map((args) => args[2])).toEqual([undefined, true, undefined]);
 });

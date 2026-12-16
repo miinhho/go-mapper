@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { timeoutDefaults } from "../settings.js";
 
 export interface CallOptions {
   signal?: AbortSignal;
@@ -25,15 +26,8 @@ export function withOptions<A extends unknown[], R>(
   fn: (...args: A) => R,
   settings: CallOptions,
 ): (...args: A) => R {
-  for (const [name, value] of Object.entries(settings.timeout ?? {})) {
-    if (name === "stream" && value === false) {
-      continue;
-    }
-    if (typeof value !== "number" || !Number.isInteger(value) || value <= 0 || value > 2147483647) {
-      throw new RangeError("Invalid " + name + " timeout");
-    }
-  }
-  return (...args) => options.run(settings, fn, ...args);
+  const snapshot = { ...settings, timeout: timeoutDefaults(settings.timeout, "call") };
+  return (...args) => options.run(snapshot, fn, ...args);
 }
 
 export function createListener(): Listener {

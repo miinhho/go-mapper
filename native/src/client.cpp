@@ -22,10 +22,6 @@ struct gm_pending {
     size_t& active;
 };
 
-int gm_client_open(const char* name, gm_client** client) {
-    return gm_client_open_limit(name, client, GM_MAX_ACTIVE);
-}
-
 int gm_client_open_limit(const char* name, gm_client** client, size_t limit) try {
     if (!limit || limit > GM_CONCURRENCY_LIMIT) {
         return GM_INVALID;

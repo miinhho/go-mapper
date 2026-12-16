@@ -30,7 +30,7 @@ enum {
     // Serialized protobuf messages must be strictly smaller than 2 GiB.
     // iceoryx2 sizes each loan dynamically, subject to host resources.
     GM_MAX_PAYLOAD = INT32_MAX,
-    GM_MAX_ACTIVE = 32,
+    GM_BUS_CAPACITY = 32,
     GM_CONCURRENCY_LIMIT = 128
 };
 
@@ -45,8 +45,6 @@ enum {
 // name at both ends of each session.
 int gm_server_open_limit(const char* name, gm_server** server, size_t limit);
 int gm_client_open_limit(const char* name, gm_client** client, size_t limit);
-int gm_server_open(const char* name, gm_server** server);
-int gm_client_open(const char* name, gm_client** client);
 
 // Close all requests before closing the server and all pending calls before
 // closing the client. No wait or wake call may still be running.

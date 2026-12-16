@@ -17,11 +17,19 @@ import (
 
 const maxRunning = 32
 
-func TestServiceLimit(t *testing.T) {
-	for prefix, want := range map[string]int{"00": 0, "01": 1, "10": 16, "80": 128, "81": 0, "ff": 0, "zz": 0} {
-		n, err := serviceLimit("gomapper-" + prefix + strings.Repeat("a", 46))
-		if n != want || (err != nil) != (want == 0) {
-			t.Errorf("limit %q: %d, %v", prefix, n, err)
+func TestBootstrap(t *testing.T) {
+	const prefix = "gomapper-"
+	name := prefix + strings.Repeat("a", 48)
+	for _, limit := range []byte{0, 1, 32, 128, 129, 255} {
+		b := bootstrap{limit}
+		copy(b[1:], name)
+		service, n, err := b.parse()
+		if limit == 0 || limit > 128 {
+			if err == nil {
+				t.Errorf("accepted invalid limit %d", limit)
+			}
+		} else if err != nil || service != name || n != int(limit) {
+			t.Errorf("bootstrap %d: %q %d %v", limit, service, n, err)
 		}
 	}
 }

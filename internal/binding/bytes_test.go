@@ -49,7 +49,7 @@ func TestRequestBytesOwnership(t *testing.T) {
 			t.Fatal(err)
 		}
 		owned := received.Get(in).Bytes()
-		response, err := b.Invoke(t.Context(), received)
+		response, err := b.Invoke(t.Context(), received, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

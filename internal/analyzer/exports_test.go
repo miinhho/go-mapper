@@ -153,7 +153,7 @@ func UnsupportedReply(func() chan string) {}
 	if params[1].Kind != "callback" || reply.Kind != "tuple" || len(reply.Fields) != 2 || reply.Fields[0].Value.Kind != "pointer" || reply.Fields[1].Value.Kind != "string" {
 		t.Fatalf("unexpected callback reply: %+v", reply)
 	}
-	if params[2].Element.Kind != "void" {
+	if params[2].Element != nil {
 		t.Fatal("error-only callbacks must have no value payload")
 	}
 }

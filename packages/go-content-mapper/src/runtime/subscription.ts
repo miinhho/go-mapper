@@ -12,15 +12,19 @@ export function subscription(run: Run): AsyncIterableIterator<unknown> {
   let failure: { error: unknown } | undefined;
 
   function yieldItem(value: unknown) {
+    if (!read) {
+      throw new Error("A Go iterator yielded without a pending read");
+    }
     const demand = Promise.withResolvers<void>();
     resume = demand.resolve;
-    read?.resolve({ done: false, value });
+    read.resolve({ done: false, value });
     read = undefined;
     return demand.promise;
   }
 
   function finish() {
     closed = true;
+    resume?.();
     resume = undefined;
     read?.resolve(done);
     read = undefined;

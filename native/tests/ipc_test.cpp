@@ -13,7 +13,10 @@
 #if defined(__linux__)
 #include <pthread.h>
 #include <signal.h>
+#include <sys/mman.h>
+#include <unistd.h>
 
+#include <cerrno>
 #include <chrono>
 #endif
 
@@ -63,6 +66,25 @@ TEST_F(Session, WakeBeforeWaitIsLatchedAndDrainedLocally) {
 }
 
 #if defined(__linux__)
+TEST_F(Session, ResponsePagesAreBackedBeforeTheEncoderWrites) {
+    ASSERT_EQ(gm_client_send(client, 1, nullptr, 0, &pending[0]), GM_OK);
+    ASSERT_EQ(gm_server_receive(server, &requests[0], &header, &data, &size), GM_OK);
+    const auto page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+    uint8_t* output = nullptr;
+    ASSERT_EQ(gm_request_loan(requests[0], 4 * page, &output), GM_OK);
+    auto* first = output - reinterpret_cast<uintptr_t>(output) % page;
+    // Probe MADV_POPULATE_WRITE on the header page only. Older kernels lack it.
+    if (madvise(first, page, 23) != 0) {
+        ASSERT_EQ(errno, EINVAL);
+        GTEST_SKIP() << "MADV_POPULATE_WRITE is unavailable";
+    }
+    std::array<unsigned char, 3> pages{};
+    ASSERT_EQ(mincore(first + page, pages.size() * page, pages.data()), 0);
+    for (auto flags : pages) {
+        EXPECT_EQ(flags & 1, 1);
+    }
+}
+
 TEST_F(Session, InterruptedWaitDoesNotDisconnectTheWorker) {
     // Go preempts a worker thread with SIGURG, even inside a cgo wait.
     struct sigaction handler{};

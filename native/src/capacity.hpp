@@ -96,8 +96,14 @@ inline bool prepare_payload(uint8_t* data, size_t size) {
     if (!reservation.acquire() || !fits(start, size + offset, available_bytes())) {
         return false;
     }
+    // Our Linux x64 sysroot predates MADV_POPULATE_WRITE. Use the kernel ABI
+    // value so the running kernel, not the build headers, decides support.
 #if defined(MADV_POPULATE_WRITE)
-    if (madvise(start, size + offset, MADV_POPULATE_WRITE) == 0 || errno == EINVAL) {
+    constexpr int populate_write = MADV_POPULATE_WRITE;
+#else
+    constexpr int populate_write = 23;
+#endif
+    if (madvise(start, size + offset, populate_write) == 0 || errno == EINVAL) {
         // Linux before 5.14 reports EINVAL and only supports the preflight.
         return true;
     }
@@ -108,9 +114,9 @@ inline bool prepare_payload(uint8_t* data, size_t size) {
         madvise(data + skip, (size - skip) / page * page, MADV_REMOVE);
     }
     return false;
-#endif
-#endif
+#else
     return true;
+#endif
 }
 
 } // namespace mapper

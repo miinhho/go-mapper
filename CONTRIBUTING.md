@@ -50,7 +50,7 @@ To try the local build in another project, run
 `realpath bazel-bin/packages/go-content-mapper/pkg` in this checkout.
 In the other project, run `npm install --install-links /absolute/path/to/pkg`
 with the path you just printed. This replaces the
-`npm install go-content-mapper@beta` step in the [Node setup guide](docs/node.md).
+`npm install go-content-mapper` step in the [Node setup guide](docs/node.md).
 
 ## Check your changes
 

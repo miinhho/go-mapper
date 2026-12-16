@@ -16,7 +16,7 @@ Keep optional dependencies enabled when installing the mapper so npm can
 select the native package for your platform.
 
 ```sh
-npm install go-content-mapper@beta
+npm install go-content-mapper
 npm install --save-dev typescript@7.1.1-rc @types/node@24
 ```
 

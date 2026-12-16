@@ -2,37 +2,45 @@
 
 ## [0.1.0-beta.2] - 2026-12-16
 
-### Added
+### Upgrading from beta.1
 
-- Read Go `iter.Seq[T]` and `iter.Seq2[T, error]` results with
-  [`for await...of`](docs/types.md#iterating-over-go-results). Breaking
-  out of the loop cancels the Go context.
-- Pass [progress callbacks](docs/types.md#reporting-progress) to Go functions.
-  Updates arrive in order, and each async callback finishes before the next
-  update is delivered.
-- [Import exported Go constants](docs/types.md#importing-constants) by name.
-  Restart Node after editing an imported constant to pick up its new value.
-- Pass [recursive structs](docs/types.md#recursive-structs-and-size-limits)
-  as finite trees and use JavaScript `Map` for Go maps with integer or
-  boolean keys.
-- Pass [nested values](docs/types.md#dynamic-values) to `any` and `interface{}`.
-  Use [`json.RawMessage` and `json.Number`](docs/types.md#json-values) to
-  preserve JSON bytes and number spellings.
+- **Stricter type checks.** TypeScript now rejects a `UserID` returned by Go
+  where a `ProductID` is expected, even if both are defined as `int64`.
+  Plain literals like `42n` still work for either. See [defined scalar types](docs/types.md#defined-scalar-types)
+  for examples using `FromGo<T>`.
+- **[esbuild deployments](docs/node.md#esbuild).** After rebuilding,
+  you can omit the separate IPC shared library. Keep `mapper.node` alongside the workers.
 
-### Changed
+### Streams and progress updates
 
-- TypeScript now distinguishes [defined Go scalar types](docs/types.md#defined-scalar-types)
-  that share an underlying type. For example, a returned `UserID` no longer
-  type-checks as a `ProductID`. Use `FromGo<T>` to annotate Go results.
-- Go workers now link the IPC library statically. [esbuild deployments](docs/node.md#esbuild)
-  still need `mapper.node` alongside the workers, but no longer need a separate
-  IPC shared library.
+- Read Go `iter.Seq[T]` and `iter.Seq2[T, error]` results as they arrive
+  with [`for await...of`](docs/types.md#iterating-over-go-results).
+  Breaking out of the loop cancels the Go context.
+- Show progress during a long-running Go call with a
+  [TypeScript callback](docs/types.md#reporting-progress). Updates arrive
+  in order, even when the callback is asynchronous.
 
-### Fixed
+### More Go values in TypeScript
 
-- Calls waiting for a worker now receive the same [startup error](docs/workers.md#if-the-worker-fails-to-start).
-  The next call can retry startup.
-- Prebuilt Go imports remain callable when Node resumes work after `beforeExit`.
+- Import [Go constants](docs/types.md#importing-constants) alongside functions,
+  as in `import { Active, SaveState } from "./status.go"`. Restart Node
+  after changing a constant to reload its value.
+- Pass a tree of nested objects to a [recursive Go struct](docs/types.md#recursive-structs-and-size-limits)
+  such as `type Node struct { Children []*Node }`. Cycles are rejected.
+- Use a [JavaScript `Map`](docs/types.md#collections-and-pointers) for Go maps
+  with integer or boolean keys. String keys still use plain objects.
+- Pass nested arrays and plain objects to Go [`any` or `interface{}`](docs/types.md#dynamic-values).
+  For example, Go receives `{ count: 3 }` as a `map[string]any` with a `float64` value.
+- Preserve [JSON data](docs/types.md#json-values) exactly. `json.RawMessage`
+  carries the original bytes, and `json.Number` keeps strings like `"1.00e2"` intact.
+
+### Fixes
+
+- If a worker fails to start, all calls waiting for it now report the same
+  [startup error](docs/workers.md#if-the-worker-fails-to-start). The next
+  call starts a new worker.
+- You can still call prebuilt Go functions when a Node.js `beforeExit` handler
+  schedules more work.
 
 ## [0.1.0-beta.1] - 2026-12-14
 

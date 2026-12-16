@@ -1,0 +1,46 @@
+package workergen
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestWorkspaceGoVersion(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOTOOLCHAIN", "local")
+
+	older, newer, unversioned := t.TempDir(), t.TempDir(), t.TempDir()
+	write(t, older, "go.mod", "module app.test/older\ngo 1.24.0\n")
+	write(t, newer, "go.mod", "module app.test/newer\ngo 1.26.1\n")
+	write(t, unversioned, "go.mod", "module app.test/unversioned\n")
+
+	for _, tc := range []struct {
+		name string
+		dirs []string
+		want string
+	}{
+		{"missing directive", []string{unversioned}, "1.26.0"},
+		{"worker minimum", []string{older}, "1.26.0"},
+		{"highest first", []string{newer, older}, "1.26.1"},
+		{"highest last", []string{older, newer}, "1.26.1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			work, err := workspace(tc.dirs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if work.Go == nil || work.Go.Version != tc.want {
+				t.Fatalf("expected go %s in workspace, got %+v", tc.want, work.Go)
+			}
+		})
+	}
+}
+
+func TestWorkerWorkspaceRequiresModule(t *testing.T) {
+	// TMPDIR may be inside a module. Prevent go env from finding its go.mod.
+	t.Setenv("GO111MODULE", "off")
+	dir := t.TempDir()
+	if _, err := workerWorkspace(dir); err == nil || !strings.Contains(err.Error(), "no Go module for "+dir) {
+		t.Fatalf("expected missing module error for %s, got %v", dir, err)
+	}
+}

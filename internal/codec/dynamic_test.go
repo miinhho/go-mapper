@@ -107,3 +107,16 @@ func TestRejectInvalidDynamicInput(t *testing.T) {
 		}
 	}
 }
+
+func TestDynamicPropertyError(t *testing.T) {
+	value, err := writeDynamic(map[string]any{"valid": true, "broken": []any{1.0}}, encodePath{budget: &expansion{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	value.GetStructValue().Fields["broken"].GetListValue().Values[0].Reset()
+
+	_, err = readDynamic(value.ProtoReflect(), 0)
+	if err == nil || !strings.Contains(err.Error(), `property "broken": element 0: missing dynamic value`) {
+		t.Fatalf("expected error at broken[0], got %v", err)
+	}
+}

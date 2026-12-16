@@ -22,6 +22,15 @@ func (Copy) UnmarshalText([]byte) error { return nil }
 type Wrong struct { data string }
 func (Wrong) MarshalText() ([]byte,error) { return nil,nil }
 func (*Wrong) UnmarshalText(...byte) error { return nil }
+
+type StringResult struct { data string }
+func (StringResult) MarshalText() (string, error) { return "", nil }
+func (*StringResult) UnmarshalText([]byte) error { return nil }
+
+type ExtraArgument struct { data string }
+func (ExtraArgument) MarshalJSON(bool) ([]byte, error) { return nil, nil }
+func (*ExtraArgument) UnmarshalJSON([]byte) error { return nil }
+
 type Payload struct { data string }
 func (*Payload) MarshalJSON() ([]byte,error) { return nil,nil }
 func (*Payload) UnmarshalJSON([]byte) error { return nil }

@@ -22,7 +22,7 @@ const Big uint64 = 1<<64 - 1
 const Safe = -(1<<53 - 1)
 const Limit = 1<<53
 const Larger = -1<<100
-const Half = 0.5
+const Exact = 1.125
 const Typed float64 = 0.1
 const Inexact = 0.1
 const Invalid = "\xff"
@@ -32,7 +32,8 @@ const Pointer uintptr = 0
 	want := map[string]string{
 		"Pending": "0", "Active": "2", "Yes": "true", "No": "false", "Label": `"ok\"\n"`, "Rune": "54620",
 		"Tiny": "3n", "Big": "18446744073709551615n", "Safe": "-9007199254740991",
-		"Limit": "9007199254740992n", "Larger": "-1267650600228229401496703205376n", "Half": "0.5", "Typed": "0.1",
+		"Limit": "9007199254740992n", "Larger": "-1267650600228229401496703205376n",
+		"Exact": "1.125", "Typed": "0.1",
 	}
 	if len(mod.Constants) != len(want) || len(mod.Functions) != 0 {
 		t.Fatalf("unexpected exports: %+v, %+v", mod.Constants, mod.Unsupported)

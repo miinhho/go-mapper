@@ -13,11 +13,6 @@ services:
       - mapper-dependencies:/workspace/packages/go-content-mapper/node_modules
       - cache:/root/.cache
       - modules:/root/go/pkg/mod
-      - type: bind
-        source: /var/run/docker.sock
-        target: /var/run/docker.sock
-        bind:
-          create_host_path: false
 
 volumes:
   dependencies:

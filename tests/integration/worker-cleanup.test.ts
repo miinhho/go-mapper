@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, test, vi } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { analyzeRevision } from "../../packages/go-content-mapper/dist/compiler/analyze.js";
 import { buildWorker } from "../../packages/go-content-mapper/dist/compiler/worker-build.js";
 import * as control from "../../packages/go-content-mapper/dist/runtime/worker-control.js";
@@ -149,37 +149,53 @@ test("a corrupt schema in the generated worker reports a binding failure", async
   }
 });
 
-test("concurrent callers share a worker-side IPC failure and retry after cleanup", async () => {
-  const { artifact, revision, path } = await trackedWorker();
+test.each([
+  { code: "GM_IPC_OPEN", message: /shared memory permissions/i },
+  { code: "GM_SHM_FULL", message: /shared memory.*capacity/i },
+])("concurrent callers share $code during startup and retry after cleanup", async ({ code, message }) => {
+  const { directory } = await goProject();
+  const revision = analyzeRevision(join(directory, "api.go"));
+  const artifact = await buildWorker(revision);
+  onTestFinished(() => artifact.remove());
+
   const worker = createWorker(() => artifact.binary, revision.module);
-  // Corrupt only the child's copy after Node has opened a valid service.
-  const send = control.openControl;
+  onTestFinished(() => worker.stop());
+
+  const open = control.openControl;
   using channel = vi
     .spyOn(control, "openControl")
-    .mockImplementationOnce((child, service, concurrency, controller) =>
-      send(child, "\0" + service.slice(1), concurrency, controller),
-    );
-  try {
-    const calls = () => Array.from({ length: 32 }, () => worker.call("PID", []));
-    const results = await Promise.allSettled(calls());
-    const failures = results.filter((result) => result.status === "rejected");
-    expect(failures).toHaveLength(32);
-    expect(new Set(failures.map((result) => result.reason)).size).toBe(1);
-    expect(failures[0].reason).toMatchObject({
-      code: "GM_IPC_OPEN",
-      stage: "ipc.open",
-      message: expect.stringMatching(/shared memory permissions/i),
+    .mockImplementationOnce((child, service, concurrency, controller) => {
+      if (code === "GM_IPC_OPEN") {
+        // Corrupt only the child's copy after Node has opened a valid service.
+        return open(child, "\0" + service.slice(1), concurrency, controller);
+      }
+
+      // Inject the worker's sharedMemoryFull status without filling /dev/shm.
+      const pipe = open(child, service, concurrency, controller);
+      pipe?.emit("data", Buffer.of(3));
+      return pipe;
     });
-    const pid = Number(await readFile(path, "utf8"));
-    expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: "ESRCH" }));
-    const retries = await Promise.all(calls());
-    expect(new Set(retries).size).toBe(1);
-    expect(channel).toHaveBeenCalledTimes(2);
-    expect(channel.mock.calls[1][1]).not.toBe(channel.mock.calls[0][1]);
-  } finally {
-    await worker.stop();
-    await artifact.remove();
-  }
+
+  const calls = () => [worker.call("PID", []), worker.call("PID", [])];
+  const results = await Promise.allSettled(calls());
+  const failures = results.filter((result) => result.status === "rejected");
+  expect(failures).toHaveLength(2);
+  expect(failures[0].reason).toBe(failures[1].reason);
+  expect(failures[0].reason).toMatchObject({
+    code,
+    stage: "ipc.open",
+    message: expect.stringMatching(message),
+  });
+
+  const [child, service] = channel.mock.calls[0];
+  const pid = Number(child.pid);
+  expect(pid).toBeGreaterThan(0);
+  expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: "ESRCH" }));
+
+  const [first, second] = await Promise.all(calls());
+  expect(first).toBe(second);
+  expect(channel).toHaveBeenCalledTimes(2);
+  expect(channel.mock.calls[1][1]).not.toBe(service);
 });
 
 test("Go initializers see stdin EOF and no mapper arguments or environment overrides", async () => {

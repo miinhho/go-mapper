@@ -37,7 +37,7 @@ type Failure = error
 type Context string
 type Other context.Context
 
-func Pair(ctx Request, values ...byte) (id int32, ok bool, err Failure) { return }
+func Pair(ctx Request, prefix []byte, values ...byte) (id int32, ok bool, err Failure) { return }
 func Lookup() (string, *int) { return "", nil }
 func Single(context.Context) (int64, error) { return 1, nil }
 func Ping(context.Context) error { return nil }
@@ -55,8 +55,11 @@ func DoubleError() (error, error) { return nil, nil }
 	}
 
 	pair := functions["Pair"]
-	if !pair.Context || !pair.Variadic || len(pair.Params) != 1 || pair.Params[0].Kind != "slice" {
-		t.Fatalf("context displaced the variadic parameter: %+v", pair.Signature)
+	if !pair.Context || !pair.Variadic || len(pair.Params) != 2 {
+		t.Fatalf("unexpected parameters after context injection: %+v", pair.Signature)
+	}
+	if pair.Params[0].Kind != "bytes" || pair.Params[1].Kind != "slice" || pair.Params[1].Element.Kind != "uint8" {
+		t.Fatalf("expected a binary prefix followed by individual bytes: %+v", pair.Params)
 	}
 	if pair.Result.Kind != "tuple" || len(pair.Result.Fields) != 2 {
 		t.Fatalf("wrong tuple result: %+v", pair.Result)

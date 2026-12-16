@@ -63,6 +63,9 @@ func (r *testRequest) Commit(code uint32) error {
 }
 
 func (r *testRequest) Respond(code uint32, data []byte) error {
+	if r.disconnected {
+		return errors.New("attempted to respond after disconnect")
+	}
 	if code != 1 {
 		return errors.New("unexpected failure code")
 	}
@@ -97,6 +100,32 @@ func TestArgumentOwnershipAndContext(t *testing.T) {
 	}
 }
 
+func TestResponseAtPayloadLimit(t *testing.T) {
+	// The protobuf tag and length count toward the limit for a successful
+	// response. An error is sent as its raw UTF-8 bytes.
+	wire := []byte{0x0a, 1, 42}
+	for _, reason := range []string{"", "bad"} {
+		d := fixture(t, func(_ context.Context, data []byte) ([]byte, error) {
+			if reason != "" {
+				return nil, errors.New(reason)
+			}
+			return data, nil
+		})
+		call, err := d.prepare(0, wire)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := new(testRequest)
+		sent, err := d.invoke(t.Context(), call, len(wire)).sendFrame(req, d.encode)
+		if err != nil || sent != (reason == "") || req.committed != sent || req.reason != reason {
+			t.Fatalf("at limit, reason %q: sent=%v request=%+v error=%v", reason, sent, req, err)
+		}
+		if sent && !bytes.Equal(req.loan, wire) {
+			t.Fatalf("encoded response %x, want %x", req.loan, wire)
+		}
+	}
+}
+
 func TestResponseLoanFailures(t *testing.T) {
 	d := fixture(t, func(_ context.Context, data []byte) ([]byte, error) { return data, nil })
 	call, err := d.prepare(0, []byte{0x0a, 1, 42})
@@ -113,7 +142,7 @@ func TestResponseLoanFailures(t *testing.T) {
 		if req.commitErr != nil {
 			want = req.commitErr
 		}
-		if err := result.send(req, d.encode); !errors.Is(err, want) || req.committed != (req.commitErr != nil) {
+		if sent, err := result.sendFrame(req, d.encode); sent || !errors.Is(err, want) || req.committed != (req.commitErr != nil) {
 			t.Fatalf("unexpected loan outcome: %+v, err %v", req, err)
 		}
 	}

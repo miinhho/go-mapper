@@ -7,9 +7,7 @@ If your environment is ready, [choose a check for your change](#check-your-chang
 ## Develop with Docker Compose
 
 The development image targets Linux amd64 and includes Go, Node.js, pnpm
-and Bazelisk. Use Docker with Linux containers. Only start the service
-from a trusted checkout because it can control the host Docker daemon
-through `/var/run/docker.sock`.
+and Bazelisk. Use Docker with Linux containers.
 
 ```sh
 docker compose up -d --build development
@@ -20,13 +18,6 @@ Inside the service, run `pnpm install --frozen-lockfile` for editor tooling
 and formatting. You can run the [Bazel checks](#check-your-changes) directly.
 When you're done, exit the shell and run `docker compose down` on the host.
 Compose keeps dependencies and caches in named volumes between runs.
-
-To run just the deployment test from the host, use
-`docker compose run --rm development bazel test -c opt //:containers`.
-Testcontainers starts a sibling container and copies the application and
-both release archives into it. The test installs the packages and calls a
-prebuilt Go function without mounting the checkout or forwarding the
-Docker socket. Image pulls and npm installation need network access.
 
 ## Build from a Linux checkout
 
@@ -58,15 +49,14 @@ Start with the smallest check that exercises your change. For example, if
 you change a Go type mapping, run `//:types` to check the TypeScript type
 and `//:e2e` to check the value that reaches Node.
 
-| What to check                                                      | Command                                         |
-| ------------------------------------------------------------------ | ----------------------------------------------- |
-| TypeScript implementation and unit tests                           | `bazel test //:check //:unit`                   |
-| Types inferred from Go signatures                                  | `bazel test //:types`                           |
-| Go worker dispatch                                                 | `bazel test //internal/worker:worker_test`      |
-| All internal Go packages and native IPC                            | `bazel test //internal/... //native/tests:unit` |
-| Importing, building and calling Go from Node                       | `bazel test -c opt //:e2e`                      |
-| Deploying a prebuilt application to a clean Node image with Docker | `bazel test -c opt //:containers`               |
-| Installing the packed mapper and calling Go outside the checkout   | `bazel test -c opt //tools/release:verify`      |
+| What to check                                                    | Command                                         |
+| ---------------------------------------------------------------- | ----------------------------------------------- |
+| TypeScript implementation and unit tests                         | `bazel test //:check //:unit`                   |
+| Types inferred from Go signatures                                | `bazel test //:types`                           |
+| Go worker dispatch                                               | `bazel test //internal/worker:worker_test`      |
+| All internal Go packages and native IPC                          | `bazel test //internal/... //native/tests:unit` |
+| Importing, building and calling Go from Node                     | `bazel test -c opt //:e2e`                      |
+| Installing the packed mapper and calling Go outside the checkout | `bazel test -c opt //tools/release:verify`      |
 
 For changes to shared state, also run the Go race detector.
 
@@ -113,32 +103,34 @@ cases or give the Go fuzzer a time budget.
 FC_RUNS=1000 FC_SEED=312 bazel run -c opt //:property
 go test ./internal/codec -run TestNullableCollectionsRoundTrip -rapid.checks=1000 -rapid.seed=312
 go test ./internal/codec -run '^$' -fuzz '^FuzzStringEncoding$' -fuzztime=30s
-bazel run -c opt //:mutation
 ```
 
 Replay failures with the reported seed and keep the smallest failing input as
-a regression case. The mutation target pairs selected source files in
-`stryker.config.json` with fast unit tests in `vitest.mutation.config.ts`.
-Open the HTML report and check whether a surviving mutation changes observable
-behavior. Add a regression case if it does. Run `//:check` and `//:types`
-separately to catch type errors.
+a regression case.
 
-## Exercise shared memory pressure
+### Run mutation tests
 
-If you change how workers allocate or release shared memory, run the
-probe in the development service or on a Linux host with Docker. It builds
-one worker executable and runs it in two fresh Node containers with
-private 64 MiB and 256 MiB shared memory mounts.
+Run [Gremlins](https://github.com/go-gremlins/gremlins) for the Go packages
+you changed. Bazel prepares the native libraries for cgo. The first run
+downloads the pinned tool through Go.
 
 ```sh
-bazel run -c opt //:stress-shm
+bazel run -c opt //:mutation-go -- ./internal/protocol ./internal/worker
+bazel run -c opt //:mutation-go -- ./internal --dry-run
 ```
 
-Only the 64 MiB container should reject calls for lack of shared memory.
-The probe checks large requests and replies, then reports memory use in
-bytes for one and four workers. Compare peak usage during echo bursts with
-usage after cancellation, a forced worker exit, restart and shutdown.
-See [worker sizing](docs/workers.md#linux-shared-memory).
+With no arguments, `//:mutation-go` checks all packages under `internal/`.
+Arguments after `--` go to `gremlins unleash`. Use `--dry-run` to estimate the
+scope before running the mutants. Inspect `LIVED` mutations for missing
+assertions and `NOT COVERED` lines for execution paths the tests never reach.
+
+For TypeScript, run `bazel run -c opt //:mutation`. Stryker pairs selected
+source files in `stryker.config.json` with tests in `vitest.mutation.config.ts`
+and writes an HTML report. Run `//:check` and `//:types` separately to catch
+type errors.
+
+For either tool, add a regression case when a surviving mutation changes
+observable behavior.
 
 ## Before opening a pull request
 
@@ -146,8 +138,6 @@ See [worker sizing](docs/workers.md#linux-shared-memory).
 - For type changes, cover the Go signature, inferred TypeScript type and runtime
   conversion. Add Vitest type cases under `tests/types` and exercise the worker
   with a real import when behavior crosses the process boundary.
-- For process or buffer lifetime changes, run `bazel run -c opt //:stress` locally.
 - For performance changes, report the workload and [benchmark results](docs/benchmarks.md).
-  CI skips stress tests and benchmarks.
 - Record the checks you ran and any platform or packaging limitations in the
   [pull request template](.github/pull_request_template.md).

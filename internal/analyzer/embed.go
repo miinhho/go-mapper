@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-func collectEmbedDirectories(root string, patterns []string, directories map[string]struct{}) error {
+func collectEmbedInputs(root string, patterns []string, directories, inputs map[string]struct{}) error {
 	files := os.DirFS(root)
 	for _, absolute := range patterns {
 		relative, err := filepath.Rel(root, absolute)
@@ -41,7 +41,7 @@ func collectEmbedDirectories(root string, patterns []string, directories map[str
 			return err
 		}
 		for _, match := range matches {
-			if err := collectEmbedTree(files, root, match, all, directories); err != nil {
+			if err := collectEmbedTree(files, root, match, all, directories, inputs); err != nil {
 				return err
 			}
 		}
@@ -49,15 +49,9 @@ func collectEmbedDirectories(root string, patterns []string, directories map[str
 	return nil
 }
 
-func collectEmbedTree(files fs.FS, root, match string, all bool, directories map[string]struct{}) error {
-	info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(match)))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil || !info.IsDir() {
-		return err
-	}
-	// The Go build determines embedded files. Here we only need directories that may gain or lose them.
+func collectEmbedTree(files fs.FS, root, match string, all bool, directories, inputs map[string]struct{}) error {
+	// go/packages supplies the initial file list. A later snapshot also needs
+	// new matches that weren't present during package loading.
 	return fs.WalkDir(files, match, func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) {
@@ -65,12 +59,15 @@ func collectEmbedTree(files fs.FS, root, match string, all bool, directories map
 			}
 			return err
 		}
+		base := entry.Name()
+		hidden := name != match && !all && (strings.HasPrefix(base, ".") || strings.HasPrefix(base, "_"))
 		if !entry.IsDir() {
+			if inputs != nil && !hidden && entry.Type().IsRegular() {
+				inputs[filepath.Join(root, filepath.FromSlash(name))] = struct{}{}
+			}
 			return nil
 		}
-
-		base := entry.Name()
-		if name != match && !all && (strings.HasPrefix(base, ".") || strings.HasPrefix(base, "_")) {
+		if hidden {
 			return fs.SkipDir
 		}
 		switch base {
@@ -80,6 +77,9 @@ func collectEmbedTree(files fs.FS, root, match string, all bool, directories map
 
 		directories[filepath.Join(root, filepath.FromSlash(name))] = struct{}{}
 		if _, err := fs.Stat(files, path.Join(name, "go.mod")); err == nil {
+			if inputs != nil {
+				inputs[filepath.Join(root, filepath.FromSlash(name), "go.mod")] = struct{}{}
+			}
 			return fs.SkipDir
 		}
 		return nil

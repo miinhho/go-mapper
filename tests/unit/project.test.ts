@@ -1,6 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, test, vi, onTestFinished } from "vitest";
+import { expect, test } from "vitest";
 import { watchGoSources } from "../../packages/go-content-mapper/src/content-mapper/project.js";
 import { goProject } from "../support/go-project.js";
 
@@ -12,26 +12,13 @@ test("concurrent Go projects can edit their module independently", async () => {
   expect(await readFile(join(second.workspace, "go.mod"), "utf8")).toBe(original);
 });
 
-test("projects watch explicit GOENV before creation and after edits", async () => {
-  const { directory, put } = await goProject({ sibling: true });
-  const config = join(directory, "app", "tsconfig.json");
-  const env = join(directory, "user.env");
-  vi.stubEnv("GOENV", env);
-  onTestFinished(() => {
-    vi.unstubAllEnvs();
-  });
-
-  const initial = watchGoSources(config);
-  expect(initial.watchedFiles).toContain(env);
-  expect(watchGoSources().watchedFiles).toContain(env);
-  await put("user.env", "GOFLAGS=-tags=fast\n");
-  const created = watchGoSources(config);
-  expect(created.configIdentity).not.toBe(initial.configIdentity);
-  await put("user.env", "GOFLAGS=-tags=normal\n");
-  expect(watchGoSources(config).configIdentity).not.toBe(created.configIdentity);
-
-  vi.stubEnv("GOENV", "off");
-  expect(watchGoSources().watchedFiles).toEqual([]);
+test("project identity reflects the build flags selected at startup", async () => {
+  const { directory } = await goProject();
+  const config = join(directory, "tsconfig.json");
+  const original = watchGoSources(config);
+  const tagged = watchGoSources(config, { GOFLAGS: "-tags=fast" });
+  expect(tagged.configIdentity).not.toBe(original.configIdentity);
+  expect(tagged.watchedFiles).toEqual(original.watchedFiles);
 });
 
 test("project watches are isolated to the referenced sibling package", async () => {
@@ -70,14 +57,10 @@ test("project identity tracks an explicit workspace outside the project", async 
   const work = join(directory, "custom.work");
   await put("custom.work", "go 1.26.0\n");
   await put("custom.work.sum", "initial");
-  vi.stubEnv("GOWORK", work);
-  onTestFinished(() => {
-    vi.unstubAllEnvs();
-  });
-
-  const initial = watchGoSources(config);
+  const env = { GOWORK: work };
+  const initial = watchGoSources(config, env);
   expect(initial.watchedFiles).toEqual(expect.arrayContaining([work, work + ".sum"]));
 
   await put("custom.work.sum", "changed");
-  expect(watchGoSources(config).configIdentity).not.toEqual(initial.configIdentity);
+  expect(watchGoSources(config, env).configIdentity).not.toEqual(initial.configIdentity);
 });

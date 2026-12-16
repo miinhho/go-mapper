@@ -8,7 +8,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/miinhho/go-mapper/internal/contract"
+	"github.com/miinhho/go-mapper/internal/runtime/contract"
 )
 
 func valueType(typ types.Type, qualify types.Qualifier) (contract.Value, error) {

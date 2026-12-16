@@ -26,16 +26,19 @@ export interface PrebuiltModule extends WorkerModule {
 export interface SourceDependencies {
   directories: string[];
   embedDirectories: string[];
+  embedPatterns?: Record<string, string[]>;
   files: string[];
 }
 
 export interface RuntimeMetadata extends WorkerModule {
   constantDigest?: string;
   package: string;
-  worker: string;
-  workspace: string;
   dependencies: SourceDependencies;
   signatures: (Signature & { file: string })[];
 }
 
-export interface AnalyzedModule extends ModuleExports, RuntimeMetadata {}
+export interface AnalyzedModule extends ModuleExports, RuntimeMetadata {
+  stamp: string;
+  watchFiles: string[];
+  watchDirs: string[];
+}

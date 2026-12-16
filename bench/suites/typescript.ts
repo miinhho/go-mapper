@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 
 import { analyzeRevision } from "../../packages/go-content-mapper/dist/compiler/analyze.js";
-import { sourceStampReader } from "../../packages/go-content-mapper/dist/compiler/sources.js";
 import { compileSignature } from "../../packages/go-content-mapper/dist/types/compile.js";
 import { compileValue } from "../../packages/go-content-mapper/dist/types/codec.js";
 import { Path } from "../../packages/go-content-mapper/dist/types/validation.js";
@@ -11,8 +10,7 @@ import type { Sampling } from "../core/runner.ts";
 import { measureBatch } from "../core/measure.ts";
 
 export function typescript(sampling: Sampling) {
-  const revision = analyzeRevision(resolve("tests/fixtures/arithmetic/math.go"));
-  const { rules, signatures, dependencies } = revision.module;
+  const { rules, signatures } = analyzeRevision(resolve("tests/fixtures/arithmetic/math.go")).module;
   const results: Record<string, number[]> = {};
   function measure(name: string, batch: number, operation: () => unknown) {
     results["ts." + name + ".ns"] = measureBatch(sampling, batch, operation);
@@ -48,8 +46,5 @@ export function typescript(sampling: Sampling) {
   assert.notEqual(bytes.encode(buffer, new Path(rules.maxDepth)), buffer);
   measure("bytes64KiB.encode", 50, () => bytes.encode(buffer, new Path(rules.maxDepth)));
 
-  const read = sourceStampReader(revision.file, dependencies);
-  assert.equal(read(), revision.stamp);
-  measure("stamp", 10, read);
   return results;
 }

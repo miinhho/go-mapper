@@ -20,7 +20,7 @@ type WorkerState =
   | { kind: "session"; ready: Promise<WorkerSession> }
   | { kind: "releasing" | "closed"; done: Promise<void> };
 
-async function withAbort<T>(signal: AbortSignal, run: () => T | Promise<T>): Promise<T> {
+export async function withAbort<T>(signal: AbortSignal, run: () => T | Promise<T>): Promise<T> {
   signal.throwIfAborted();
   const canceled = Promise.withResolvers<never>();
   const cancel = () => canceled.reject(signal.reason);
@@ -105,6 +105,11 @@ function lifecycle(getBinary: Binary, connect: ClientFactory, native?: string, d
   return { start, stop, release, signal };
 }
 
+export function callSignal(observer?: Observer) {
+  const external = options.getStore()?.signal;
+  return external && observer ? AbortSignal.any([external, observer.signal]) : (external ?? observer?.signal);
+}
+
 type Dispatch = (name: string, args: readonly unknown[], observer?: Observer) => Promise<unknown>;
 
 export function isIterator({ iterator }: WorkerModule["signatures"][number]) {
@@ -154,9 +159,7 @@ function bindPackage(
     }
     const { key, codec } = method;
 
-    const external = options.getStore()?.signal;
-    const signal =
-      external && observer ? AbortSignal.any([external, observer.signal]) : (external ?? observer?.signal);
+    const signal = callSignal(observer);
     signal?.throwIfAborted();
     const release = acquire?.();
     try {

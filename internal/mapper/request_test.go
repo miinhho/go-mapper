@@ -3,9 +3,10 @@ package mapper_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"testing"
 
@@ -13,7 +14,7 @@ import (
 	"github.com/miinhho/go-mapper/internal/mapper"
 )
 
-func TestRuntimeAndDependencyScanTrackTheSameEmbeddedInputs(t *testing.T) {
+func TestBuildCheckTracksRuntimeEmbeddedInputs(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	root := t.TempDir()
 	put := func(name, content string) {
@@ -38,31 +39,41 @@ func Read(name string) ([]byte, error) { return assets.ReadFile(name) }
 	put("private/.config/title.txt", "Settings")
 
 	file := filepath.Join(root, "assets.go")
-	var scan analyzer.Dependencies
+
 	var runtime struct {
 		Names        []string
+		Stamp        string
+		File         string
 		Dependencies analyzer.Dependencies
 	}
-	run := func(mode string, result any) {
-		t.Helper()
-		var input, output bytes.Buffer
-		if err := json.NewEncoder(&input).Encode(map[string]any{"file": file, mode: true}); err != nil {
-			t.Fatal(err)
-		}
-		if err := mapper.Run(&input, &output); err != nil {
-			t.Fatal(err)
-		}
-		if err := json.Unmarshal(output.Bytes(), result); err != nil {
-			t.Fatal(err)
-		}
+	var input, output bytes.Buffer
+	if err := json.NewEncoder(&input).Encode(map[string]any{"file": file, "runtime": true}); err != nil {
+		t.Fatal(err)
 	}
-	run("dependenciesOnly", &scan)
-	run("runtime", &runtime)
+	if err := mapper.Run(&input, &output); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(output.Bytes(), &runtime); err != nil {
+		t.Fatal(err)
+	}
+	runtime.File = file
+	scan := runtime.Dependencies
 	if !slices.Equal(runtime.Names, []string{"Read"}) {
 		t.Fatalf("runtime exports = %v, want [Read]", runtime.Names)
 	}
-	if !reflect.DeepEqual(scan, runtime.Dependencies) {
-		t.Fatalf("runtime dependencies %+v disagree with scan %+v", runtime.Dependencies, scan)
+	check := func() error {
+		var request bytes.Buffer
+		if err := json.NewEncoder(&request).Encode(runtime); err != nil {
+			t.Fatal(err)
+		}
+		return mapper.Check(&request, io.Discard)
+	}
+	if err := check(); err != nil {
+		t.Fatal(err)
+	}
+	put("public/en/title.txt", "World")
+	if err := check(); !errors.Is(err, mapper.ErrStale) {
+		t.Fatalf("changed asset: %v", err)
 	}
 	for dir, want := range map[string]bool{"public/en": true, "public/_draft": false, "private/.config": true} {
 		path := filepath.Join(root, dir)

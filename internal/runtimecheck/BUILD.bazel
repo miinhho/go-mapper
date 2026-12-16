@@ -1,0 +1,15 @@
+load("@rules_go//go:def.bzl", "go_test")
+
+go_test(
+    name = "codec_test",
+    srcs = ["codec_test.go"],
+    env = {"RAPID_SEED": "167"},
+    deps = [
+        "//internal/runtime/codec",
+        "//internal/runtime/contract",
+        "//internal/runtime/protobuf",
+        "@net_pgregory_rapid//:go_default_library",
+        "@org_golang_google_protobuf//proto:go_default_library",
+        "@org_golang_google_protobuf//types/dynamicpb:go_default_library",
+    ],
+)

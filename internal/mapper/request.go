@@ -2,6 +2,7 @@ package mapper
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 
 	"github.com/miinhho/go-mapper/internal/analyzer"
@@ -10,10 +11,9 @@ import (
 )
 
 type request struct {
-	File             string
-	Content          *string
-	Runtime          bool
-	DependenciesOnly bool
+	File    string
+	Content *string
+	Runtime bool
 }
 
 func Run(input io.Reader, output io.Writer) error {
@@ -30,38 +30,63 @@ func Run(input io.Reader, output io.Writer) error {
 }
 
 func respond(req request) (any, error) {
-	if req.DependenciesOnly {
-		return analyzer.LoadDependencies(req.File, req.Content)
-	}
-	return analyze(new(analyzer.Loader), req, "")
-}
-
-func analyze(session *analyzer.Loader, req request, revision string) (any, error) {
-	pkg, file, err := session.Load(req.File, req.Content, revision)
-	if err != nil {
-		return nil, err
-	}
 	if !req.Runtime {
-		return typescript.Render(pkg.Analyze(file)), nil
+		return declarations(new(analyzer.Loader), req.File, req.Content)
 	}
-	dependencies, err := analyzer.LoadDependencies(req.File, req.Content)
+	for range 3 {
+		deps, err := analyzer.LoadDependencies(req.File, req.Content)
+		if err != nil {
+			return nil, err
+		}
+		before, err := analyzer.Snapshot(req.File, deps)
+		if err != nil {
+			return nil, err
+		}
+
+		pkg, file, err := new(analyzer.Loader).Load(req.File, req.Content, "")
+		if err != nil {
+			return nil, err
+		}
+		module, err := workergen.Build(pkg, file, deps)
+		if err != nil {
+			return nil, err
+		}
+
+		// Discover the graph again in case imports changed during the initial scan.
+		current, err := analyzer.LoadDependencies(req.File, req.Content)
+		if err != nil {
+			return nil, err
+		}
+		after, err := analyzer.Snapshot(req.File, current)
+		if err != nil {
+			return nil, err
+		}
+		if before.Stamp == after.Stamp {
+			return struct {
+				workergen.Module
+				analyzer.Revision
+			}{module, after}, nil
+		}
+	}
+	return nil, fmt.Errorf("sources kept changing during analysis of %s", req.File)
+}
+
+func declarations(session *analyzer.Loader, path string, content *string) (any, error) {
+	var revision string
+	if content == nil {
+		stamp, err := analyzer.EditorRevision(path)
+		if err != nil {
+			return nil, err
+		}
+		revision = stamp
+	}
+	pkg, file, err := session.Load(path, content, revision)
 	if err != nil {
 		return nil, err
 	}
-	return workergen.Build(pkg, file, dependencies)
+	return typescript.Render(pkg.Analyze(file)), nil
 }
 
-func WorkerGroup(input io.Reader, output io.Writer) error {
-	var req struct {
-		Entries []workergen.Entry
-		Tools   string
-	}
-	if err := json.NewDecoder(input).Decode(&req); err != nil {
-		return err
-	}
-	group, err := workergen.BuildGroup(req.Entries, req.Tools)
-	if err != nil {
-		return err
-	}
-	return json.NewEncoder(output).Encode(group)
+func Watch(input io.Reader, output io.Writer) error {
+	return analyzer.ServeWatch(input, output)
 }

@@ -12,8 +12,10 @@ with cgo support, and a C compiler. In an existing project, check that
 `package.json` contains `"type": "module"`. For a new project, run
 `npm init -y` and `npm pkg set type=module` first.
 
-Keep optional dependencies enabled when installing the mapper so npm can
-select the native package for your platform.
+Keep optional dependencies enabled when installing the mapper. Type
+checking and editor support use the Go analyzer in the native package.
+If the analyzer is missing, check that you are on a supported platform
+and reinstall with `npm install --include=optional`.
 
 ```sh
 npm install go-content-mapper
@@ -67,6 +69,28 @@ and how to handle errors.
 If an imported function has an `unsupportedGoExport` property, inspect
 its value in your editor to find out which part of the signature the
 mapper cannot represent. You can expose a Go wrapper with supported types.
+
+### After editing Go code
+
+With `go-content-mapper/register`, a running app can pick up Go edits
+without restarting Node. The mapper detects file changes asynchronously.
+A call made immediately after a save can still use the previous code.
+Once the mapper detects a change, the next call to the affected package
+builds a new worker. For an iterator, the first read triggers the call.
+
+Calls in progress finish on the old worker. When it exits, its
+[registered listeners](types.md#listening-after-registration-returns)
+close. The new worker starts with fresh package state, so register
+listeners again after a reload.
+
+Restart Node if you change an imported Go constant or the set of exports.
+Use `node --watch` as shown above if you want Node to reload the app too.
+
+Set Go build options such as `GOFLAGS=-tags=fast` before starting your
+tools. After changing environment variables or running `go env -w`, restart
+Node, any build or type-checking watchers, and your editor with the new
+settings. This keeps the types and the running worker on the same build
+tags.
 
 ## Build for production
 

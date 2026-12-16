@@ -15,8 +15,8 @@ import (
 	"google.golang.org/protobuf/types/dynamicpb"
 
 	"github.com/miinhho/go-mapper/internal/analyzer"
-	"github.com/miinhho/go-mapper/internal/contract"
-	"github.com/miinhho/go-mapper/internal/protobuf"
+	"github.com/miinhho/go-mapper/internal/runtime/contract"
+	"github.com/miinhho/go-mapper/internal/runtime/protobuf"
 	"github.com/miinhho/go-mapper/internal/typescript"
 )
 

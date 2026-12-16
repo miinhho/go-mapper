@@ -1,8 +1,7 @@
 import { realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { analyzeRevision, type AnalyzedRevision } from "../compiler/analyze.js";
-import { packageStamp } from "../compiler/sources.js";
+import { analyzeRevision, checkRevision, type AnalyzedRevision } from "../compiler/analyze.js";
 import { moduleSource } from "../compiler/module-source.js";
 import { buildGroup } from "../compiler/worker-build.js";
 import { digest } from "../prebuilt.js";
@@ -32,7 +31,7 @@ export class WorkerBuild {
     for (const file of [...files].sort()) {
       const directory = dirname(file);
       const previous = packages.get(directory);
-      const revision = analyzeRevision(file, previous?.revision.module.dependencies);
+      const revision = analyzeRevision(file);
       if (previous && previous.revision.stamp !== revision.stamp) {
         throw new Error("Go sources changed between imports of " + previous.revision.file + " and " + file);
       }
@@ -56,10 +55,7 @@ export class WorkerBuild {
     if (!binding) {
       throw new Error("Go import missing from the worker build graph: " + path);
     }
-    const { file, module, stamp } = binding.revision;
-    if (packageStamp(file, module.dependencies) !== stamp) {
-      throw new Error("Go sources changed between imports of " + file);
-    }
+    checkRevision(binding.revision);
     return binding;
   }
 

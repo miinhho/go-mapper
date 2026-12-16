@@ -1,3 +1,4 @@
+import { goEnvironment } from "../compiler/workspace.js";
 import { startAnalyzer } from "./analyzer.js";
 import { watchGoSources } from "./project.js";
 import { readMessages, writeMessage } from "./framing.js";
@@ -45,7 +46,7 @@ async function dispatch(request: Request) {
     case "initialize":
       return { positionEncoding: "utf-8", diagnosticSource: "go" };
     case "openProject":
-      return watchGoSources(request.params.configFileName);
+      return watchGoSources(request.params.configFileName, goEnvironment());
     case "closeProject":
       return {};
     case "transform":

@@ -1,9 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { dirname } from "node:path";
-import type { AnalyzedModule, MappedModule, RuntimeMetadata, SourceDependencies } from "../contract.js";
-import { analyzer, goEnvironment } from "./workspace.js";
-import { packageStamp } from "./sources.js";
+import type { AnalyzedModule, MappedModule, RuntimeMetadata } from "../contract.js";
+import { analyzer, staleRevisionExitCode, goEnvironment } from "./workspace.js";
 
 interface AnalysisOptions {
   content?: string;
@@ -17,7 +16,7 @@ export function analyze(file: string, options: AnalysisOptions = {}): MappedModu
   return invokeAnalyzer(realpathSync(file), options) as MappedModule | AnalyzedModule;
 }
 
-function invokeAnalyzer(file: string, options: AnalysisOptions & { dependenciesOnly?: boolean }) {
+function invokeAnalyzer(file: string, options: AnalysisOptions) {
   const maxBuffer = 8 * 1024 * 1024;
   let output: string;
 
@@ -44,25 +43,30 @@ function invokeAnalyzer(file: string, options: AnalysisOptions & { dependenciesO
   return JSON.parse(output) as unknown;
 }
 
-export function analyzeRevision(path: string, previous?: SourceDependencies) {
+export function analyzeRevision(path: string) {
   const file = realpathSync(path);
-  let dependencies = previous ?? (invokeAnalyzer(file, { dependenciesOnly: true }) as SourceDependencies);
-
-  // Recheck the dependency graph returned with the declarations. Both the graph
-  // and the inputs can change while Go is inspecting the package.
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const before = packageStamp(file, dependencies);
-    const module = invokeAnalyzer(file, { runtime: true }) as AnalyzedModule;
-    const stamp = packageStamp(file, module.dependencies);
-    if (before === stamp) {
-      return { file, module, stamp };
-    }
-
-    dependencies = module.dependencies;
-  }
-
-  throw new Error("Go sources changed while analyzing " + file);
+  const module = invokeAnalyzer(file, { runtime: true }) as AnalyzedModule;
+  return { file, module, stamp: module.stamp };
 }
 
 export type AnalyzedRevision = ReturnType<typeof analyzeRevision>;
 export type RuntimeRevision = Omit<AnalyzedRevision, "module"> & { module: RuntimeMetadata };
+
+// Bundlers can load siblings long after scanning imports, including files
+// that export only constants and never trigger worker compilation.
+export function checkRevision({ file, module, stamp }: RuntimeRevision) {
+  try {
+    execFileSync(analyzer(), ["--check"], {
+      cwd: dirname(file),
+      env: goEnvironment(),
+      input: JSON.stringify({ file, dependencies: module.dependencies, stamp }),
+      stdio: ["pipe", "ignore", "pipe"],
+      windowsHide: true,
+    });
+  } catch (error) {
+    if (error instanceof Error && "status" in error && error.status === staleRevisionExitCode) {
+      throw new Error("Go sources changed between imports of " + file, { cause: error });
+    }
+    throw error;
+  }
+}

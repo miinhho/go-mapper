@@ -9,7 +9,7 @@ import (
 
 	"pgregory.net/rapid"
 
-	"github.com/miinhho/go-mapper/internal/contract"
+	"github.com/miinhho/go-mapper/internal/runtime/contract"
 )
 
 // Construct a DAG directly so Go doesn't have to compile a multi-terabyte value.

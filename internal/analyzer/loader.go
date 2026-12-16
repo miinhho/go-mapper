@@ -40,7 +40,7 @@ func (s *Loader) load(config *packages.Config, revision string) (*Package, error
 	if s.pkg != nil && s.dir == config.Dir && s.revision == revision && config.Overlay == nil {
 		return s.pkg, nil
 	}
-	loaded, err := packages.Load(config, ".")
+	loaded, err := loadSource(config)
 	if err != nil {
 		return nil, err
 	}

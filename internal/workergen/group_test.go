@@ -2,9 +2,11 @@ package workergen
 
 import (
 	"encoding/json"
+	"fmt"
 	"go/parser"
 	"go/token"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -42,11 +44,12 @@ func analyzeEntry(t *testing.T, path string) Entry {
 	}
 }
 
-func workerTools(t *testing.T) string {
+const testRuntimeModule = "mapper.test/internal/alternate"
+
+func testRuntime(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	write(t, dir, "go.mod", "module mapper.test/tools\ngo 1.26.0\n")
-	write(t, dir, "go.sum", "")
+	write(t, dir, "go.mod", "module "+testRuntimeModule+"\ngo 1.26.0\n")
 	return dir
 }
 
@@ -74,22 +77,42 @@ func Parse(x Summary) Summary { return x }
 
 	check := func(t *testing.T) *modfile.WorkFile {
 		t.Helper()
-		group, err := BuildGroup(entries, workerTools(t))
+		dir := t.TempDir()
+		if err := prepare(dir, entries, testRuntime(t)); err != nil {
+			t.Fatal(err)
+		}
+		main := filepath.Join(dir, "main.go")
+		source, err := parser.ParseFile(token.NewFileSet(), main, nil, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if group.Prefix != "a.test/parser" {
-			t.Fatal(group.Prefix)
+		imports := make(map[string]bool)
+		for _, spec := range source.Imports {
+			imports[strings.Trim(spec.Path.Value, "\"")] = true
 		}
-		if _, err = parser.ParseFile(token.NewFileSet(), "worker.go", group.Worker, 0); err != nil {
-			t.Fatal(err)
+		for _, sub := range []string{"binding", "contract", "worker"} {
+			if !imports[testRuntimeModule+"/"+sub] {
+				t.Errorf("missing runtime import %s/%s", testRuntimeModule, sub)
+			}
 		}
-		work, err := modfile.ParseWork("go.work", []byte(group.Workspace), nil)
+		manifest, err := os.ReadFile(filepath.Join(dir, "go.mod"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(work.Use) != 3 || work.Use[2].Path != "." {
-			t.Fatal(group.Workspace)
+		if modfile.ModulePath(manifest) != testRuntimeModule+"/gomapperworker" {
+			t.Fatalf("worker module outside runtime namespace:\n%s", manifest)
+		}
+
+		data, err := os.ReadFile(filepath.Join(dir, "go.work"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		work, err := modfile.ParseWork("go.work", data, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(work.Use) != 5 { // Both consumers, runtime, worker and private adapter.
+			t.Fatalf("unexpected workspace:\n%s", data)
 		}
 		return work
 	}
@@ -107,7 +130,7 @@ func Parse(x Summary) Summary { return x }
 		for _, module := range []string{"a", "z"} {
 			write(t, root, module+"/go.work", "go 1.26.0\nuse .\n")
 		}
-		if _, err := BuildGroup(entries, workerTools(t)); err == nil || !strings.Contains(err.Error(), "shared go.work") || !strings.Contains(err.Error(), "isolate") {
+		if err := prepare(t.TempDir(), entries, testRuntime(t)); err == nil || !strings.Contains(err.Error(), "shared go.work") || !strings.Contains(err.Error(), "isolate") {
 			t.Fatalf("expected conflicting workspaces with isolation hint, got %v", err)
 		}
 	})
@@ -115,35 +138,72 @@ func Parse(x Summary) Summary { return x }
 		for _, module := range []string{"a", "z"} {
 			write(t, root, module+"/go.mod", "module "+module+".test/parser\ngo 1.26.0\nreplace dep.test/lib => ./local\n")
 		}
-		if _, err := BuildGroup(entries, workerTools(t)); err == nil || !strings.Contains(err.Error(), "isolate") || !strings.Contains(err.Error(), "dep.test/lib") {
+		if err := prepare(t.TempDir(), entries, testRuntime(t)); err == nil || !strings.Contains(err.Error(), "isolate") || !strings.Contains(err.Error(), "dep.test/lib") {
 			t.Fatalf("expected replacement conflict with isolation hint, got %v", err)
 		}
 	})
 }
 
-func TestInternalPaths(t *testing.T) {
+func TestGroupImportsPrivatePackagesAcrossModules(t *testing.T) {
 	root := t.TempDir()
-	outer := Entry{Package: "a.test/internal/csv", File: filepath.Join(root, "one.go")}
-	inner := Entry{Package: "a.test/internal/json/internal", File: filepath.Join(root, "two.go")}
-	sibling := Entry{Package: "a.test/internal/yaml", File: filepath.Join(root, "three.go")}
-
-	for _, tc := range []struct {
-		first, second Entry
-		want          string
-	}{
-		{outer, inner, "a.test/internal/json"},
-		{inner, outer, "a.test/internal/json"},
-		{outer, sibling, "a.test"},
-	} {
-		prefix, err := workerPrefix([]Entry{tc.first, tc.second})
-		if err != nil || prefix != tc.want {
-			t.Errorf("workerPrefix(%s, %s) = %q, %v; want %q", tc.first.Package, tc.second.Package, prefix, err, tc.want)
+	t.Setenv("GOWORK", "off")
+	var entries []Entry
+	for _, module := range []string{"a.test", "b.test"} {
+		write(t, root, module+"/go.mod", "module "+module+"\ngo 1.26.0\n")
+		// The first private adapter used to collide with this public sibling.
+		for _, path := range []string{"internal/csv", "gomapperadapter0", "internal/json/internal"} {
+			file := write(t, root, module+"/"+path+"/read.go", "package data\nfunc Read() int32 { return 7 }\n")
+			entries = append(entries, analyzeEntry(t, file))
 		}
 	}
 
-	other := Entry{Package: "b.test/internal/json", File: filepath.Join(root, "two.go")}
-	if _, err := workerPrefix([]Entry{outer, other}); err == nil || !strings.Contains(err.Error(), "isolate") || !strings.Contains(err.Error(), "two.go") {
-		t.Fatalf("expected actionable isolation error, got %v", err)
+	dir := t.TempDir()
+	if err := prepare(dir, entries, testRuntime(t)); err != nil {
+		t.Fatal(err)
+	}
+	main, err := parser.ParseFile(token.NewFileSet(), filepath.Join(dir, "main.go"), nil, parser.ImportsOnly)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Compile the actual imports without requiring native IPC to link a worker.
+	var imports []string
+	for _, spec := range main.Imports {
+		if spec.Name != nil && strings.HasPrefix(spec.Name.Name, "target") {
+			imports = append(imports, strings.Trim(spec.Path.Value, "\""))
+		}
+	}
+	if len(imports) != len(entries) {
+		t.Fatalf("expected one import per package, got %v", imports)
+	}
+	var probe strings.Builder
+	probe.WriteString("package probe\n")
+	for i, path := range imports {
+		if !strings.Contains(entries[i].Package, "/internal/") && entries[i].Package != path {
+			t.Errorf("expected direct import of %q, got %q", entries[i].Package, path)
+		}
+		fmt.Fprintf(&probe, "import target%d %q\n", i, path)
+	}
+	for i := range imports {
+		fmt.Fprintf(&probe, "var _ = target%d.Read\n", i)
+	}
+	write(t, dir, "main.go", probe.String())
+	cmd := exec.Command("go", "build", ".")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GOWORK="+filepath.Join(dir, "go.work"))
+	if log, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build target imports: %v\n%s", err, log)
+	}
+}
+
+func TestGroupRejectsRuntimeModuleCollision(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("GOWORK", "off")
+	write(t, root, "go.mod", "module "+testRuntimeModule+"\ngo 1.26.0\n")
+	entry := analyzeEntry(t, write(t, root, "app.go", "package app\nfunc Read() int32 { return 7 }\n"))
+	err := prepare(t.TempDir(), []Entry{entry}, testRuntime(t))
+	if err == nil || !strings.Contains(err.Error(), testRuntimeModule) {
+		t.Fatalf("expected conflicting runtime module, got %v", err)
 	}
 }
 
@@ -174,11 +234,11 @@ func Read() []ID { return nil }
 	if err := json.Unmarshal(payload, &decoded); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := BuildGroup([]Entry{decoded}, workerTools(t)); err != nil {
+	if err := prepare(t.TempDir(), []Entry{decoded}, testRuntime(t)); err != nil {
 		t.Fatalf("round-trip changed a matching entry: %v", err)
 	}
 	write(t, root, "lib.go", strings.Replace(src, "= UserID", "= ProductID", 1))
-	if _, err := BuildGroup([]Entry{decoded}, workerTools(t)); err == nil || !strings.Contains(err.Error(), "contract changed") {
+	if err := prepare(t.TempDir(), []Entry{decoded}, testRuntime(t)); err == nil || !strings.Contains(err.Error(), "contract changed") {
 		t.Fatalf("expected stale scalar identity error, got %v", err)
 	}
 }
@@ -189,7 +249,7 @@ func TestGroupRejectsChangedSignature(t *testing.T) {
 	write(t, root, "go.mod", "module changed.test/lib\ngo 1.26.0\n")
 	entry := analyzeEntry(t, write(t, root, "lib.go", "package lib\nfunc Read() int32 {return 1}"))
 	write(t, root, "lib.go", "package lib\nfunc Read() int8 {return 1}")
-	if _, err := BuildGroup([]Entry{entry}, workerTools(t)); err == nil || !strings.Contains(err.Error(), "contract changed") {
+	if err := prepare(t.TempDir(), []Entry{entry}, testRuntime(t)); err == nil || !strings.Contains(err.Error(), "contract changed") {
 		t.Fatalf("expected stale entry error, got %v", err)
 	}
 }
@@ -212,17 +272,17 @@ func TestGroupRejectsChangedSiblingConstant(t *testing.T) {
 	second := module("second", "v1.1.0")
 	// The combined workspace selects v1.1.0 for both packages. Read's
 	// signature and the app sources stay unchanged.
-	if _, err := BuildGroup([]Entry{first, second}, workerTools(t)); err == nil || !strings.Contains(err.Error(), "constant exports changed for app.test/first") {
+	if err := prepare(t.TempDir(), []Entry{first, second}, testRuntime(t)); err == nil || !strings.Contains(err.Error(), "constant exports changed for app.test/first") {
 		t.Fatalf("expected stale sibling constant error, got %v", err)
 	}
 
 	// Neither consumer requires the upgrade. Only the worker does.
-	tools := workerTools(t)
-	write(t, tools, "go.mod", "module mapper.test/tools\ngo 1.26.0\nrequire dep.test/lib v1.1.0\nreplace dep.test/lib v1.1.0 => "+modfile.AutoQuote(filepath.Join(root, "v1.1.0"))+"\n")
+	tools := testRuntime(t)
+	write(t, tools, "go.mod", "module "+testRuntimeModule+"\ngo 1.26.0\nrequire dep.test/lib v1.1.0\nreplace dep.test/lib v1.1.0 => "+modfile.AutoQuote(filepath.Join(root, "v1.1.0"))+"\n")
 	write(t, root, "other/go.mod", "module app.test/other\ngo 1.26.0\n")
 	other := analyzeEntry(t, write(t, root, "other/api.go", "package other\nfunc Answer() int32 { return 42 }\n"))
 	for _, entries := range [][]Entry{{first}, {first, other}} {
-		if _, err := BuildGroup(entries, tools); err == nil || !strings.Contains(err.Error(), "constant exports changed for app.test/first") {
+		if err := prepare(t.TempDir(), entries, tools); err == nil || !strings.Contains(err.Error(), "constant exports changed for app.test/first") {
 			t.Fatalf("expected worker dependency drift with %d packages, got %v", len(entries), err)
 		}
 	}

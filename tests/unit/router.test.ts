@@ -221,7 +221,7 @@ test("worker exit cancels a listener wait without publishing to the closed chann
   expect(vi.getTimerCount()).toBe(0);
 });
 
-// The same frames are checked in internal/protocol/protocol_test.go.
+// The same frames are checked in internal/runtime/protocol/protocol_test.go.
 test("Go and Node preserve the full reverse operation and reply headers", () => {
   const frame = Buffer.from([
     255, 255, 255, 255, 255, 255, 31, 6, 0x34, 0x12, 0, 0, 0, 0, 0, 0, 0x78, 0x56, 0, 0, 0, 0, 0, 0,

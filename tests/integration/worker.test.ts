@@ -101,7 +101,7 @@ test("preserves integers and structured values", () => {
 });
 
 test("reloads transitive Go sources and embedded inputs while retaining unaffected workers", async () => {
-  const { directory, importPath, put } = await goProject();
+  const { directory, importPath, put } = await goProject({ reload: true });
   await put(
     "dep/dep.go",
     `package dep
@@ -133,6 +133,7 @@ func Message() string { return dep.Value() }
 import { unlinkSync, writeFileSync } from "node:fs";
 import { PID } from "./api.go";
 import { Message } from "./value.go";
+import { waitUntil } from "./wait.ts";
 
 const put = (path: string, content: string) => writeFileSync(new URL(path, import.meta.url), content);
 assert.equal(await Message(), "one");
@@ -140,11 +141,11 @@ const first = await PID();
 put("./unrelated/unrelated.go", "package unrelated\\nconst Value = 10\\n");
 assert.equal(await PID(), first);
 put("./leaf/value.txt", "second");
-assert.equal(await Message(), "second");
+await waitUntil(async () => (await Message()) === "second", "embedded value");
 const next = await PID();
 assert.notEqual(next, first);
 put("./leaf/leaf.go", 'package leaf\\nfunc Value() string { return "third" }\\n');
-assert.equal(await Message(), "third");
+await waitUntil(async () => (await Message()) === "third", "transitive source");
 const edited = await PID();
 assert.notEqual(edited, next);
 put("./leaf/value.txt", "now unused");
@@ -153,7 +154,15 @@ assert.equal(await PID(), edited);
 const boundary = new URL("./leaf/go.mod",import.meta.url);
 writeFileSync(boundary, "module example.org/separate\\ngo 1.26.0\\n");
 try {
-  await assert.rejects(Message(), /leaf/);
+  await waitUntil(async () => {
+    try {
+      assert.equal(await Message(), "third");
+      return false;
+    } catch (error) {
+      assert.match(String(error), /leaf/);
+      return true;
+    }
+  }, "dependency moved to a separate module");
 } finally {
   unlinkSync(boundary);
 }
@@ -195,7 +204,7 @@ assert.equal(await Echo(12n), 12n);
 });
 
 test("rebuilds for files added to and removed from Go embed patterns", async () => {
-  const { directory, put } = await goProject();
+  const { directory, put } = await goProject({ reload: true });
   await put(
     "assets.go",
     `package fixture
@@ -222,19 +231,20 @@ func Count(pattern string) (int32, error) {
     `import assert from "node:assert/strict";
 import { writeFileSync, rmSync } from "node:fs";
 import { Count } from "./assets.go";
+import { waitUntil } from "./wait.ts";
 
 const wildcard = "assets/*/images/*.txt";
 assert.equal(await Count(wildcard), 1);
 const added = new URL("./assets/second/images/new.txt", import.meta.url);
 writeFileSync(added, "added");
-assert.equal(await Count(wildcard), 2);
+await waitUntil(async () => (await Count(wildcard)) === 2, "wildcard addition");
 rmSync(added);
-assert.equal(await Count(wildcard), 1);
+await waitUntil(async () => (await Count(wildcard)) === 1, "wildcard removal");
 
 const directory = "tree/.hidden/deep/*.txt";
 assert.equal(await Count(directory), 0);
 writeFileSync(new URL("./tree/.hidden/deep/new.txt", import.meta.url), "added");
-assert.equal(await Count(directory), 1);
+await waitUntil(async () => (await Count(directory)) === 1, "hidden directory addition");
 `,
   );
   const result = runNode(["--import", "go-content-mapper/register", join(directory, "embed.ts")]);

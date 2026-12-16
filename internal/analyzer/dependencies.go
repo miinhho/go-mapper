@@ -10,9 +10,10 @@ import (
 )
 
 type Dependencies struct {
-	Directories      []string `json:"directories"`
-	Files            []string `json:"files"`
-	EmbedDirectories []string `json:"embedDirectories"`
+	Directories      []string            `json:"directories"`
+	Files            []string            `json:"files"`
+	EmbedDirectories []string            `json:"embedDirectories"`
+	EmbedPatterns    map[string][]string `json:"embedPatterns,omitempty"`
 }
 
 func LoadDependencies(path string, content *string) (Dependencies, error) {
@@ -20,13 +21,14 @@ func LoadDependencies(path string, content *string) (Dependencies, error) {
 	// Load the import graph as metadata. Type checking is only needed for the imported package.
 	config.Mode = packages.LoadFiles | packages.NeedImports | packages.NeedDeps |
 		packages.NeedModule | packages.NeedEmbedFiles | packages.NeedEmbedPatterns
-	roots, err := packages.Load(config, ".")
+	roots, err := loadSource(config)
 	if err != nil {
 		return Dependencies{}, fmt.Errorf("load Go build dependencies: %w", err)
 	}
 
 	directories := make(map[string]struct{})
 	files := make(map[string]struct{})
+	embedPatterns := make(map[string][]string)
 	embedDirectories := make(map[string]struct{})
 	var embedErr error
 	isRoot := make(map[*packages.Package]bool)
@@ -54,7 +56,10 @@ func LoadDependencies(path string, content *string) (Dependencies, error) {
 		for _, file := range pkg.EmbedFiles {
 			files[file] = struct{}{}
 		}
-		if err := collectEmbedDirectories(pkg.Dir, pkg.EmbedPatterns, embedDirectories); err != nil {
+		if len(pkg.EmbedPatterns) > 0 {
+			embedPatterns[pkg.Dir] = pkg.EmbedPatterns
+		}
+		if err := collectEmbedInputs(pkg.Dir, pkg.EmbedPatterns, embedDirectories, nil); err != nil {
 			embedErr = fmt.Errorf("watch embedded inputs in %s: %w", pkg.PkgPath, err)
 			return false
 		}
@@ -72,6 +77,7 @@ func LoadDependencies(path string, content *string) (Dependencies, error) {
 		Directories:      sortedPaths(directories),
 		Files:            sortedPaths(files),
 		EmbedDirectories: sortedPaths(embedDirectories),
+		EmbedPatterns:    embedPatterns,
 	}, nil
 }
 

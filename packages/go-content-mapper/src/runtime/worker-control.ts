@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { Socket } from "node:net";
 import type { ChildProcess } from "node:child_process";
 
-// Wire values shared with internal/worker/control.go.
+// Wire values shared with internal/runtime/worker/control.go.
 const StartupFailure = {
   BindingsFailed: 1,
   OpenFailed: 2,

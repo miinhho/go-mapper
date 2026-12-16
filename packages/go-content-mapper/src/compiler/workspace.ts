@@ -1,47 +1,42 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { platformPackage } from "../platform/platform.js";
 
-export const tools = fileURLToPath(new URL("../go/", import.meta.url));
 export const executable = process.platform === "win32" ? ".exe" : "";
-let binary: string | undefined;
-
-// All three callers must select the same build-tagged files. The worker
-// links the native IPC client through cgo even on hosts that disable it.
-export function goEnvironment() {
-  return { ...process.env, CGO_ENABLED: "1" };
-}
+const tools = fileURLToPath(new URL("../go/", import.meta.url));
+export const staleRevisionExitCode = 3;
+let environment: NodeJS.ProcessEnv | undefined;
 
 export function analyzer() {
-  if (binary) {
-    return binary;
+  const binary = join(platformPackage() ?? tools, "bin", "analyzer" + executable);
+  if (!existsSync(binary)) {
+    throw new Error(
+      "Missing Go analyzer at " +
+        binary +
+        ". Reinstall go-content-mapper with optional dependencies enabled.",
+    );
   }
+  return binary;
+}
 
-  const staged = join(platformPackage() ?? tools, "bin", "analyzer" + executable);
-  if (existsSync(staged)) {
-    binary = staged;
-    return binary;
-  }
+export function runtimeDirectory() {
+  const host = platformPackage();
+  return host ? join(host, "go", "runtime") : join(tools, "runtime");
+}
 
-  const directory = mkdtempSync(join(tmpdir(), "go-mapper-analyzer-"));
-  const cleanup = () => rmSync(directory, { recursive: true, force: true });
-  const output = join(directory, "analyzer" + executable);
-
-  try {
-    execFileSync("go", ["build", "-mod=readonly", "-o", output, "./cmd/analyze"], {
-      cwd: tools,
-      env: { ...process.env, GOWORK: "off" },
+// Analysis, editor sessions and builds must agree on build tags and workspace
+// selection, including defaults from the user's Go environment file.
+export function goEnvironment(): NodeJS.ProcessEnv {
+  if (!environment) {
+    const output = execFileSync(analyzer(), ["--environment"], {
+      encoding: "utf8",
       windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"],
     });
-  } catch (error) {
-    cleanup();
-    throw error;
+    const defaults = JSON.parse(output) as NodeJS.ProcessEnv;
+    environment = Object.freeze({ ...process.env, ...defaults });
   }
-
-  process.once("exit", cleanup);
-  binary = output;
-  return output;
+  return environment;
 }

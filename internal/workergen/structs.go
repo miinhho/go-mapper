@@ -1,6 +1,6 @@
 package workergen
 
-import "github.com/miinhho/go-mapper/internal/contract"
+import "github.com/miinhho/go-mapper/internal/runtime/contract"
 
 // Non-empty structs produced by a type walk share their immutable field
 // slices. Index those slices in dependency order for both code generators.

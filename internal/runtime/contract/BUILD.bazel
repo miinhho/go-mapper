@@ -1,0 +1,22 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+_SOURCES = glob(["*.go"], exclude = ["*_test.go"])
+
+go_library(
+    name = "contract",
+    srcs = _SOURCES,
+    importpath = "github.com/miinhho/go-mapper/internal/runtime/contract",
+    visibility = ["//:__subpackages__"],
+)
+
+go_test(
+    name = "contract_test",
+    srcs = glob(["*_test.go"]),
+    embed = [":contract"],
+)
+
+filegroup(
+    name = "sources",
+    srcs = _SOURCES,
+    visibility = ["//visibility:public"],
+)

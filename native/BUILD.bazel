@@ -18,6 +18,7 @@ cc_library(
             "-pthread",
             "-lrt",
         ],
+        "@platforms//os:macos": ["-lc++"],
         "@platforms//os:windows": [
             "-ladvapi32",
             "-lbcrypt",
@@ -58,6 +59,37 @@ copy_file(
     src = "@iceoryx2//iceoryx2-ffi/c:iceoryx2-ffi-c-static-rust",
     out = "libgomapper_iox.a",
     visibility = ["//visibility:public"],
+)
+
+# Go links with the C compiler. Linux consumers need Bazel's libc++ ABI too.
+_LLVM_RUNTIME = "@llvm//runtimes/cxxstdlib:static_stdlib_runtime_lib"
+
+_WORKER_INPUTS = [
+    "include/go_mapper/ipc.h",
+    ":gomapper_ipc",
+    ":iceoryx_archive",
+] + select({
+    "@platforms//os:linux": [_LLVM_RUNTIME],
+    "//conditions:default": [],
+})
+
+genrule(
+    name = "worker_cgo",
+    srcs = _WORKER_INPUTS + [":worker_linkopts"],
+    outs = ["runtime/ipc/link.go"],
+    cmd = "$(execpath //native/cgolink) $@ $(execpath :worker_linkopts) " +
+          "$(execpath include/go_mapper/ipc.h) $(execpath :gomapper_ipc) $(execpath :iceoryx_archive)" +
+          select({
+              "@platforms//os:linux": " $(execpaths %s)" % _LLVM_RUNTIME,
+              "//conditions:default": "",
+          }),
+    tools = ["//native/cgolink"],
+)
+
+filegroup(
+    name = "worker_files",
+    srcs = _WORKER_INPUTS + [":worker_cgo"],
+    visibility = ["//packages/go-content-mapper:__pkg__"],
 )
 
 exports_files(["include/go_mapper/ipc.h"])

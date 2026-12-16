@@ -50,8 +50,16 @@ console.log(JSON.stringify([path, version, local.Version]));
   const expected = ["example.org/lib", "v1.2.0", ""];
   tsc();
   expect(JSON.parse(dev())).toEqual(expected);
+  expect(await read("go.sum")).toBe(checksums);
+
+  // Resolving a dependency in workspace mode normally writes missing
+  // checksums to go.work.sum. The mapper must keep those writes private.
+  await put("go.work", "go 1.26.0\nuse .\n");
+  await put("go.sum", "");
+  await put("go.work.sum", "");
   build();
   expect(JSON.parse(run(["--import", "go-content-mapper/prebuilt", "dist/main.js"]))).toEqual(expected);
   expect(await read("go.mod")).toBe(manifest);
-  expect(await read("go.sum")).toBe(checksums);
+  expect(await read("go.sum")).toBe("");
+  expect(await read("go.work.sum")).toBe("");
 });

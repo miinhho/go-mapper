@@ -20,8 +20,8 @@ go_test(
     embed = [":mapper"],
     deps = [
         "//internal/analyzer",
-        "//internal/contract",
-        "//internal/protobuf",
+        "//internal/runtime/contract",
+        "//internal/runtime/protobuf",
         "//internal/typescript",
         "@org_golang_google_protobuf//proto:go_default_library",
         "@org_golang_google_protobuf//reflect/protodesc:go_default_library",

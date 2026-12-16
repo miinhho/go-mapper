@@ -72,10 +72,12 @@ npm_package(
         _PACKAGE,
         "node-addon-api/LICENSE.md",
         ":platform_manifest",
+        ":release_trace",
         "//:LICENSE",
         "@iceoryx2//:LICENSE-MIT",
         "@iceoryx2//:NOTICE.md",
     ],
+    exclude_srcs_patterns = ["dist/go/runtime/worker/trace*.go"],
     include_external_repositories = ["iceoryx2*"],
     include_srcs_packages = ["**"],
     include_srcs_patterns = [
@@ -86,15 +88,16 @@ npm_package(
         "node-addon-api/LICENSE.md",
         "dist/go/bin/analyzer",
         "dist/go/bin/analyzer.exe",
+        "dist/go/runtime/**",
+        "trace_disabled.go",
         "dist/native/mapper.node",
-        "dist/native/*.a",
-        "dist/native/gomapper_ipc_linkopts.txt",
-        "dist/native/include/go_mapper/ipc.h",
     ],
     packable = True,
     replace_prefixes = {
         "platform.json": "package.json",
         "dist/go/bin": "bin",
+        "dist/go/runtime": "go/runtime",
+        "trace_disabled.go": "go/runtime/worker/trace_disabled.go",
         "dist/native": "native",
         "LICENSE-MIT": "iceoryx2/LICENSE-MIT",
         "NOTICE.md": "iceoryx2/NOTICE.md",
@@ -110,7 +113,7 @@ expand_template(
     name = "release_trace",
     out = "trace_disabled.go",
     substitutions = {"//go:build !gomapperbench": "// Tracing is disabled in packaged workers."},
-    template = "//internal/worker:trace_disabled.go",
+    template = "//internal/runtime/worker:trace_disabled.go",
 )
 
 # Keep repository links branch-relative in a checkout. The npm archive
@@ -132,19 +135,16 @@ npm_package(
     srcs = [
         _PACKAGE,
         ":mapper_manifest",
-        ":release_trace",
         "//:LICENSE",
         ":release_readme",
     ],
     exclude_srcs_patterns = [
-        "dist/go/bin/**",
-        "dist/go/internal/worker/trace*.go",
+        "dist/go/**",
         "dist/native/**",
     ],
     include_srcs_packages = ["**"],
     include_srcs_patterns = [
         "mapper.json",
-        "trace_disabled.go",
         "LICENSE",
         "README.md",
         "dist/**",
@@ -152,7 +152,6 @@ npm_package(
     packable = True,
     replace_prefixes = {
         "mapper.json": "package.json",
-        "trace_disabled.go": "dist/go/internal/worker/trace_disabled.go",
     },
     root_paths = _ROOTS,
     tags = ["manual"],

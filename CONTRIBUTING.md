@@ -49,19 +49,24 @@ Start with the smallest check that exercises your change. For example, if
 you change a Go type mapping, run `//:types` to check the TypeScript type
 and `//:e2e` to check the value that reaches Node.
 
-| What to check                                                    | Command                                         |
-| ---------------------------------------------------------------- | ----------------------------------------------- |
-| TypeScript implementation and unit tests                         | `bazel test //:check //:unit`                   |
-| Types inferred from Go signatures                                | `bazel test //:types`                           |
-| Go worker dispatch                                               | `bazel test //internal/worker:worker_test`      |
-| All internal Go packages and native IPC                          | `bazel test //internal/... //native/tests:unit` |
-| Importing, building and calling Go from Node                     | `bazel test -c opt //:e2e`                      |
-| Installing the packed mapper and calling Go outside the checkout | `bazel test -c opt //tools/release:verify`      |
+| What to check                                                    | Command                                            |
+| ---------------------------------------------------------------- | -------------------------------------------------- |
+| TypeScript implementation and unit tests                         | `bazel test //:check //:unit`                      |
+| Types inferred from Go signatures                                | `bazel test //:types`                              |
+| Go worker dispatch                                               | `bazel test //internal/runtime/worker:worker_test` |
+| All internal Go packages and native IPC                          | `bazel test //internal/... //native/tests:unit`    |
+| Importing, building and calling Go from Node                     | `bazel test -c opt //:e2e`                         |
+| Installing the packed mapper and calling Go outside the checkout | `bazel test -c opt //tools/release:verify`         |
 
+The Go worker and its dependencies live in a separate module under
+`internal/runtime`. Bazel's `//internal/...` includes both modules.
 For changes to shared state, also run the Go race detector.
 
 ```sh
-bazel test --@rules_go//go/config:race //internal/binding:binding_test //internal/codec:codec_test //internal/worker:worker_test
+bazel test --@rules_go//go/config:race \
+  //internal/runtime/binding:binding_test \
+  //internal/runtime/codec:codec_test \
+  //internal/runtime/worker:worker_test
 ```
 
 ## Format and lint
@@ -77,6 +82,7 @@ pnpm exec oxlint --deny-warnings
 pnpm exec oxlint --type-aware -c .oxlintrc.typed.json --deny-warnings packages/go-content-mapper/src
 export CGO_CPPFLAGS="-I$PWD/native/include"
 golangci-lint run
+(cd internal/runtime && golangci-lint run)
 go run github.com/fe3dback/go-arch-lint@v1.19.3 check
 ```
 
@@ -101,8 +107,8 @@ cases or give the Go fuzzer a time budget.
 
 ```sh
 FC_RUNS=1000 FC_SEED=312 bazel run -c opt //:property
-go test ./internal/codec -run TestNullableCollectionsRoundTrip -rapid.checks=1000 -rapid.seed=312
-go test ./internal/codec -run '^$' -fuzz '^FuzzStringEncoding$' -fuzztime=30s
+go test ./internal/runtimecheck -run TestNullableCollectionsRoundTrip -rapid.checks=1000 -rapid.seed=312
+go -C internal/runtime test ./codec -run '^$' -fuzz '^FuzzStringEncoding$' -fuzztime=30s
 bazel run -c opt //:mutation
 ```
 

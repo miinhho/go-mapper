@@ -3,8 +3,8 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { isStringLiteralLikeNode } from "typescript/ast/is";
 import { API } from "typescript/sync";
-import { buildSelection, configFiles, explicitGoEnv, workspaceFiles } from "../compiler/sources.js";
 
+const configFiles = new Set(["go.mod", "go.sum", "go.work", "go.work.sum"]);
 const ignored = new Set(["node_modules", "vendor", "testdata"]);
 
 // openProject runs before transforms. A private Go alias is inlined in the
@@ -26,7 +26,7 @@ function collectImports(parser: API, path: string, source: string, packages: Set
   }
 }
 
-function projectFiles(root: string) {
+function projectFiles(root: string, workspace?: string) {
   const files = new Set<string>();
   const visited = new Set<string>();
   const packages = new Set<string>();
@@ -42,7 +42,7 @@ function projectFiles(root: string) {
       const path = join(directory, item.name);
       if (item.isDirectory() && project && !item.name.startsWith(".") && !ignored.has(item.name)) {
         visit(path, true);
-      } else if (item.isFile() && (item.name.endsWith(".go") || configFiles.includes(item.name))) {
+      } else if (item.isFile() && (item.name.endsWith(".go") || configFiles.has(item.name))) {
         files.add(path);
       } else if (project && item.isFile() && /\.[cm]?[jt]sx?$/.test(item.name)) {
         const source = readFileSync(path);
@@ -65,29 +65,24 @@ function projectFiles(root: string) {
     visit(directory, false);
   }
 
-  for (const path of workspaceFiles()) {
-    if (statSync(path, { throwIfNoEntry: false })?.isFile()) {
-      files.add(resolve(path));
+  if (workspace && workspace !== "off" && workspace !== "auto") {
+    for (const path of [workspace, workspace + ".sum"]) {
+      if (statSync(path, { throwIfNoEntry: false })?.isFile()) {
+        files.add(resolve(path));
+      }
     }
   }
 
   return [...files].sort();
 }
 
-export function watchGoSources(configFileName?: string) {
-  const watchedFiles = configFileName ? projectFiles(resolve(dirname(configFileName))) : [];
-  const hash = createHash("sha256").update(buildSelection());
+export function watchGoSources(configFileName?: string, env: NodeJS.ProcessEnv = {}) {
+  const watchedFiles = configFileName ? projectFiles(resolve(dirname(configFileName)), env.GOWORK) : [];
+  const hash = createHash("sha256").update(JSON.stringify([env.GOWORK, env.GOFLAGS]));
 
   for (const path of watchedFiles) {
     hash.update(JSON.stringify(path));
     hash.update(readFileSync(path));
-  }
-
-  // buildSelection already records GOENV metadata. Watch even a missing
-  // file so creating it can refresh the project without reopening it.
-  const env = explicitGoEnv();
-  if (env && !watchedFiles.includes(env)) {
-    watchedFiles.push(env);
   }
 
   return { configIdentity: hash.digest("hex"), watchedFiles };

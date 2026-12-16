@@ -3,14 +3,14 @@ package main
 import (
 	"fmt"
 	"os"
-	"{{.Prefix}}/gomapperworker/internal/binding"
+	"{{.Runtime}}/binding"
 	{{- if .HasFunctions}}
-	"{{.Prefix}}/gomapperworker/internal/contract"
+	"{{.Runtime}}/contract"
 	{{- end}}
-	"{{.Prefix}}/gomapperworker/internal/worker"
+	"{{.Runtime}}/worker"
 	{{- range $i, $pkg := .Targets}}
 	{{- if .Functions}}
-	target{{$i}} {{printf "%q" .Package}}
+	target{{$i}} {{printf "%q" .Import}}
 	{{- end}}
 	{{- end}}
 )

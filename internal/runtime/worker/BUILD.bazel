@@ -1,0 +1,42 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+exports_files(["trace_disabled.go"], visibility = ["//tools/release:__pkg__"])
+
+_SOURCES = glob(["*.go"], exclude = ["*_test.go"])
+
+go_library(
+    name = "worker",
+    srcs = _SOURCES,
+    cgo = True,
+    importpath = "github.com/miinhho/go-mapper/internal/runtime/worker",
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//internal/runtime/binding",
+        "//internal/runtime/ipc",
+        "//internal/runtime/protobuf",
+        "//internal/runtime/protocol",
+        "@org_golang_google_protobuf//proto:go_default_library",
+        "@org_golang_google_protobuf//types/dynamicpb:go_default_library",
+    ],
+)
+
+go_test(
+    name = "worker_test",
+    srcs = glob(["*_test.go"]),
+    embed = [":worker"],
+    deps = [
+        "//internal/runtime/binding",
+        "//internal/runtime/contract",
+        "//internal/runtime/ipc",
+        "//internal/runtime/protobuf",
+        "//internal/runtime/protocol",
+        "@org_golang_google_protobuf//proto:go_default_library",
+        "@org_golang_google_protobuf//types/descriptorpb:go_default_library",
+    ],
+)
+
+filegroup(
+    name = "sources",
+    srcs = _SOURCES,
+    visibility = ["//visibility:public"],
+)

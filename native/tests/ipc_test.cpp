@@ -14,6 +14,7 @@
 #include <pthread.h>
 #include <signal.h>
 #include <sys/mman.h>
+#include <linux/mman.h>
 #include <unistd.h>
 
 #include <cerrno>
@@ -74,7 +75,7 @@ TEST_F(Session, ResponsePagesAreBackedBeforeTheEncoderWrites) {
     ASSERT_EQ(gm_request_loan(requests[0], 4 * page, &output), GM_OK);
     auto* first = output - reinterpret_cast<uintptr_t>(output) % page;
     // Probe MADV_POPULATE_WRITE on the header page only. Older kernels lack it.
-    if (madvise(first, page, 23) != 0) {
+    if (madvise(first, page, MADV_POPULATE_WRITE) != 0) {
         ASSERT_EQ(errno, EINVAL);
         GTEST_SKIP() << "MADV_POPULATE_WRITE is unavailable";
     }

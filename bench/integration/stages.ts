@@ -5,7 +5,11 @@ import { FileDescriptorProtoSchema } from "@bufbuild/protobuf/wkt";
 
 import type { WorkerModule } from "../../packages/go-content-mapper/dist/contract.js";
 import { compileSignature } from "../../packages/go-content-mapper/dist/types/compile.js";
-import { invokeWorker, protobufClient } from "../../packages/go-content-mapper/dist/runtime/client.js";
+import {
+  invokeWorker,
+  protobufClient,
+  type WorkerClient,
+} from "../../packages/go-content-mapper/dist/runtime/client.js";
 import { startWorker } from "../../packages/go-content-mapper/dist/runtime/worker-process.js";
 
 import type { Sampling } from "../core/runner.ts";
@@ -48,7 +52,7 @@ export async function stages(binary: string, module: WorkerModule, sampling: Sam
 
   // Replay identical request bytes through the same session and deadlines.
   // Both paths include native scheduling, protobuf decoding and Go execution.
-  const worker = await startWorker(
+  const worker = await startWorker<WorkerClient>(
     binary,
     (native) => {
       const client = protobufClient(module, native);

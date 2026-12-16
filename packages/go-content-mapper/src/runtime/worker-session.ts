@@ -4,10 +4,12 @@ import { isDeepStrictEqual } from "node:util";
 import type { WorkerModule } from "../contract.js";
 import type { WorkerDefaults } from "../settings.js";
 import { compileSignature } from "../types/compile.js";
-import { invokeWorker, protobufClient, withAbort } from "./client.js";
-import { subscription } from "./subscription.js";
+import { invokeWorker, protobufClient, type WorkerClient, type WorkerSession } from "./client.js";
+import { subscription, type Observer } from "./subscription.js";
 import { startWorker } from "./worker-process.js";
-import type { ClientFactory, WorkerClient, WorkerSession } from "./worker-process.js";
+import type { NativeClient } from "../platform/binding.js";
+
+type ClientFactory = (client: NativeClient) => WorkerClient;
 
 type Binary = () => string | Promise<string>;
 type Call = (name: string, args: readonly unknown[]) => Promise<unknown> | AsyncIterableIterator<unknown>;
@@ -17,6 +19,24 @@ type WorkerState =
   | { kind: "idle" }
   | { kind: "session"; ready: Promise<WorkerSession> }
   | { kind: "releasing" | "closed"; done: Promise<void> };
+
+async function withAbort<T>(signal: AbortSignal, run: () => T | Promise<T>): Promise<T> {
+  signal.throwIfAborted();
+  const canceled = Promise.withResolvers<never>();
+  const cancel = () => canceled.reject(signal.reason);
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    return await Promise.race([
+      canceled.promise,
+      Promise.resolve().then(() => {
+        signal.throwIfAborted();
+        return run();
+      }),
+    ]);
+  } finally {
+    signal.removeEventListener("abort", cancel);
+  }
+}
 
 function lifecycle(getBinary: Binary, connect: ClientFactory, native?: string, defaults?: WorkerDefaults) {
   const lifetime = new AbortController();
@@ -85,7 +105,6 @@ function lifecycle(getBinary: Binary, connect: ClientFactory, native?: string, d
   return { start, stop, release, signal };
 }
 
-export type Observer = { signal: AbortSignal; yieldItem: (item: unknown) => Promise<void> };
 type Dispatch = (name: string, args: readonly unknown[], observer?: Observer) => Promise<unknown>;
 
 export function isIterator({ iterator }: WorkerModule["signatures"][number]) {
@@ -95,14 +114,17 @@ export function isIterator({ iterator }: WorkerModule["signatures"][number]) {
 export function bindCalls(module: WorkerModule, dispatch: Dispatch): Call {
   const iterators = new Set(module.signatures.filter(isIterator).map(({ name }) => name));
   return (name, args) => {
+    if (!iterators.has(name)) {
+      return dispatch(name, args);
+    }
+    // A lazy subscription starts at first read. Use the options in effect when
+    // the caller created it, even when next() runs in another async context.
     const settings = options.getStore();
-    return iterators.has(name)
-      ? subscription((signal, yieldItem) =>
-          settings
-            ? options.run(settings, dispatch, name, args, { signal, yieldItem })
-            : options.exit(dispatch, name, args, { signal, yieldItem }),
-        )
-      : dispatch(name, args);
+    return subscription((observer) =>
+      settings
+        ? options.run(settings, dispatch, name, args, observer)
+        : options.exit(dispatch, name, args, observer),
+    );
   };
 }
 

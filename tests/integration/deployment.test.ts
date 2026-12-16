@@ -46,7 +46,17 @@ async function packagedApp(entry: string, workerCount: number) {
   await mkdir(installDirectory);
   await mkdir(inputDirectory);
   await mkdir(emptyPath);
-  const build = runNode([bundleCli, "build", entry, "--out-dir", buildDirectory]);
+  // Only type-check the deployed apps. Other Bazel targets may have left
+  // unrelated TypeScript sources in the shared output directory.
+  const build = runNode([
+    bundleCli,
+    "build",
+    entry,
+    "--project",
+    "tests/fixtures/tsconfig.deployment.json",
+    "--out-dir",
+    buildDirectory,
+  ]);
   expect(build.status, build.stdout + build.stderr).toBe(0);
   const published = await readdir(buildDirectory);
   for (const file of published) {

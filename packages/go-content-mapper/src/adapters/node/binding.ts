@@ -5,7 +5,8 @@ import { analyzeRevision, type RuntimeRevision } from "../../compiler/analyze.js
 import { sourceStampReader } from "../../compiler/sources.js";
 import { buildWorker, type WorkerArtifact } from "../../compiler/worker-build.js";
 import type { RuntimeMetadata } from "../../contract.js";
-import { bindCalls, createWorker, isIterator, type Observer } from "../../runtime/worker-session.js";
+import { bindCalls, createWorker, isIterator } from "../../runtime/worker-session.js";
+import type { Observer } from "../../runtime/subscription.js";
 import { checkConstants } from "./constants.js";
 
 const packages = new Map<string, Revision>();

@@ -9,11 +9,13 @@ import "C"
 import (
 	"container/list"
 	"context"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"unsafe"
+
+	"github.com/miinhho/go-mapper/internal/protocol"
 )
 
 // The worker owns one pair of point-to-point topics. IDs never repeat
@@ -22,24 +24,23 @@ type Bus struct {
 	mu      sync.Mutex
 	report  sync.Mutex
 	handle  *C.gm_bus
-	next    uint64
-	pending map[uint64]chan reply
+	next    atomic.Uint64
+	pending map[uint64]chan delivery
 	queue   list.List
 	server  *Server
 	slots   chan struct{}
 	failure error
 }
 
-type reply struct {
-	code byte
-	data []byte
-	err  error
+type delivery struct {
+	protocol.Reply
+	err error
 }
 
 func OpenBus(name string, server *Server) (*Bus, error) {
 	key := C.CString(name)
 	defer C.free(unsafe.Pointer(key))
-	b := &Bus{pending: make(map[uint64]chan reply), server: server, slots: make(chan struct{}, 4*server.Limit())}
+	b := &Bus{pending: make(map[uint64]chan delivery), server: server, slots: make(chan struct{}, 4*server.Limit())}
 	if status := C.gm_bus_open(key, 1, &b.handle); status != C.GM_OK {
 		return nil, fmt.Errorf("open callback channels: %d", status)
 	}
@@ -58,7 +59,7 @@ func (b *Bus) fail(err error) {
 	b.failure = err
 	b.queue.Init()
 	for id, ch := range b.pending {
-		ch <- reply{err: err}
+		ch <- delivery{err: err}
 		delete(b.pending, id)
 	}
 }
@@ -77,16 +78,16 @@ func (b *Bus) drain() (released bool) {
 			return
 		}
 		frame := unsafe.Slice((*byte)(unsafe.Pointer(data)), int(size))
-		if len(frame) < 8 {
+		id, reply, err := protocol.DecodeReply(frame)
+		if err != nil {
 			C.gm_bus_release(b.handle)
-			b.fail(errors.New("invalid callback reply"))
+			b.fail(err)
 			return
 		}
-		code := frame[7]
-		id := binary.LittleEndian.Uint64(frame) & ((1 << 53) - 1)
 		if ch := b.pending[id]; ch != nil {
 			delete(b.pending, id)
-			ch <- reply{code: code, data: append([]byte(nil), frame[8:]...)}
+			reply.Data = append([]byte(nil), reply.Data...)
+			ch <- delivery{Reply: reply}
 		}
 		C.gm_bus_release(b.handle)
 		released = true
@@ -124,7 +125,7 @@ func (b *Bus) Pump() {
 		// The cancel path keeps a reference to this element until Exchange returns.
 		front.Value = nil
 		if status != C.GM_OK {
-			b.pending[op.id] <- reply{err: fmt.Errorf("publish callback: %d", status)}
+			b.pending[op.id] <- delivery{err: fmt.Errorf("publish callback: %d", status)}
 			delete(b.pending, op.id)
 			continue
 		}
@@ -136,74 +137,48 @@ func (b *Bus) Pump() {
 }
 
 // Exchange transfers a private snapshot. A stalled JS handler retains no loan.
-func (b *Bus) Exchange(ctx context.Context, kind byte, target, ref uint64, encode func(header int) ([]byte, error)) (byte, []byte, error) {
+func (b *Bus) Exchange(ctx context.Context, op protocol.Operation) (protocol.Reply, error) {
 	if err := ctx.Err(); err != nil {
-		return 0, nil, err
+		return protocol.Reply{}, err
 	}
-	// Bound frame allocations as well as published operations. Reentrant
-	// calls must fail promptly when this worker's reverse window is full.
-	select {
-	case b.slots <- struct{}{}:
-		defer func() { <-b.slots }()
-	default:
-		return 0, nil, errors.New("worker busy: callback limit reached")
-	}
-	return b.exchange(ctx, kind, target, ref, encode)
-}
-
-// Report serializes terminal notices independently of user work. A decoder
-// can fail after another callback has taken the last ordinary slot. The
-// receiver acknowledges notices without invoking user code.
-func (b *Bus) Report(ctx context.Context, kind byte, target uint64, encode func(int) ([]byte, error)) (byte, []byte, error) {
-	b.report.Lock()
-	defer b.report.Unlock()
-	return b.exchange(ctx, kind, target, 0, encode)
-}
-
-func (b *Bus) exchange(ctx context.Context, kind byte, target, ref uint64, encode func(int) ([]byte, error)) (byte, []byte, error) {
-	const header = 24
-	var frame []byte
-	if encode == nil {
-		frame = make([]byte, header)
+	if op.Kind == protocol.InvalidListenerResult {
+		// A listener's decoder can fail after another callback has taken the
+		// last slot. The peer acknowledges these notices without running user code.
+		b.report.Lock()
+		defer b.report.Unlock()
 	} else {
-		var err error
-		frame, err = encode(header)
-		if err != nil {
-			return 0, nil, err
+		// Bound allocation and fail promptly on reentrant overload.
+		select {
+		case b.slots <- struct{}{}:
+			defer func() { <-b.slots }()
+		default:
+			return protocol.Reply{}, errors.New("worker busy: callback limit reached")
 		}
-		if len(frame) < header || len(frame) > MaxPayload {
-			return 0, nil, errors.New("invalid callback frame size")
-		}
+	}
+	id := b.next.Add(1)
+	frame, err := op.Encode(id, MaxPayload)
+	if err != nil {
+		return protocol.Reply{}, err
 	}
 	b.mu.Lock()
 	if err := ctx.Err(); err != nil {
 		b.mu.Unlock()
-		return 0, nil, err
+		return protocol.Reply{}, err
 	}
 	if b.failure != nil {
 		err := b.failure
 		b.mu.Unlock()
-		return 0, nil, err
+		return protocol.Reply{}, err
 	}
-	if b.next >= (1<<53)-1 {
-		b.mu.Unlock()
-		return 0, nil, errors.New("callback operation ID exhausted")
-	}
-	b.next++
-	id := b.next
-	done := make(chan reply, 1)
+	done := make(chan delivery, 1)
 	b.pending[id] = done
-
-	binary.LittleEndian.PutUint64(frame, id|uint64(kind)<<56)
-	binary.LittleEndian.PutUint64(frame[8:], target)
-	binary.LittleEndian.PutUint64(frame[16:], ref)
 
 	queued := b.queue.PushBack(operation{id, frame, ctx})
 	b.mu.Unlock()
 	b.server.Wake()
 	select {
 	case r := <-done:
-		return r.code, r.data, r.err
+		return r.Reply, r.err
 	case <-ctx.Done():
 		b.mu.Lock()
 		if b.failure == nil {
@@ -211,6 +186,6 @@ func (b *Bus) exchange(ctx context.Context, kind byte, target, ref uint64, encod
 		}
 		delete(b.pending, id)
 		b.mu.Unlock()
-		return 0, nil, ctx.Err()
+		return protocol.Reply{}, ctx.Err()
 	}
 }

@@ -78,7 +78,7 @@ function echo(kind: "int32" | "string", names = ["Echo"]): WorkerModule {
 function fakeProcesses() {
   const exits: (() => void)[] = [];
   const calls: [number, number][] = [];
-  const stop = vi.fn<processManager.WorkerSession["stop"]>(async () => {});
+  const stop = vi.fn<() => Promise<void>>(async () => {});
   const start = vi.spyOn(processManager, "startWorker").mockImplementation(async (_, connect, exit) => {
     const generation = exits.push(exit);
     const native: NativeClient = {
@@ -305,7 +305,7 @@ function streamGroup(callbackKind = 1) {
     }),
     close: vi.fn<NativeClient["close"]>(),
   };
-  const stop = vi.fn<processManager.WorkerSession["stop"]>(async () => {});
+  const stop = vi.fn<() => Promise<void>>(async () => {});
   vi.spyOn(processManager, "startWorker").mockImplementation(async (_, connect) => ({
     signal: controller.signal,
     startupMs: 0,
@@ -362,6 +362,22 @@ test("a slow subscriber holds its session without prefetching or blocking other 
   expect(native.cancel).not.toHaveBeenCalled();
   await group.releaseIdle();
   expect(stop).toHaveBeenCalledOnce();
+});
+
+test("a lazy subscription keeps the cancellation context from its creation", async () => {
+  const { native, events } = streamGroup();
+  native.first.mockResolvedValue(item(1));
+  const controller = new AbortController();
+  const canceled = withOptions(events, { signal: controller.signal })();
+  const independent = events();
+  const reason = new Error("canceled before reading");
+  controller.abort(reason);
+
+  await expect(canceled.next()).rejects.toBe(reason);
+  expect(native.send).not.toHaveBeenCalled();
+  const read = withOptions(() => independent.next(), { signal: controller.signal });
+  await expect(read()).resolves.toEqual({ done: false, value: 1 });
+  await independent.return?.();
 });
 
 test("breaking iteration cancels only the matching request", async () => {

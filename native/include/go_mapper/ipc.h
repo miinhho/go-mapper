@@ -9,12 +9,6 @@ extern "C" {
 #endif
 
 typedef struct gm_bus gm_bus;
-int gm_bus_open(const char* name, int worker, gm_bus** bus);
-void gm_bus_close(gm_bus* bus);
-int gm_bus_publish(gm_bus* bus, const uint8_t* data, size_t size);
-int gm_bus_receive(gm_bus* bus, const uint8_t** data, size_t* size);
-void gm_bus_release(gm_bus* bus);
-
 typedef struct gm_client gm_client;
 typedef struct gm_server gm_server;
 typedef struct gm_pending gm_pending;
@@ -59,7 +53,27 @@ int gm_server_wait(gm_server* server, uint32_t timeout_ms);
 int gm_client_wait(gm_client* client, uint32_t timeout_ms);
 void gm_server_wake(gm_server* server);
 void gm_client_wake(gm_client* client);
-// Notify the peer after publishing or consuming a reverse-channel message.
+
+// Open one bus per endpoint with the session name. The worker (1) sends
+// operations and receives replies. The client (0) does the reverse.
+// Serialize access to each bus. Close it after the last operation. Closing
+// also releases any outstanding receive buffer.
+int gm_bus_open(const char* name, int worker, gm_bus** bus);
+void gm_bus_close(gm_bus* bus);
+
+// Publish copies 1..GM_MAX_PAYLOAD bytes. GM_OK means the peer queued the
+// message. GM_AGAIN means no subscriber accepted it (absent or full).
+// Retry that message while the session is live, before sending the next one.
+int gm_bus_publish(gm_bus* bus, const uint8_t* data, size_t size);
+
+// GM_AGAIN means the queue is empty. GM_OK borrows one read-only message.
+// Release it before receiving again (otherwise GM_INVALID). Copy any bytes
+// needed beyond release. No other result transfers a buffer.
+int gm_bus_receive(gm_bus* bus, const uint8_t** data, size_t* size);
+void gm_bus_release(gm_bus* bus);
+
+// Bus operations do not signal the peer. Notify it through the matching
+// server or client after publishing or releasing one or more messages.
 void gm_server_notify(gm_server* server);
 void gm_client_notify(gm_client* client);
 

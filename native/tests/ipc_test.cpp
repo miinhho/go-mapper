@@ -344,6 +344,7 @@ TEST_F(Session, ReverseChannelsRetryWithoutOverwritingUnreadMessages) {
     std::unique_ptr<gm_bus, decltype(&gm_bus_close)> worker(endpoint, gm_bus_close);
     ASSERT_EQ(gm_bus_open(name.c_str(), 0, &endpoint), GM_OK);
     std::unique_ptr<gm_bus, decltype(&gm_bus_close)> host(endpoint, gm_bus_close);
+    ASSERT_EQ(gm_bus_receive(host.get(), &data, &size), GM_AGAIN);
     uint8_t next = 0;
     while (next < 100 && gm_bus_publish(worker.get(), &next, 1) == GM_OK) {
         ++next;
@@ -357,9 +358,15 @@ TEST_F(Session, ReverseChannelsRetryWithoutOverwritingUnreadMessages) {
         ASSERT_EQ(gm_bus_receive(host.get(), &data, &size), GM_OK);
         ASSERT_EQ(size, 1u);
         EXPECT_EQ(*data, i);
+        EXPECT_EQ(gm_bus_receive(host.get(), &data, &size), GM_INVALID);
         gm_bus_release(host.get());
     }
-    EXPECT_EQ(gm_bus_publish(worker.get(), &next, 1), GM_OK);
+    ASSERT_EQ(gm_bus_publish(worker.get(), &next, 1), GM_OK);
+    ASSERT_EQ(gm_bus_receive(host.get(), &data, &size), GM_OK);
+    ASSERT_EQ(size, 1u);
+    EXPECT_EQ(*data, next);
+    gm_bus_release(host.get());
+    EXPECT_EQ(gm_bus_receive(host.get(), &data, &size), GM_AGAIN);
     EXPECT_EQ(gm_bus_publish(host.get(), &next, 1), GM_OK);
     gm_client_notify(client);
     ASSERT_EQ(gm_server_wait(server, 100), GM_OK);

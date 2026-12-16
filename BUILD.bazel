@@ -34,6 +34,7 @@ filegroup(
         "//internal/ipc:sources",
         "//internal/mapper:sources",
         "//internal/protobuf:sources",
+        "//internal/protocol:sources",
         "//internal/typescript:sources",
         "//internal/worker:sources",
         "//internal/workergen:sources",

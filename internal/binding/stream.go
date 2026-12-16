@@ -11,16 +11,17 @@ import (
 
 	"github.com/miinhho/go-mapper/internal/codec"
 	"github.com/miinhho/go-mapper/internal/contract"
+	"github.com/miinhho/go-mapper/internal/protocol"
 )
 
 type operation struct {
 	callback        reflect.Type
-	kind            byte
+	kind            protocol.Kind
 	output, reply   protoreflect.MessageDescriptor
 	values, results []codec.Codec
 }
 
-func (o *operation) input() bool   { return o.kind == next || o.kind == nextWithError }
+func (o *operation) input() bool   { return o.kind == protocol.Next || o.kind == protocol.NextWithError }
 func (b *Binding) Streaming() bool { return b.targets != nil }
 
 func validYield(t reflect.Type) bool {
@@ -28,11 +29,11 @@ func validYield(t reflect.Type) bool {
 		(t.NumIn() == 1 || t.NumIn() == 2 && t.In(1) == reflect.TypeFor[error]())
 }
 
-func (b *Binding) compileOutput(callback reflect.Type, fields []contract.Field, index int, kind byte) (*operation, error) {
+func (b *Binding) compileOutput(callback reflect.Type, fields []contract.Field, index int, kind protocol.Kind) (*operation, error) {
 	if callback.Kind() != reflect.Func || callback.IsVariadic() {
 		return nil, fmt.Errorf("expected non-variadic callback")
 	}
-	if kind == yieldItem {
+	if kind == protocol.YieldItem {
 		if !validYield(callback) {
 			return nil, fmt.Errorf("invalid iterator yield signature")
 		}
@@ -54,7 +55,7 @@ func (b *Binding) compileOutput(callback reflect.Type, fields []contract.Field, 
 }
 
 func (o *operation) prepare(args []reflect.Value) (item *dynamicpb.Message, err error) {
-	if o.kind == yieldItem && len(args) == 2 && !args[1].IsNil() {
+	if o.kind == protocol.YieldItem && len(args) == 2 && !args[1].IsNil() {
 		return nil, args[1].Interface().(error)
 	}
 	defer func() {
@@ -73,7 +74,7 @@ func (o *operation) prepare(args []reflect.Value) (item *dynamicpb.Message, err 
 
 // Completion closes admission, then waits for callbacks already in flight.
 type emission struct {
-	exchange Exchange
+	exchange protocol.Exchange
 	targets  protoreflect.List
 	mu       sync.Mutex
 	active   sync.WaitGroup

@@ -9,37 +9,16 @@ import (
 	"google.golang.org/protobuf/types/dynamicpb"
 
 	"github.com/miinhho/go-mapper/internal/binding"
-	"github.com/miinhho/go-mapper/internal/ipc"
 	"github.com/miinhho/go-mapper/internal/protobuf"
+	"github.com/miinhho/go-mapper/internal/protocol"
 )
 
 type dispatcher struct {
-	exchange binding.Exchange
+	exchange protocol.Exchange
 	pump     func()
 	methods  []*binding.Binding
 	decode   proto.UnmarshalOptions
 	encode   proto.MarshalOptions
-}
-
-// The bus admits work before payload allocation. Leave room for its header
-// so the serialized payload can be published without another full copy.
-func reverseExchange(bus *ipc.Bus) binding.Exchange {
-	return func(ctx context.Context, kind byte, target, ref uint64, msg proto.Message) (byte, []byte, error) {
-		if msg == nil {
-			return bus.Exchange(ctx, kind, target, ref, nil)
-		}
-		encode := func(header int) ([]byte, error) {
-			size := proto.Size(msg)
-			if size > ipc.MaxPayload-header {
-				return nil, errors.New("callback payload too large")
-			}
-			return (proto.MarshalOptions{UseCachedSize: true}).MarshalAppend(make([]byte, header, header+size), msg)
-		}
-		if kind == binding.InvalidListenerResult {
-			return bus.Report(ctx, kind, target, encode)
-		}
-		return bus.Exchange(ctx, kind, target, ref, encode)
-	}
 }
 
 // Package keeps each descriptor in its own namespace. The position in the

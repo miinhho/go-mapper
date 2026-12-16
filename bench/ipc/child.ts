@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { invokeWorker } from "../../packages/go-content-mapper/dist/runtime/client.js";
+import { invokeWorker, type WorkerClient } from "../../packages/go-content-mapper/dist/runtime/client.js";
 import { startWorker } from "../../packages/go-content-mapper/dist/runtime/worker-process.js";
 
 // Fresh Node and peer processes keep the clocks, warmup and trace files independent.
@@ -13,7 +13,7 @@ const rows: bigint[][] = [];
 let submitted = 0n;
 let returned = 0n;
 let resumed = 0n;
-const session = await startWorker(
+const session = await startWorker<WorkerClient>(
   binary,
   (client) => async (_name, _args, signal) => {
     submitted = now();

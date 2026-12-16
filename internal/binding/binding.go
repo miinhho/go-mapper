@@ -11,6 +11,7 @@ import (
 
 	"github.com/miinhho/go-mapper/internal/codec"
 	"github.com/miinhho/go-mapper/internal/contract"
+	"github.com/miinhho/go-mapper/internal/protocol"
 )
 
 type Function struct {
@@ -66,7 +67,7 @@ func (fn Function) Compile(method protoreflect.MethodDescriptor) (*Binding, erro
 			b.params[i].callback, err = b.compileInput(typ, i, param)
 
 		case "callback":
-			b.params[i].callback, err = b.compileOutput(typ, param.Fields, i, invoke)
+			b.params[i].callback, err = b.compileOutput(typ, param.Fields, i, protocol.Invoke)
 			if err == nil {
 				err = b.params[i].callback.compileReply(b.input, i, param, typ)
 			}
@@ -94,7 +95,7 @@ func (fn Function) Compile(method protoreflect.MethodDescriptor) (*Binding, erro
 			return nil, fmt.Errorf("expected iterator")
 		}
 		var err error
-		b.iterator, err = b.compileOutput(t.Out(0).In(0), []contract.Field{{Value: *fn.Iterator}}, len(fn.Params), yieldItem)
+		b.iterator, err = b.compileOutput(t.Out(0).In(0), []contract.Field{{Value: *fn.Iterator}}, len(fn.Params), protocol.YieldItem)
 		if err != nil {
 			return nil, fmt.Errorf("iterator: %w", err)
 		}
@@ -166,7 +167,7 @@ func (e ArgumentError) Unwrap() error { return e.error }
 
 // Invoke consumes a freshly decoded request. Its byte fields must be exclusive
 // to this call because the target can modify or retain them after returning.
-func (b *Binding) Invoke(ctx context.Context, input protoreflect.Message, exchange Exchange) (*dynamicpb.Message, error) {
+func (b *Binding) Invoke(ctx context.Context, input protoreflect.Message, exchange protocol.Exchange) (*dynamicpb.Message, error) {
 	if input == nil || input.Descriptor() != b.input {
 		return nil, ArgumentError{fmt.Errorf("unexpected input message")}
 	}
@@ -177,7 +178,7 @@ func (b *Binding) Invoke(ctx context.Context, input protoreflect.Message, exchan
 			return nil, ArgumentError{fmt.Errorf("missing operation exchange or context")}
 		}
 		targets := input.Get(b.targets).List()
-		if targets.Len() != len(b.params)+1 || (b.iterator != nil && (targets.Get(len(b.params)).Uint() == 0 || targets.Get(len(b.params)).Uint() >= retained)) {
+		if targets.Len() != len(b.params)+1 || (b.iterator != nil && !protocol.Target(targets.Get(len(b.params)).Uint()).Valid(protocol.YieldItem)) {
 			return nil, ArgumentError{fmt.Errorf("invalid callback targets")}
 		}
 		var cancel context.CancelFunc
@@ -195,8 +196,8 @@ func (b *Binding) Invoke(ctx context.Context, input protoreflect.Message, exchan
 	for i, param := range b.params {
 		index := i + b.paramOffset
 		if param.callback != nil {
-			id := stream.targets.Get(i).Uint()
-			if id == 0 || id >= 1<<53 || (id >= retained && param.callback.input()) {
+			id := protocol.Target(stream.targets.Get(i).Uint())
+			if !id.Valid(param.callback.kind) {
 				return nil, ArgumentError{fmt.Errorf("invalid callback target %d", i)}
 			}
 			args[index] = stream.callback(param.callback, id)
@@ -250,7 +251,7 @@ func (b *Binding) callTarget(args []reflect.Value, stream *emission) (results []
 		if results[0].IsNil() {
 			return nil, ResultError{fmt.Errorf("nil iterator")}
 		}
-		results[0].Call([]reflect.Value{stream.callback(b.iterator, stream.targets.Get(len(b.params)).Uint())})
+		results[0].Call([]reflect.Value{stream.callback(b.iterator, protocol.Target(stream.targets.Get(len(b.params)).Uint()))})
 	}
 	return results, nil
 }

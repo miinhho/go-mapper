@@ -1,6 +1,13 @@
 import { getEventListeners } from "node:events";
 import { afterEach, expect, test, vi } from "vitest";
 import type { NativeClient } from "../../packages/go-content-mapper/src/platform/binding.js";
+import {
+  decodeOperation,
+  encodeReply,
+  Kind,
+  Status,
+  targetID,
+} from "../../packages/go-content-mapper/src/runtime/protocol.js";
 import { Failure, routerFor, type Target } from "../../packages/go-content-mapper/src/runtime/router.js";
 
 afterEach(() => {
@@ -64,7 +71,13 @@ test("listener replies retain the full operation ID and distinguish errors from 
     .mockRejectedValueOnce(Failure.end());
   await deliver(id, 2n ** 53n - 1n);
   await deliver(other, 2n);
-  expect(target.run).toHaveBeenCalledWith(5, 17, Buffer.from([9]));
+  expect(target.run).toHaveBeenCalledWith({
+    id: Number.MAX_SAFE_INTEGER,
+    target: id,
+    kind: 5,
+    iteration: 17,
+    data: Buffer.from([9]),
+  });
   expect(native.publish.mock.calls).toEqual([
     [Buffer.from([255, 255, 255, 255, 255, 255, 31, 1, ...Buffer.from("retry")])],
     [Buffer.from([2, 0, 0, 0, 0, 0, 0, 2])],
@@ -206,4 +219,43 @@ test("worker exit cancels a listener wait without publishing to the closed chann
   await vi.advanceTimersByTimeAsync(0);
   expect(native.publish).not.toHaveBeenCalled();
   expect(vi.getTimerCount()).toBe(0);
+});
+
+// The same frames are checked in internal/protocol/protocol_test.go.
+test("Go and Node preserve the full reverse operation and reply headers", () => {
+  const frame = Buffer.from([
+    255, 255, 255, 255, 255, 255, 31, 6, 0x34, 0x12, 0, 0, 0, 0, 0, 0, 0x78, 0x56, 0, 0, 0, 0, 0, 0,
+  ]);
+  expect(decodeOperation(frame)).toEqual({
+    id: Number.MAX_SAFE_INTEGER,
+    kind: Kind.NextWithError,
+    target: 0x1234,
+    iteration: 0x5678,
+    data: Buffer.alloc(0),
+  });
+  for (const [code, status] of [Status.OK, Status.UserError, Status.End, Status.FatalError].entries()) {
+    const reply = encodeReply({ id: 2 ** 52 + 0x1234, target: 1 }, status, Buffer.from([8, 7]));
+    expect(reply.frame).toEqual(Buffer.from([0x34, 0x12, 0, 0, 0, 0, 0x10, code, 8, 7]));
+  }
+  expect(targetID(2 ** 52 - 1, true)).toBe(Number.MAX_SAFE_INTEGER);
+  expect(() => targetID(2 ** 52, false)).toThrow("Callback ID exhausted");
+  const notice = Buffer.alloc(24);
+  notice.writeBigUInt64LE(1n);
+  notice[7] = 7;
+  notice.writeBigUInt64LE(BigInt(targetID(1, true)), 8);
+  expect(decodeOperation(notice).kind).toBe(Kind.InvalidListenerResult);
+  for (const kind of [0, 8]) {
+    notice[7] = kind;
+    expect(() => decodeOperation(notice)).toThrow("Invalid worker operation");
+  }
+  for (const offset of [0, 8]) {
+    const invalid = Buffer.from(frame);
+    invalid.fill(0, offset, offset + 7);
+    expect(() => decodeOperation(invalid)).toThrow("Invalid worker operation");
+  }
+  for (const offset of [6, 14, 22]) {
+    const invalid = Buffer.from(frame);
+    invalid[offset] = 32;
+    expect(() => decodeOperation(invalid)).toThrow("Invalid worker operation");
+  }
 });

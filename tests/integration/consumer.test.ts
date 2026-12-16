@@ -3,6 +3,21 @@ import { join } from "node:path";
 import { expect, test } from "vitest";
 import { consumer } from "../support/consumer.js";
 
+test("the packed runtime exposes only the binding used by generated imports", async () => {
+  const { put, run, tsc } = await consumer();
+  await put(
+    "src/api.ts",
+    `import { strictEqual } from "node:assert";
+import * as runtime from "go-content-mapper/runtime";
+strictEqual(typeof runtime.bindPrebuilt, "function");
+// @ts-expect-error The esbuild adapter resolves the bundled binding internally.
+runtime.bindBundled;
+console.log(Object.keys(runtime).join(","));`,
+  );
+  tsc("--noEmit");
+  expect(run(["src/api.ts"])).toBe("bindPrebuilt");
+});
+
 test("the packed mapper uses the native analyzer and falls back on other hosts", async () => {
   const { directory, put, tsc } = await consumer();
   await put("src/api.go", "package api\nfunc Value() int32 { return 42 }\n");

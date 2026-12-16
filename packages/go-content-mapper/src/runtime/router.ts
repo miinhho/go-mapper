@@ -1,5 +1,15 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { NativeClient } from "../platform/binding.js";
+import {
+  decodeOperation,
+  encodeReply,
+  isListener,
+  targetID,
+  Status,
+  replyHeaderSize,
+  type Operation,
+  type Reply,
+} from "./protocol.js";
 import { options } from "./options.js";
 
 // Async tasks may outlive a callback. Only nested calls made while the
@@ -20,29 +30,23 @@ export function routerFor(native: NativeClient, worker: AbortSignal, stop: () =>
 
 export type Target = {
   refresh?: () => void;
-  run: (kind: number, ref: number, data: Buffer) => Promise<Uint8Array | undefined>;
+  run: (operation: Operation) => Promise<Uint8Array | undefined>;
   abort: (error: unknown) => void;
   timeout: number | false;
   signal: AbortSignal;
 };
 const sessions = new WeakMap<NativeClient, Router>();
-// Bit 52 of the target ID selects a listener lifetime. Operation IDs use all 53 bits.
-const retained = 2 ** 52;
 
-const OK = 0,
-  USER_ERROR = 1,
-  END = 2,
-  FATAL = 3;
 export class Failure {
   static end() {
-    return new Failure(undefined, END);
+    return new Failure(undefined, Status.End);
   }
   static rejected(error: unknown, recoverable: boolean) {
-    return new Failure(error, recoverable ? USER_ERROR : FATAL);
+    return new Failure(error, recoverable ? Status.UserError : Status.FatalError);
   }
   private constructor(
     readonly error: unknown,
-    readonly status: number,
+    readonly status: Status,
   ) {}
 }
 
@@ -50,7 +54,7 @@ class Router {
   private next = 0;
   private listeners = 0;
   private targets = new Map<number, Target>();
-  private replies: { frame: Buffer; id: number }[] = [];
+  private replies: Reply[] = [];
   private retry?: NodeJS.Timeout;
   private failed = false;
   // Native holds a weak reference while no listeners are registered.
@@ -75,10 +79,7 @@ class Router {
     if (this.failed) {
       throw new Error("Go operation channel has failed");
     }
-    if (this.next >= retained - 1) {
-      throw new Error("Callback ID exhausted");
-    }
-    const id = ++this.next + (keep ? retained : 0);
+    const id = targetID(++this.next, keep);
     if (keep) {
       if (!this.listeners) {
         this.native.keepAlive(true);
@@ -89,35 +90,34 @@ class Router {
     return id;
   }
   remove(id: number) {
-    if (this.targets.delete(id) && id >= retained && --this.listeners === 0 && !this.worker.aborted) {
+    if (this.targets.delete(id) && isListener(id) && --this.listeners === 0 && !this.worker.aborted) {
       this.native.keepAlive(false);
     }
   }
   private flush() {
     while (this.replies.length) {
       const reply = this.replies[0];
-      const target = this.targets.get(reply.id);
+      const target = this.targets.get(reply.target);
       // An abandoned call no longer has a Go waiter. Detached listeners
       // still need a terminal reply, even if close() won the race.
-      if (!target && reply.id < retained) {
+      if (!target && !isListener(reply.target)) {
         this.replies.shift();
         continue;
       }
-      if (!target && reply.frame[7] !== FATAL) {
-        reply.frame = Buffer.from(reply.frame.subarray(0, 8));
-        reply.frame[7] = FATAL;
+      if (!target && reply.status !== Status.FatalError) {
+        this.replies[0] = encodeReply(reply, Status.FatalError);
+        continue;
       }
       let sent = false;
       try {
         sent = this.native.publish(reply.frame);
       } catch (error) {
-        if (reply.frame.length <= 8) {
+        if (reply.frame.length <= replyHeaderSize) {
           throw error;
         }
         // A large reply can exceed the available shared memory. A terminal
         // header still lets Go release its wait without affecting other calls.
-        reply.frame = Buffer.from(reply.frame.subarray(0, 8));
-        reply.frame[7] = FATAL;
+        this.replies[0] = encodeReply(reply, Status.FatalError);
         if (target && !target.signal.aborted) {
           target.abort(error);
         }
@@ -158,22 +158,15 @@ class Router {
         if (!frame) {
           break;
         }
-        if (frame.length < 24) {
-          throw new Error("Invalid worker operation");
-        }
-        void this.dispatch(frame).catch((error) => this.fail(error));
+        void this.dispatch(decodeOperation(frame)).catch((error) => this.fail(error));
       }
     } catch (error) {
       this.fail(error);
     }
   }
-  private async dispatch(frame: Buffer) {
-    const kind = frame[7];
-    const header = Buffer.from(frame.subarray(0, 8));
-    const id = Number(frame.readBigUInt64LE(8));
-    const ref = Number(frame.readBigUInt64LE(16));
-    const target = this.targets.get(id);
-    let status = OK,
+  private async dispatch(operation: Operation) {
+    const target = this.targets.get(operation.target);
+    let status: Status = Status.OK,
       data: Uint8Array | undefined;
     let timer: NodeJS.Timeout | undefined;
     const context: { native?: NativeClient } = { native: this.native };
@@ -192,21 +185,19 @@ class Router {
         );
       }
       target.refresh?.();
-      const result = Promise.resolve().then(() =>
-        current.run(context, target.run, kind, ref, frame.subarray(24)),
-      );
+      const result = Promise.resolve().then(() => current.run(context, target.run, operation));
       data = await Promise.race([result, timeout.promise]);
     } catch (reason) {
       const err = reason instanceof Failure ? reason.error : reason;
-      status = reason instanceof Failure ? reason.status : FATAL;
-      if (status !== END) {
+      status = reason instanceof Failure ? reason.status : Status.FatalError;
+      if (status !== Status.End) {
         try {
           data = Buffer.from(err instanceof Error ? err.message : String(err));
         } catch {
           data = Buffer.from("Callback failed");
         }
       }
-      if (status === FATAL && !target?.signal.aborted) {
+      if (status === Status.FatalError && !target?.signal.aborted) {
         target?.abort(err);
       }
     } finally {
@@ -217,11 +208,10 @@ class Router {
       }
       target?.signal.removeEventListener("abort", cancel);
     }
-    if (this.failed || this.worker.aborted || (target?.signal.aborted && id < retained)) {
+    if (this.failed || this.worker.aborted || (target?.signal.aborted && !isListener(operation.target))) {
       return;
     }
-    header[7] = status;
-    this.replies.push({ frame: data ? Buffer.concat([header, data]) : header, id });
+    this.replies.push(encodeReply(operation, status, data));
     if (!this.retry) {
       this.flush();
     }

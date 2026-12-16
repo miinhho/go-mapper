@@ -2,7 +2,8 @@ import { StringValueSchema } from "@bufbuild/protobuf/wkt";
 import { create, fromBinary, toBinary, type DescMethod } from "@bufbuild/protobuf";
 import type { NativeClient } from "../platform/binding.js";
 import type { OperationSpec as Spec } from "../types/compile.js";
-import type { Observer } from "./worker-session.js";
+import type { Observer } from "./subscription.js";
+import { Kind } from "./protocol.js";
 import { lifetime, type Lifetime } from "./options.js";
 import { Failure, routerFor, type Target } from "./router.js";
 
@@ -62,16 +63,7 @@ export interface Scope extends Consumer {
   refresh: () => void;
 }
 
-// Request kinds defined by internal/binding/remote.go.
-const INVOKE = 1,
-  NEXT = 2,
-  CLOSE = 3,
-  YIELD = 4,
-  INVOKE_WITH_ERROR = 5,
-  NEXT_WITH_ERROR = 6,
-  INVALID_LISTENER_RESULT = 7;
-
-function encodeReply(method: DescMethod, spec: Spec) {
+function replyEncoder(method: DescMethod, spec: Spec) {
   const { encode } = spec;
   if (!encode) {
     return () => undefined;
@@ -93,7 +85,7 @@ function discard(iterator: AsyncIterator<unknown>) {
 function iteratorHandler(
   source: AsyncIterable<unknown>,
   signal: AbortSignal,
-  encode: ReturnType<typeof encodeReply>,
+  encode: ReturnType<typeof replyEncoder>,
 ): Target["run"] {
   // A Go sequence may be ranged more than once, including by concurrent goroutines.
   const iterators = new Map<number, AsyncIterator<unknown>>();
@@ -107,15 +99,15 @@ function iteratorHandler(
     },
     { once: true },
   );
-  return async (kind, ref) => {
+  return async ({ kind, iteration: ref }) => {
     signal.throwIfAborted();
     let iterator = iterators.get(ref);
-    if (kind === CLOSE) {
+    if (kind === Kind.CloseIterator) {
       iterators.delete(ref);
       await iterator?.return?.();
       return;
     }
-    if (kind !== NEXT && kind !== NEXT_WITH_ERROR) {
+    if (kind !== Kind.Next && kind !== Kind.NextWithError) {
       throw new Error("Unexpected iterator operation");
     }
     let item: IteratorResult<unknown>;
@@ -129,7 +121,7 @@ function iteratorHandler(
       if (iterator && iterators.delete(ref)) {
         discard(iterator);
       }
-      throw Failure.rejected(error, kind === NEXT_WITH_ERROR);
+      throw Failure.rejected(error, kind === Kind.NextWithError);
     }
     signal.throwIfAborted();
     if (!item || typeof item !== "object") {
@@ -154,14 +146,16 @@ function callbackHandler(
   if (!output) {
     throw new Error("Missing stream output schema");
   }
-  const encode = encodeReply(method, spec);
+  const encode = replyEncoder(method, spec);
   const readOptions = { recursionLimit: 3 * maxDepth + 2 };
-  return async (kind, _, data) => {
+  return async ({ kind, data }) => {
     signal.throwIfAborted();
-    if (kind === INVALID_LISTENER_RESULT) {
+    if (kind === Kind.InvalidListenerResult) {
       throw new TypeError(fromBinary(StringValueSchema, data).value);
     }
-    if (spec.kind === "yield" ? kind !== YIELD : kind !== INVOKE && kind !== INVOKE_WITH_ERROR) {
+    if (
+      spec.kind === "yield" ? kind !== Kind.YieldItem : kind !== Kind.Invoke && kind !== Kind.InvokeWithError
+    ) {
       throw new Error("Unexpected callback operation");
     }
     const args = spec.decode(fromBinary(output, data, readOptions));
@@ -169,7 +163,7 @@ function callbackHandler(
     try {
       value = await callback(...args);
     } catch (error) {
-      throw Failure.rejected(error, kind === INVOKE_WITH_ERROR);
+      throw Failure.rejected(error, kind === Kind.InvokeWithError);
     }
     signal.throwIfAborted();
     return encode(value);
@@ -225,7 +219,7 @@ export function bindOperations(
       const { index } = binding.spec;
       let run: Target["run"];
       if ("source" in binding) {
-        run = iteratorHandler(binding.source, active, encodeReply(method, binding.spec));
+        run = iteratorHandler(binding.source, active, replyEncoder(method, binding.spec));
       } else {
         const { spec, callback, owner } = binding;
         if (owner) {

@@ -13,6 +13,7 @@ import (
 	"github.com/miinhho/go-mapper/internal/contract"
 	"github.com/miinhho/go-mapper/internal/ipc"
 	"github.com/miinhho/go-mapper/internal/protobuf"
+	"github.com/miinhho/go-mapper/internal/protocol"
 )
 
 type streamRequest struct {
@@ -25,7 +26,7 @@ func (r *streamRequest) Commit(code uint32) error {
 	return r.commitErr
 }
 
-func startStream(t *testing.T, sig contract.Signature, target any, exchange binding.Exchange) (*calls, *ipc.Request) {
+func startStream(t *testing.T, sig contract.Signature, target any, exchange protocol.Exchange) (*calls, *ipc.Request) {
 	t.Helper()
 	schema, err := protobuf.Schema([]contract.Signature{sig})
 	if err != nil {
@@ -86,13 +87,13 @@ func TestStreamSnapshotsReusedBufferAndRetriesFinalResult(t *testing.T) {
 				buf[0]++
 			}
 		}
-	}, func(_ context.Context, _ byte, _, _ uint64, message proto.Message) (byte, []byte, error) {
-		payload, err := proto.Marshal(message)
+	}, func(_ context.Context, op protocol.Operation) (protocol.Reply, error) {
+		payload, err := proto.Marshal(op.Payload)
 		if err != nil {
-			return 0, nil, err
+			return protocol.Reply{}, err
 		}
 		items = append(items, payload)
-		return 0, nil, nil
+		return protocol.Reply{}, nil
 	})
 	last := nextFrame(t, c)
 	if last.output == nil || len(items) != 64 {
@@ -122,10 +123,10 @@ func TestDisconnectDuringYield(t *testing.T) {
 		return func(yield func(int32) bool) {
 			stopped <- !yield(1) && ctx.Err() != nil
 		}
-	}, func(ctx context.Context, _ byte, _, _ uint64, _ proto.Message) (byte, []byte, error) {
+	}, func(ctx context.Context, _ protocol.Operation) (protocol.Reply, error) {
 		close(started)
 		<-ctx.Done()
-		return 0, nil, ctx.Err()
+		return protocol.Reply{}, ctx.Err()
 	})
 	<-started
 	c.release(req)
@@ -146,13 +147,13 @@ func TestProgressAndResultUseSeparateFrames(t *testing.T) {
 		start()
 		report(7)
 		return 8
-	}, func(_ context.Context, _ byte, _, _ uint64, message proto.Message) (byte, []byte, error) {
-		payload, err := proto.Marshal(message)
+	}, func(_ context.Context, op protocol.Operation) (protocol.Reply, error) {
+		payload, err := proto.Marshal(op.Payload)
 		if err != nil {
-			return 0, nil, err
+			return protocol.Reply{}, err
 		}
 		frames = append(frames, payload)
-		return 0, nil, nil
+		return protocol.Reply{}, nil
 	})
 	out := new(streamRequest)
 	if err := c.send(nextFrame(t, c), out); err != nil || out.code != 0 || !bytes.Equal(out.loan, []byte{8, 8}) || len(frames) != 2 || !bytes.Equal(frames[0], nil) || !bytes.Equal(frames[1], []byte{8, 7}) {

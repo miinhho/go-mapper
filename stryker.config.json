@@ -10,6 +10,7 @@
     "packages/go-content-mapper/src/types/validation.ts",
     "packages/go-content-mapper/src/settings.ts",
     "packages/go-content-mapper/src/runtime/options.ts",
+    "packages/go-content-mapper/src/runtime/protocol.ts",
     "packages/go-content-mapper/src/runtime/router.ts",
     "packages/go-content-mapper/src/runtime/subscription.ts",
     "bench/core/measure.ts"

@@ -25,6 +25,7 @@ components:
   schema: { in: internal/protobuf }
   codec: { in: internal/codec }
   binding: { in: internal/binding }
+  protocol: { in: internal/protocol }
   ipc: { in: internal/ipc }
   worker: { in: internal/worker }
 
@@ -48,10 +49,13 @@ deps:
     mayDependOn: [contract, schema]
     canUse: [protobuf]
   binding:
-    mayDependOn: [contract, codec]
+    mayDependOn: [contract, codec, protocol]
+    canUse: [protobuf]
+  protocol:
     canUse: [protobuf]
   ipc:
+    mayDependOn: [protocol]
     canUse: [cgo]
   worker:
-    mayDependOn: [binding, schema, ipc]
+    mayDependOn: [binding, schema, ipc, protocol]
     canUse: [protobuf, cgo]

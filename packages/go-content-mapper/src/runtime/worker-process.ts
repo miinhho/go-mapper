@@ -5,18 +5,12 @@ import { openClient, type NativeClient } from "../platform/binding.js";
 import { nativeDirectory } from "../platform/platform.js";
 import { openControl, serviceName } from "./worker-control.js";
 
-export type WorkerClient = (
-  name: string,
-  args: Record<string, unknown>,
-  signal: AbortSignal,
-  scope?: import("./operations.js").Scope,
-) => Promise<unknown>;
-export type ClientFactory = (client: NativeClient) => WorkerClient;
-
-export interface WorkerSession {
+// The factory is part of startup so synchronous setup failures and timeouts
+// clean up the child before another caller can start a replacement.
+export interface WorkerProcess<Send> {
   pid?: number;
   signal: AbortSignal;
-  send: WorkerClient;
+  send: Send;
   stop(): Promise<void>;
   startupMs: number;
   callTimeoutMs: number;
@@ -89,14 +83,14 @@ function watchStartup(controller: AbortController, timeoutMs: number, closing?: 
   };
 }
 
-export async function startWorker(
+export async function startWorker<Send>(
   binary: string,
-  createClient: ClientFactory,
+  createClient: (client: NativeClient) => Send,
   onExit: () => void,
   native = nativeDirectory(),
   defaults?: WorkerDefaults,
   closing?: AbortSignal,
-): Promise<WorkerSession> {
+): Promise<WorkerProcess<Send>> {
   const settings = resolveWorkerSettings(defaults);
   const service = serviceName();
   const controller = new AbortController();

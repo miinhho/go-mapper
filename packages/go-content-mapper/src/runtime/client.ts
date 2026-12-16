@@ -1,11 +1,20 @@
-import { bindOperations, type Consumer } from "./operations.js";
+import { bindOperations, type Consumer, type Scope } from "./operations.js";
 import { isReentrant } from "./router.js";
 import { options } from "./options.js";
 import { create, createFileRegistry, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { FileDescriptorProtoSchema, file_google_protobuf_struct } from "@bufbuild/protobuf/wkt";
 import type { WorkerModule } from "../contract.js";
 import type { NativeClient } from "../platform/binding.js";
-import type { WorkerClient, WorkerSession } from "./worker-process.js";
+import type { WorkerProcess } from "./worker-process.js";
+
+export type WorkerClient = (
+  name: string,
+  args: Record<string, unknown>,
+  signal: AbortSignal,
+  scope?: Scope,
+) => Promise<unknown>;
+
+export type WorkerSession = WorkerProcess<WorkerClient>;
 
 export function protobufClient(module: WorkerModule, native: NativeClient, offset = 0): WorkerClient {
   const descriptor = fromBinary(FileDescriptorProtoSchema, Buffer.from(module.schema, "base64"));
@@ -69,24 +78,6 @@ export function protobufClient(module: WorkerModule, native: NativeClient, offse
       bindings?.release(success);
     }
   };
-}
-
-export async function withAbort<T>(signal: AbortSignal, run: () => T | Promise<T>): Promise<T> {
-  signal.throwIfAborted();
-  const canceled = Promise.withResolvers<never>();
-  const cancel = () => canceled.reject(signal.reason);
-  signal.addEventListener("abort", cancel, { once: true });
-  try {
-    return await Promise.race([
-      canceled.promise,
-      Promise.resolve().then(() => {
-        signal.throwIfAborted();
-        return run();
-      }),
-    ]);
-  } finally {
-    signal.removeEventListener("abort", cancel);
-  }
 }
 
 export async function invokeWorker(

@@ -8,32 +8,15 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"github.com/miinhho/go-mapper/internal/codec"
-	"github.com/miinhho/go-mapper/internal/contract"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/dynamicpb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
-)
 
-type Exchange func(context.Context, byte, uint64, uint64, proto.Message) (byte, []byte, error)
-
-const (
-	invoke byte = iota + 1
-	next
-	closeIterator
-	yieldItem
-	invokeWithError
-	nextWithError
-	InvalidListenerResult
+	"github.com/miinhho/go-mapper/internal/codec"
+	"github.com/miinhho/go-mapper/internal/contract"
+	"github.com/miinhho/go-mapper/internal/protocol"
 )
-const (
-	okReply byte = iota
-	userError
-	end
-	fatalError
-)
-const retained = 1 << 52
 
 func (b *Binding) compileInput(t reflect.Type, i int, p contract.Value) (*operation, error) {
 	if t.Kind() != reflect.Func || t.NumIn() != 1 || t.NumOut() != 0 || p.Element == nil {
@@ -43,9 +26,9 @@ func (b *Binding) compileInput(t reflect.Type, i int, p contract.Value) (*operat
 	if !validYield(y) {
 		return nil, errors.New("invalid iterator yield")
 	}
-	o := &operation{kind: next, callback: t}
+	o := &operation{kind: protocol.Next, callback: t}
 	if y.NumIn() == 2 {
-		o.kind = nextWithError
+		o.kind = protocol.NextWithError
 	}
 	o.reply = b.input.Messages().ByName(protoreflect.Name(fmt.Sprintf("Reply%d", i)))
 	if o.reply == nil || o.reply.Fields().Len() != 1 {
@@ -61,7 +44,7 @@ func (o *operation) compileReply(input protoreflect.MessageDescriptor, i int, p 
 	n := t.NumOut()
 	if n > 0 && t.Out(n-1) == reflect.TypeFor[error]() {
 		n--
-		o.kind = invokeWithError
+		o.kind = protocol.InvokeWithError
 	}
 	if n == 0 && p.Element == nil {
 		return nil
@@ -136,14 +119,14 @@ func (o *operation) rejected(err error) []reflect.Value {
 	for i := range results {
 		results[i] = reflect.Zero(o.callback.Out(i))
 	}
-	if o.kind == invokeWithError {
+	if o.kind == protocol.InvokeWithError {
 		results[len(results)-1] = reflect.ValueOf(err)
 	}
 	return results
 }
 
-func (e *emission) callback(o *operation, target uint64) reflect.Value {
-	if target >= retained {
+func (e *emission) callback(o *operation, target protocol.Target) reflect.Value {
+	if target.Listener() {
 		// A listener cannot keep its registration call or its arguments alive.
 		e = &emission{ctx: context.Background(), exchange: e.exchange}
 	}
@@ -160,7 +143,7 @@ func (e *emission) callback(o *operation, target uint64) reflect.Value {
 		results, err := e.send(o, target, args)
 		if err != nil {
 			// A listener survives local encoding and capacity failures.
-			if target < retained {
+			if !target.Listener() {
 				e.fail(err)
 			}
 			return o.rejected(err)
@@ -169,7 +152,7 @@ func (e *emission) callback(o *operation, target uint64) reflect.Value {
 	})
 }
 
-func (e *emission) send(o *operation, target uint64, args []reflect.Value) ([]reflect.Value, error) {
+func (e *emission) send(o *operation, target protocol.Target, args []reflect.Value) ([]reflect.Value, error) {
 	msg, err := o.prepare(args)
 	if err != nil {
 		return nil, err
@@ -178,50 +161,50 @@ func (e *emission) send(o *operation, target uint64, args []reflect.Value) ([]re
 	if err = e.ctx.Err(); err != nil {
 		return nil, err
 	}
-	status, data, err := e.exchange(e.ctx, o.kind, target, 0, msg)
+	reply, err := e.exchange(e.ctx, protocol.Operation{Kind: o.kind, Target: target, Payload: msg})
 	if err != nil {
 		return nil, err
 	}
 	if err = e.ctx.Err(); err != nil {
 		return nil, err
 	}
-	if status != okReply {
-		err = errors.New(string(data))
-		if status == userError && o.kind == invokeWithError {
+	if reply.Status != protocol.OK {
+		err = errors.New(string(reply.Data))
+		if reply.Status == protocol.UserError && o.kind == protocol.InvokeWithError {
 			return o.rejected(err), nil
 		}
-		if status == fatalError && target >= retained {
+		if reply.Status == protocol.FatalError && target.Listener() {
 			e.fail(err)
 		}
 		return nil, err
 	}
-	if o.kind == yieldItem {
+	if o.kind == protocol.YieldItem {
 		return []reflect.Value{reflect.ValueOf(true)}, nil
 	}
 	results := make([]reflect.Value, o.callback.NumOut())
-	if o.kind == invokeWithError {
+	if o.kind == protocol.InvokeWithError {
 		results[len(results)-1] = reflect.Zero(reflect.TypeFor[error]())
 	}
-	err = o.decode(data, results)
+	err = o.decode(reply.Data, results)
 	// A custom Go decoder can reject a value after TypeScript has accepted
 	// it. Only detached callbacks lack an outer call to carry this error.
-	if err != nil && target >= retained {
+	if err != nil && target.Listener() {
 		// Custom errors need not be valid UTF-8 or fit into a single frame.
 		detail := fmt.Sprint(err)
 		if len(detail) > 4096 {
 			detail = detail[:4096] + "…"
 		}
-		status, _, notifyErr := e.exchange(e.ctx, InvalidListenerResult, target, 0, wrapperspb.String(strings.ToValidUTF8(detail, "�")))
-		if notifyErr == nil && status == fatalError {
+		notice, notifyErr := e.exchange(e.ctx, protocol.Operation{Kind: protocol.InvalidListenerResult, Target: target, Payload: wrapperspb.String(strings.ToValidUTF8(detail, "�"))})
+		if notifyErr == nil && notice.Status == protocol.FatalError {
 			e.fail(err)
 		}
 	}
 	return results, err
 }
 
-func (e *emission) consume(o *operation, target, ref uint64, yield reflect.Value) {
+func (e *emission) consume(o *operation, target protocol.Target, ref uint64, yield reflect.Value) {
 	for e.ctx.Err() == nil {
-		status, data, err := e.exchange(e.ctx, o.kind, target, ref, nil)
+		reply, err := e.exchange(e.ctx, protocol.Operation{Kind: o.kind, Target: target, Iteration: ref})
 		if err != nil {
 			e.fail(err)
 			return
@@ -230,35 +213,35 @@ func (e *emission) consume(o *operation, target, ref uint64, yield reflect.Value
 			return
 		}
 		args := []reflect.Value{reflect.Zero(yield.Type().In(0))}
-		if o.kind == nextWithError {
+		if o.kind == protocol.NextWithError {
 			args = append(args, reflect.Zero(yield.Type().In(1)))
 		}
-		switch status {
-		case end:
+		switch reply.Status {
+		case protocol.End:
 			return
-		case userError:
-			if o.kind == nextWithError {
-				args[1] = reflect.ValueOf(errors.New(string(data)))
+		case protocol.UserError:
+			if o.kind == protocol.NextWithError {
+				args[1] = reflect.ValueOf(errors.New(string(reply.Data)))
 				yield.Call(args)
 				return
 			}
-			e.fail(errors.New(string(data)))
+			e.fail(errors.New(string(reply.Data)))
 			return
-		case okReply:
-			if err := o.decode(data, args); err != nil {
+		case protocol.OK:
+			if err := o.decode(reply.Data, args); err != nil {
 				e.fail(err)
 				return
 			}
 		default:
-			e.fail(errors.New(string(data)))
+			e.fail(errors.New(string(reply.Data)))
 			return
 		}
 		if !yield.Call(args)[0].Bool() {
-			status, data, err = e.exchange(e.ctx, closeIterator, target, ref, nil)
+			reply, err = e.exchange(e.ctx, protocol.Operation{Kind: protocol.CloseIterator, Target: target, Iteration: ref})
 			if err != nil {
 				e.fail(err)
-			} else if status != okReply {
-				e.fail(errors.New(string(data)))
+			} else if reply.Status != protocol.OK {
+				e.fail(errors.New(string(reply.Data)))
 			}
 			return
 		}

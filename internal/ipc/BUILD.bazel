@@ -9,12 +9,14 @@ go_library(
     cgo = True,
     importpath = "github.com/miinhho/go-mapper/internal/ipc",
     visibility = ["//:__subpackages__"],
+    deps = ["//internal/protocol"],
 )
 
 go_test(
     name = "ipc_test",
     srcs = ["bus_test.go"],
     embed = [":ipc"],
+    deps = ["//internal/protocol"],
 )
 
 filegroup(

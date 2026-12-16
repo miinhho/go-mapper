@@ -11,11 +11,11 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/dynamicpb"
 
 	"github.com/miinhho/go-mapper/internal/contract"
+	"github.com/miinhho/go-mapper/internal/protocol"
 )
 
 func (b *Binding) testStream(ctx context.Context, request *dynamicpb.Message, emit func(*dynamicpb.Message) error) (*dynamicpb.Message, error) {
@@ -27,8 +27,8 @@ func (b *Binding) testStream(ctx context.Context, request *dynamicpb.Message, em
 		}
 		ids.Append(protoreflect.ValueOfUint64(id))
 	}
-	return b.Invoke(ctx, request, func(_ context.Context, _ byte, _, _ uint64, payload proto.Message) (byte, []byte, error) {
-		return okReply, nil, emit(payload.(*dynamicpb.Message))
+	return b.Invoke(ctx, request, func(_ context.Context, op protocol.Operation) (protocol.Reply, error) {
+		return protocol.Reply{}, emit(op.Payload.(*dynamicpb.Message))
 	})
 }
 func callback(values ...contract.Value) contract.Value {

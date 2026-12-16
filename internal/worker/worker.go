@@ -44,7 +44,7 @@ func Serve(packages ...Package) error {
 			return err
 		}
 		defer bus.Close()
-		d.exchange = reverseExchange(bus)
+		d.exchange = bus.Exchange
 		d.pump = bus.Pump
 		break
 	}

@@ -110,3 +110,57 @@ func TestRecursiveDataBudget(t *testing.T) {
 		}
 	}
 }
+
+func TestCompositeDepthLimit(t *testing.T) {
+	type record struct{ Items []int32 }
+	items := contract.Value{Kind: "slice", Element: &contract.Value{Kind: "int32"}}
+	group := contract.Value{Kind: "map", Key: &contract.Value{Kind: "string"}, Element: &contract.Value{Kind: "struct"}}
+	dynamic := contract.Value{Kind: "dynamic"}
+
+	// Each input has two composite levels. The inner value must fit exactly
+	// at the limit and fail when only one level remains.
+	for _, tc := range []struct {
+		name  string
+		typ   contract.Value
+		input any
+	}{
+		{"struct with slice", contract.Value{Kind: "struct", Fields: []contract.Field{
+			{Name: "Items", GoName: "Items", Index: []int{0}, Value: items},
+		}}, record{Items: []int32{1}}},
+		{"slice with map", contract.Value{Kind: "slice", Element: &group}, []map[string]struct{}{{}}},
+		{"map with struct", group, map[string]struct{}{"key": {}}},
+		{"dynamic list", dynamic, []any{map[string]any{"key": true}}},
+		{"dynamic object", dynamic, map[string]any{"key": []any{true}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input := reflect.ValueOf(tc.input)
+			if tc.typ.Kind == "dynamic" {
+				input = reflect.ValueOf(&tc.input).Elem()
+			}
+			field := fieldFor(t, tc.typ)
+			c, err := Compile(tc.typ, input.Type(), field)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			const depth = contract.MaxValueDepth - 2
+			value, err := c.slot(input, encodePath{depth: depth, budget: &expansion{}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			msg := dynamicpb.NewMessage(field.ContainingMessage())
+			msg.Set(field, value)
+			out := reflect.New(input.Type()).Elem()
+			if err := c.read(msg, out, depth); err != nil || !reflect.DeepEqual(out.Interface(), tc.input) {
+				t.Fatalf("at limit: got %#v, %v", out.Interface(), err)
+			}
+
+			if _, err := c.slot(input, encodePath{depth: depth + 1, budget: &expansion{}}); !errors.Is(err, errDepth) {
+				t.Fatalf("encode over limit: %v", err)
+			}
+			if err := c.read(msg, reflect.New(input.Type()).Elem(), depth+1); !errors.Is(err, errDepth) {
+				t.Fatalf("decode over limit: %v", err)
+			}
+		})
+	}
+}

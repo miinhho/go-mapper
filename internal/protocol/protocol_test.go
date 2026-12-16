@@ -50,3 +50,23 @@ func TestReplyWireLayout(t *testing.T) {
 		}
 	}
 }
+
+func TestSafeIntegerBoundaries(t *testing.T) {
+	const max = 1<<53 - 1
+	for _, op := range []Operation{
+		{Kind: Invoke, Target: max},
+		{Kind: Next, Target: 1, Iteration: max},
+	} {
+		if _, err := op.Encode(1, 24); err != nil {
+			t.Fatalf("rejected maximum safe ID in %+v: %v", op, err)
+		}
+	}
+	if _, err := (Operation{Kind: Next, Target: 1, Iteration: max + 1}).Encode(1, 24); err == nil {
+		t.Error("accepted unsafe iteration ID")
+	}
+
+	id, reply, err := DecodeReply([]byte{255, 255, 255, 255, 255, 255, 31, 0})
+	if err != nil || id != max || reply.Status != OK || len(reply.Data) != 0 {
+		t.Fatalf("empty reply at maximum ID: %d, %v, %v", id, reply, err)
+	}
+}

@@ -61,3 +61,8 @@ copy_file(
 )
 
 exports_files(["include/go_mapper/ipc.h"])
+
+exports_files(
+    ["src/capacity.hpp"],
+    visibility = ["//native/tests:__pkg__"],
+)

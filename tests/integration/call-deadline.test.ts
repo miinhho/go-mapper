@@ -73,6 +73,55 @@ assert.equal(await PID(), pid);
   expect(result.status, result.stdout + result.stderr).toBe(0);
 });
 
+test("aborting a running call cancels its Go context and leaves the worker usable", async () => {
+  const { directory, put } = await goProject();
+  await put(
+    "abort.go",
+    `package fixture
+
+import "context"
+
+var started = make(chan struct{})
+var canceled = make(chan struct{})
+
+func Block(ctx context.Context) {
+  close(started)
+  <-ctx.Done()
+  close(canceled)
+}
+
+func WaitForStart() { <-started }
+func WaitForCancellation() { <-canceled }
+`,
+  );
+  await put(
+    "entry.ts",
+    `import assert from "node:assert/strict";
+import { withOptions } from "go-content-mapper";
+import { PID } from "./api.go";
+import { Block, WaitForCancellation, WaitForStart } from "./abort.go";
+
+const pid = await PID();
+const controller = new AbortController();
+const reason = new Error("running call canceled");
+const running = withOptions(Block, { signal: controller.signal })();
+
+await WaitForStart();
+controller.abort(reason);
+await assert.rejects(running, (error) => error === reason);
+
+await WaitForCancellation();
+assert.equal(await PID(), pid);
+`,
+  );
+
+  const result = runNode(["--import", "go-content-mapper/register", "entry.ts"], {
+    cwd: directory,
+    env: { ...process.env, GO_MAPPER_CONCURRENCY: "2" },
+  });
+  expect(result.status, result.stdout + result.stderr).toBe(0);
+});
+
 test("abandoned Go calls release a full request window before returning", async () => {
   const { directory, put } = await goProject();
   await put(

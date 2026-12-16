@@ -123,16 +123,35 @@ func Parse(x Summary) Summary { return x }
 
 func TestInternalPaths(t *testing.T) {
 	root := t.TempDir()
-	entries := []Entry{
-		{Package: "a.test/internal/csv", File: filepath.Join(root, "one.go")},
-		{Package: "a.test/internal/json/internal", File: filepath.Join(root, "two.go")},
+	outer := Entry{Package: "a.test/internal/csv", File: filepath.Join(root, "one.go")}
+	inner := Entry{Package: "a.test/internal/json/internal", File: filepath.Join(root, "two.go")}
+	sibling := Entry{Package: "a.test/internal/yaml", File: filepath.Join(root, "three.go")}
+
+	for _, tc := range []struct {
+		first, second Entry
+		want          string
+	}{
+		{outer, inner, "a.test/internal/json"},
+		{inner, outer, "a.test/internal/json"},
+		{outer, sibling, "a.test"},
+	} {
+		prefix, err := workerPrefix([]Entry{tc.first, tc.second})
+		if err != nil || prefix != tc.want {
+			t.Errorf("workerPrefix(%s, %s) = %q, %v; want %q", tc.first.Package, tc.second.Package, prefix, err, tc.want)
+		}
 	}
-	if prefix, err := workerPrefix(entries); err != nil || prefix != "a.test/internal/json" {
-		t.Fatalf("prefix %q, %v", prefix, err)
-	}
-	entries[1].Package = "b.test/internal/json"
-	if _, err := workerPrefix(entries); err == nil || !strings.Contains(err.Error(), "isolate") || !strings.Contains(err.Error(), "two.go") {
+
+	other := Entry{Package: "b.test/internal/json", File: filepath.Join(root, "two.go")}
+	if _, err := workerPrefix([]Entry{outer, other}); err == nil || !strings.Contains(err.Error(), "isolate") || !strings.Contains(err.Error(), "two.go") {
 		t.Fatalf("expected actionable isolation error, got %v", err)
+	}
+}
+
+func TestEntryRejectsChangedSchema(t *testing.T) {
+	entry := Entry{Package: "app.test/lib", Schema: "original"}
+	result := Module{Package: entry.Package, Schema: "changed"}
+	if err := entry.check(result); err == nil || !strings.Contains(err.Error(), "contract changed") {
+		t.Fatalf("expected schema mismatch with unchanged signatures, got %v", err)
 	}
 }
 

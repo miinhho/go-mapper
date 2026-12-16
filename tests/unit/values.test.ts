@@ -396,21 +396,54 @@ const linkedNode: ValueType = {
   fields: [{ name: "next", value: { kind: "pointer", element: { kind: "ref", ref: 1 } } }],
 };
 
+test("reverse operations preserve parameter positions and distinguish missing fields from false", () => {
+  const flag = { kind: "bool" } as const;
+  const codec = compileSignature({
+    name: "Scan",
+    params: [flag, { kind: "iterator", element: flag }, { kind: "callback", fields: [{ value: flag }] }],
+    iterator: { kind: "pointer", element: flag },
+    result: { kind: "void" },
+  });
+  const [input, callback, output] = codec.targets;
+  expect(input).toMatchObject({ kind: "iterator", index: 1 });
+  expect(callback).toMatchObject({ kind: "callback", index: 2, output: "Output2" });
+  expect(output).toMatchObject({ kind: "yield", index: 3, output: "Output3" });
+  if (callback.kind !== "callback" || output.kind !== "yield") {
+    throw new Error("Expected callback and yield");
+  }
+  expect(callback.decode({ field0: false })).toEqual([false]);
+  expect(() => callback.decode({})).toThrow(TypeError);
+  expect(output.decode({})).toEqual([null]);
+  expect(output.decode({ field0: false })).toEqual([false]);
+});
+
 test("tuple and stream slots preserve the full depth budget for each value", () => {
   const fields: Field[] = [
     { name: "ok", value: { kind: "bool" } },
     { name: "head", value: linkedNode },
   ];
   const codec = bind(
-    { name: "Walk", params: [{ kind: "callback", fields }], result: { kind: "tuple", fields } },
+    {
+      name: "Walk",
+      params: [{ kind: "callback", fields, element: { kind: "tuple", fields } }],
+      result: { kind: "tuple", fields },
+    },
     { ...rules, maxDepth: 2 },
   );
   const valid = { field0: true, field1: { field0: {} } };
   const deep = { field0: true, field1: { field0: { field0: {} } } };
   expect(codec.decode(valid)).toEqual([true, { next: { next: null } }]);
-  expect(codec.outputs[0].decode(valid)).toEqual([true, { next: { next: null } }]);
+  const target = codec.targets[0];
+  if (target.kind !== "callback") {
+    throw new Error("Expected a callback");
+  }
+  const tuple = [true, { next: { next: null } }];
+  expect(target.decode(valid)).toEqual(tuple);
+  expect(target.encode?.(tuple)).toEqual(valid);
+  expect(() => target.encode?.([true])).toThrow("callback result must have length 2");
+  expect(() => target.encode?.([0, null])).toThrow("callback result[0]");
   expect(() => codec.decode(deep)).toThrow("Go worker result[1].next.next exceeds 2 levels");
-  expect(() => codec.outputs[0].decode(deep)).toThrow("Go stream item[1].next.next exceeds 2 levels");
+  expect(() => target.decode(deep)).toThrow("Go stream item[1].next.next exceeds 2 levels");
 });
 
 test("recursive fields share a codec while each value has its own depth budget", () => {

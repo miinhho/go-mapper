@@ -65,15 +65,21 @@ test("a large byte slice, its response and concurrent small replies have indepen
     `package fixture
 
 func RoundTrip(value []byte) []byte { return value }
+func Inspect(value []byte, report func(int32)) { report(int32(len(value))) }
 `,
   );
   await put(
     "entry.ts",
     `import assert from "node:assert/strict";
-import { RoundTrip } from "./bytes.go";
+import { Inspect, RoundTrip } from "./bytes.go";
 import { Crash, PID } from "./api.go";
 
 const first = await PID();
+// Once submitted, a large argument no longer occupies the queued input budget.
+await Inspect(new Uint8Array((16 << 20) + 1), async size => {
+  assert.equal(size, (16 << 20) + 1);
+  assert.equal(await PID(), first);
+});
 const bytes = new Uint8Array(2 * 1024 * 1024 + 1).fill(37);
 const expected = bytes.slice();
 const pending = RoundTrip(bytes);
@@ -203,6 +209,7 @@ func Total() int32 { return calls.Load() }
 test("terminating a Node worker releases a live iceoryx2 listener with pending calls", async () => {
   const { directory, put } = await goProject();
   const name = control.serviceName();
+  const concurrency = 3;
   using _service = vi.spyOn(control, "serviceName").mockReturnValue(name);
   await put(
     "api.go",
@@ -238,13 +245,15 @@ func AwaitWait() error {
         return protobufClient(revision.module, client);
       },
       () => {},
+      undefined,
+      { concurrency },
     );
     try {
       const worker = new Worker(
         `
       const {workerData,parentPort}=require("node:worker_threads");
       const {addon,name,pid,wait,barrier}=workerData;
-      const client=require(addon).open(name);
+      const client=require(addon).open(name,workerData.concurrency);
       client.send(pid,Buffer.alloc(0)).then(result=>{
         if (result.code !== 0) { throw new Error("PID failed"); }
         const early = () => parentPort.postMessage("Wait settled early");
@@ -260,6 +269,7 @@ func AwaitWait() error {
           workerData: {
             addon: createRequire(import.meta.url).resolve("../../native/bindings/node/mapper.node"),
             name,
+            concurrency,
             pid: index("PID"),
             wait: index("Wait"),
             barrier: index("AwaitWait"),
@@ -271,7 +281,7 @@ func AwaitWait() error {
       } finally {
         await worker.terminate();
       }
-      const replacement = openClient(nativeDirectory(), name);
+      const replacement = openClient(nativeDirectory(), name, concurrency);
       try {
         await replacement.connect();
         const send = protobufClient(revision.module, replacement);

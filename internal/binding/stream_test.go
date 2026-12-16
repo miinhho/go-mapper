@@ -15,8 +15,22 @@ import (
 	"google.golang.org/protobuf/types/dynamicpb"
 
 	"github.com/miinhho/go-mapper/internal/contract"
+	"github.com/miinhho/go-mapper/internal/protocol"
 )
 
+func (b *Binding) testStream(ctx context.Context, request *dynamicpb.Message, emit func(*dynamicpb.Message) error) (*dynamicpb.Message, error) {
+	ids := request.Mutable(b.input.Fields().ByName("targets")).List()
+	for i := range len(b.params) + 1 {
+		var id uint64
+		if i < len(b.params) && b.params[i].callback != nil || i == len(b.params) && b.iterator != nil {
+			id = uint64(i + 1)
+		}
+		ids.Append(protoreflect.ValueOfUint64(id))
+	}
+	return b.Invoke(ctx, request, func(_ context.Context, op protocol.Operation) (protocol.Reply, error) {
+		return protocol.Reply{}, emit(op.Payload.(*dynamicpb.Message))
+	})
+}
 func callback(values ...contract.Value) contract.Value {
 	param := contract.Value{Kind: "callback"}
 	for _, value := range values {
@@ -44,8 +58,8 @@ func TestIteratorStopsOnError(t *testing.T) {
 		t.Fatal(err)
 	}
 	var items []string
-	response, err := b.InvokeStream(t.Context(), b.NewRequest(), func(item *dynamicpb.Message) error {
-		items = append(items, item.Get(desc.Output().Fields().ByNumber(2)).String())
+	response, err := b.testStream(t.Context(), b.NewRequest(), func(item *dynamicpb.Message) error {
+		items = append(items, item.Get(item.Descriptor().Fields().ByNumber(1)).String())
 		return nil
 	})
 	if response != nil || !errors.Is(err, fail) || !slices.Equal(items, []string{"first"}) {
@@ -72,7 +86,7 @@ func TestIteratorCancelDuringYield(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = b.InvokeStream(ctx, b.NewRequest(), func(*dynamicpb.Message) error {
+	_, err = b.testStream(ctx, b.NewRequest(), func(*dynamicpb.Message) error {
 		cancel()
 		return nil
 	})
@@ -99,7 +113,7 @@ func TestFailedProgressCancelsTarget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = b.InvokeStream(t.Context(), b.NewRequest(), func(*dynamicpb.Message) error {
+	_, err = b.testStream(t.Context(), b.NewRequest(), func(*dynamicpb.Message) error {
 		t.Fatal("unexpected progress item")
 		return nil
 	})
@@ -126,7 +140,7 @@ func TestProgressArgumentPosition(t *testing.T) {
 	}
 	request := b.NewRequest()
 	request.Set(desc.Input().Fields().Get(0), protoreflect.ValueOfString("invalid"))
-	_, err = b.InvokeStream(t.Context(), request, func(*dynamicpb.Message) error { return nil })
+	_, err = b.testStream(t.Context(), request, func(*dynamicpb.Message) error { return nil })
 	var invalid ArgumentError
 	if !errors.As(err, &invalid) || !strings.HasPrefix(err.Error(), "argument 2:") {
 		t.Fatalf("expected the public argument index after the callback, got %v", err)
@@ -160,15 +174,10 @@ func TestCallbacksAndIteratorShareOutputOrder(t *testing.T) {
 	}
 	req := b.NewRequest()
 	req.Set(desc.Input().Fields().ByNumber(2), protoreflect.ValueOfInt32(7))
-	oneof := desc.Output().Oneofs().ByName("output")
-	var fields []protoreflect.FieldNumber
-	_, err = b.InvokeStream(t.Context(), req, func(msg *dynamicpb.Message) error {
-		field := msg.WhichOneof(oneof)
-		if field == nil {
-			t.Fatal("missing output")
-		}
-		fields = append(fields, field.Number())
-		payload := msg.Get(field).Message()
+	var fields []protoreflect.Name
+	_, err = b.testStream(t.Context(), req, func(msg *dynamicpb.Message) error {
+		fields = append(fields, msg.Descriptor().Name())
+		payload := msg
 		slots := payload.Descriptor().Fields()
 		switch len(fields) {
 		case 1:
@@ -191,7 +200,7 @@ func TestCallbacksAndIteratorShareOutputOrder(t *testing.T) {
 		return nil
 	})
 	retained()
-	if err != nil || !slices.Equal(fields, []protoreflect.FieldNumber{2, 3, 4, 5, 5}) {
+	if err != nil || !slices.Equal(fields, []protoreflect.Name{"Output0", "Output2", "Output3", "Output4", "Output4"}) {
 		t.Fatalf("outputs = %v, error = %v", fields, err)
 	}
 }
@@ -218,7 +227,7 @@ func TestFailedCallbackStopsAllOutputs(t *testing.T) {
 	}
 	failure := errors.New("disconnected")
 	sends := 0
-	_, err = b.InvokeStream(t.Context(), b.NewRequest(), func(*dynamicpb.Message) error {
+	_, err = b.testStream(t.Context(), b.NewRequest(), func(*dynamicpb.Message) error {
 		sends++
 		return failure
 	})
@@ -249,18 +258,17 @@ func TestReentrantCallbackDuringMarshal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	oneof := desc.Output().Oneofs().ByName("output")
-	var fields []protoreflect.FieldNumber
-	_, err = b.InvokeStream(t.Context(), b.NewRequest(), func(message *dynamicpb.Message) error {
-		fields = append(fields, message.WhichOneof(oneof).Number())
+	var fields []protoreflect.Name
+	_, err = b.testStream(t.Context(), b.NewRequest(), func(message *dynamicpb.Message) error {
+		fields = append(fields, message.Descriptor().Name())
 		return nil
 	})
-	if err != nil || !slices.Equal(fields, []protoreflect.FieldNumber{3, 2}) {
+	if err != nil || !slices.Equal(fields, []protoreflect.Name{"Output1", "Output0"}) {
 		t.Fatalf("outputs = %v, error = %v", fields, err)
 	}
 	failure := errors.New("nested callback failed")
 	sends := 0
-	_, err = b.InvokeStream(t.Context(), b.NewRequest(), func(*dynamicpb.Message) error {
+	_, err = b.testStream(t.Context(), b.NewRequest(), func(*dynamicpb.Message) error {
 		sends++
 		return failure
 	})
@@ -291,7 +299,7 @@ func TestFinishWaitsForActiveMarshal(t *testing.T) {
 		done := make(chan error, 1)
 		sends := 0
 		go func() {
-			_, err := b.InvokeStream(t.Context(), b.NewRequest(), func(*dynamicpb.Message) error {
+			_, err := b.testStream(t.Context(), b.NewRequest(), func(*dynamicpb.Message) error {
 				sends++
 				return nil
 			})
@@ -334,8 +342,11 @@ func TestProgressLifetime(t *testing.T) {
 	request.Set(desc.Input().Fields().Get(0), protoreflect.ValueOfInt32(1))
 	request.Set(desc.Input().Fields().Get(1), protoreflect.ValueOfInt32(4))
 	var items []int64
-	response, err := b.InvokeStream(t.Context(), request, func(item *dynamicpb.Message) error {
-		items = append(items, item.Get(desc.Output().Fields().ByNumber(2)).Int())
+	var mu sync.Mutex
+	response, err := b.testStream(t.Context(), request, func(item *dynamicpb.Message) error {
+		mu.Lock()
+		defer mu.Unlock()
+		items = append(items, item.Get(item.Descriptor().Fields().ByNumber(1)).Int())
 		return nil
 	})
 	retained(5)

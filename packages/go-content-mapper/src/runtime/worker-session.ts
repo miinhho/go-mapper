@@ -1,11 +1,15 @@
+import { bindConsumer } from "./operations.js";
+import { options } from "./options.js";
 import { isDeepStrictEqual } from "node:util";
 import type { WorkerModule } from "../contract.js";
-import type { TimeoutDefaults } from "../settings.js";
+import type { WorkerDefaults } from "../settings.js";
 import { compileSignature } from "../types/compile.js";
-import { invokeWorker, protobufClient, withAbort } from "./client.js";
-import { subscription } from "./subscription.js";
+import { invokeWorker, protobufClient, type WorkerClient, type WorkerSession } from "./client.js";
+import { subscription, type Observer } from "./subscription.js";
 import { startWorker } from "./worker-process.js";
-import type { ClientFactory, WorkerClient, WorkerSession } from "./worker-process.js";
+import type { NativeClient } from "../platform/binding.js";
+
+type ClientFactory = (client: NativeClient) => WorkerClient;
 
 type Binary = () => string | Promise<string>;
 type Call = (name: string, args: readonly unknown[]) => Promise<unknown> | AsyncIterableIterator<unknown>;
@@ -16,7 +20,25 @@ type WorkerState =
   | { kind: "session"; ready: Promise<WorkerSession> }
   | { kind: "releasing" | "closed"; done: Promise<void> };
 
-function lifecycle(getBinary: Binary, connect: ClientFactory, native?: string, defaults?: TimeoutDefaults) {
+async function withAbort<T>(signal: AbortSignal, run: () => T | Promise<T>): Promise<T> {
+  signal.throwIfAborted();
+  const canceled = Promise.withResolvers<never>();
+  const cancel = () => canceled.reject(signal.reason);
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    return await Promise.race([
+      canceled.promise,
+      Promise.resolve().then(() => {
+        signal.throwIfAborted();
+        return run();
+      }),
+    ]);
+  } finally {
+    signal.removeEventListener("abort", cancel);
+  }
+}
+
+function lifecycle(getBinary: Binary, connect: ClientFactory, native?: string, defaults?: WorkerDefaults) {
   const lifetime = new AbortController();
   const { signal } = lifetime;
   let state: WorkerState = { kind: "idle" };
@@ -83,7 +105,6 @@ function lifecycle(getBinary: Binary, connect: ClientFactory, native?: string, d
   return { start, stop, release, signal };
 }
 
-export type Observer = { signal: AbortSignal; yieldItem: (item: unknown) => Promise<void> };
 type Dispatch = (name: string, args: readonly unknown[], observer?: Observer) => Promise<unknown>;
 
 export function isIterator({ iterator }: WorkerModule["signatures"][number]) {
@@ -92,34 +113,19 @@ export function isIterator({ iterator }: WorkerModule["signatures"][number]) {
 
 export function bindCalls(module: WorkerModule, dispatch: Dispatch): Call {
   const iterators = new Set(module.signatures.filter(isIterator).map(({ name }) => name));
-  return (name, args) =>
-    iterators.has(name)
-      ? subscription((signal, yieldItem) => dispatch(name, args, { signal, yieldItem }))
-      : dispatch(name, args);
-}
-
-function bindOutputs(
-  name: string,
-  outputs: ReturnType<typeof compileSignature>["outputs"],
-  args: readonly unknown[],
-  observer?: Observer,
-) {
-  if (!outputs.length) {
-    return undefined;
-  }
-  const handlers = new Map<string, { iterator: boolean; accept(item: unknown): unknown }>();
-  for (const [index, { argument, decode }] of outputs.entries()) {
-    const iterator = argument === undefined;
-    const callback = iterator ? observer?.yieldItem : args[argument];
-    if (typeof callback !== "function") {
-      if (iterator) {
-        throw new TypeError(name + " requires an iterator");
-      }
-      throw new TypeError(name + " requires a callback at argument " + (argument + 1));
+  return (name, args) => {
+    if (!iterators.has(name)) {
+      return dispatch(name, args);
     }
-    handlers.set("output" + index, { iterator, accept: (item) => callback(...decode(item)) });
-  }
-  return { outputs: handlers, subscription: observer?.signal };
+    // A lazy subscription starts at first read. Use the options in effect when
+    // the caller created it, even when next() runs in another async context.
+    const settings = options.getStore();
+    return subscription((observer) =>
+      settings
+        ? options.run(settings, dispatch, name, args, observer)
+        : options.exit(dispatch, name, args, observer),
+    );
+  };
 }
 
 function bindPackage(
@@ -148,12 +154,15 @@ function bindPackage(
     }
     const { key, codec } = method;
 
-    const signal = observer?.signal;
+    const external = options.getStore()?.signal;
+    const signal =
+      external && observer ? AbortSignal.any([external, observer.signal]) : (external ?? observer?.signal);
+    signal?.throwIfAborted();
     const release = acquire?.();
     try {
       // Capture arguments and callbacks before yielding to worker startup.
       const inputs = codec.encode(args);
-      const consumer = bindOutputs(name, codec.outputs, args, observer);
+      const consumer = bindConsumer(name, codec.targets, args, observer);
       const session = signal ? await withAbort(signal, worker.start) : await worker.start();
       worker.signal.throwIfAborted();
       const result = await invokeWorker(session, key, inputs, consumer);
@@ -168,7 +177,7 @@ export function createWorker(
   getBinary: Binary,
   module: WorkerModule,
   native?: string,
-  defaults?: TimeoutDefaults,
+  defaults?: WorkerDefaults,
   acquire?: Acquire,
 ) {
   const worker = lifecycle(getBinary, (client) => protobufClient(module, client), native, defaults);
@@ -180,7 +189,7 @@ export function createWorker(
   };
 }
 
-export function createWorkerGroup(getBinary: Binary, native?: string, defaults?: TimeoutDefaults) {
+export function createWorkerGroup(getBinary: Binary, native?: string, defaults?: WorkerDefaults) {
   const packages = new Map<number, { module: WorkerModule; call: Call }>();
   const routes = new Map<string, { name: string; offset: number; module: WorkerModule }>();
 
@@ -188,7 +197,7 @@ export function createWorkerGroup(getBinary: Binary, native?: string, defaults?:
   // process generation gets fresh clients backed by its own native handle.
   const connect: ClientFactory = (client) => {
     const clients = new Map<number, WorkerClient>();
-    return (key, inputs, signal, onItem) => {
+    return (key, inputs, signal, scope) => {
       const route = routes.get(key);
       if (!route) {
         throw new Error("Unknown Go worker method " + key);
@@ -198,7 +207,7 @@ export function createWorkerGroup(getBinary: Binary, native?: string, defaults?:
         send = protobufClient(route.module, client, route.offset);
         clients.set(route.offset, send);
       }
-      return send(route.name, inputs, signal, onItem);
+      return send(route.name, inputs, signal, scope);
     };
   };
   const worker = lifecycle(getBinary, connect, native, defaults);

@@ -3,7 +3,7 @@ import { dirname } from "node:path";
 import fc from "fast-check";
 import { expect, test, vi } from "vitest";
 import * as binding from "../../packages/go-content-mapper/src/platform/binding.js";
-import { invokeWorker } from "../../packages/go-content-mapper/src/runtime/client.js";
+import { invokeWorker, type WorkerSession } from "../../packages/go-content-mapper/src/runtime/client.js";
 import * as processManager from "../../packages/go-content-mapper/src/runtime/worker-process.js";
 import { createWorkerGroup } from "../../packages/go-content-mapper/src/runtime/worker-session.js";
 import { sampling } from "../support/property.ts";
@@ -17,8 +17,10 @@ test("closing while opening the native client releases it without a handshake", 
     return {
       close,
       connect,
-      stream: vi.fn<binding.NativeClient["stream"]>(),
-      next: vi.fn<binding.NativeClient["next"]>(),
+      keepAlive: vi.fn<() => void>(),
+      onOperation: vi.fn<() => void>(),
+      publish: vi.fn<() => boolean>(),
+      receive: vi.fn<() => undefined>(),
       send: vi.fn<binding.NativeClient["send"]>(),
       cancel: vi.fn<binding.NativeClient["cancel"]>(),
     };
@@ -117,7 +119,7 @@ test("overlapping calls settle on their own reply, deadline or worker exit", asy
         const deadline = 8;
         const shutdown = (schedule.reduce((total, call) => total + call.gap, 0) + grace) * 3;
         const controller = new AbortController();
-        const worker: processManager.WorkerSession = {
+        const worker: WorkerSession = {
           startupMs: 0,
           callTimeoutMs: deadline,
           signal: controller.signal,

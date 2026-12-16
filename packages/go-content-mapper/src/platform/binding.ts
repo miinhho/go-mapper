@@ -7,18 +7,20 @@ interface Reply {
 }
 
 export interface NativeClient {
-  send(method: number, bytes: Uint8Array): Promise<Reply>;
-  stream(method: number, bytes: Uint8Array, token: object): Promise<Reply>;
-  next(token: object): Promise<Reply>;
+  keepAlive(active: boolean): void;
+  onOperation(fn: () => void): void;
+  publish(data: Uint8Array): boolean;
+  receive(): Buffer | undefined;
+  send(method: number, bytes: Uint8Array, reentrant?: boolean): Promise<Reply>;
   cancel(pending: object): void;
   close(): void;
 }
 
 interface Addon {
-  open(service: string): NativeClient & { connect(): Promise<void> };
+  open(service: string, concurrency: number): NativeClient & { connect(): Promise<void> };
 }
 
-export function openClient(directory: string, service: string) {
+export function openClient(directory: string, service: string, concurrency: number) {
   const addon: Addon = createRequire(import.meta.url)(join(directory, "mapper.node"));
-  return addon.open(service);
+  return addon.open(service, concurrency);
 }

@@ -88,11 +88,8 @@ func (w *typeWalk) results(results *types.Tuple, qualifier types.Qualifier) (con
 	return result, nil
 }
 
-func iteratorItem(results *types.Tuple) (types.Type, error) {
-	if results.Len() == 0 {
-		return nil, nil
-	}
-	seq, ok := types.Unalias(results.At(0).Type()).(*types.Named)
+func iteratorItem(typ types.Type) (types.Type, error) {
+	seq, ok := types.Unalias(typ).(*types.Named)
 	if !ok || seq.Obj().Pkg() == nil || seq.Obj().Pkg().Path() != "iter" {
 		return nil, nil
 	}
@@ -106,10 +103,21 @@ func iteratorItem(results *types.Tuple) (types.Type, error) {
 	default:
 		return nil, nil
 	}
+	return args.At(0), nil
+}
+
+func iteratorResult(results *types.Tuple) (types.Type, error) {
+	if results.Len() == 0 {
+		return nil, nil
+	}
+	item, err := iteratorItem(results.At(0).Type())
+	if err != nil || item == nil {
+		return nil, err
+	}
 	if results.Len() > 1 && (results.Len() != 2 || !types.Identical(results.At(1).Type(), types.Universe.Lookup("error").Type())) {
 		return nil, fmt.Errorf("only an error may follow an iterator result")
 	}
-	return args.At(0), nil
+	return item, nil
 }
 
 func analyzeFunction(pkg *Package, object *types.Func) (Function, error) {
@@ -120,7 +128,7 @@ func analyzeFunction(pkg *Package, object *types.Func) (Function, error) {
 
 	qualifier := types.RelativeTo(pkg.Types)
 	walk := pkg.newWalk()
-	item, err := iteratorItem(sig.Results())
+	item, err := iteratorResult(sig.Results())
 	if err != nil {
 		return Function{}, err
 	}
@@ -157,11 +165,28 @@ func analyzeFunction(pkg *Package, object *types.Func) (Function, error) {
 			continue
 		}
 
+		if item, err := iteratorItem(param.Type()); err != nil {
+			return Function{}, fmt.Errorf("parameter #%d: %w", i+1, err)
+		} else if item != nil {
+			element, err := walk.visit(item, qualifier)
+			if err != nil {
+				return Function{}, fmt.Errorf("parameter #%d iterator item: %w", i+1, err)
+			}
+			fn.Params = append(fn.Params, contract.Value{Kind: "iterator", Element: &element})
+			continue
+		}
 		if callback, ok := param.Type().Underlying().(*types.Signature); ok {
-			if callback.Variadic() || callback.Results().Len() != 0 {
-				return Function{}, fmt.Errorf("parameter #%d: callbacks must have fixed parameters and no results", i+1)
+			if callback.Variadic() {
+				return Function{}, fmt.Errorf("parameter #%d: callbacks must have fixed parameters", i+1)
 			}
 			wire := contract.Value{Kind: "callback"}
+			result, err := walk.results(callback.Results(), qualifier)
+			if err != nil {
+				return Function{}, fmt.Errorf("parameter #%d callback: %w", i+1, err)
+			}
+			if result.Kind != "void" {
+				wire.Element = &result
+			}
 			for j := range callback.Params().Len() {
 				value, err := walk.visit(callback.Params().At(j).Type(), qualifier)
 				if err != nil {

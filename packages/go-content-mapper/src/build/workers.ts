@@ -6,9 +6,9 @@ import { packageStamp } from "../compiler/sources.js";
 import { moduleSource } from "../compiler/module-source.js";
 import { buildGroup } from "../compiler/worker-build.js";
 import { digest } from "../prebuilt.js";
-import type { WorkerModule } from "../contract.js";
+import { workerProtocol, type PrebuiltModule } from "../contract.js";
 import type { projectSettings } from "./settings.js";
-import type { TimeoutDefaults } from "../settings.js";
+import type { WorkerDefaults } from "../settings.js";
 
 interface Binding {
   revision: AnalyzedRevision;
@@ -82,9 +82,10 @@ export function prebuiltSource(
   imports: string,
   binaryExpression: string,
   offset: number,
-  defaults: TimeoutDefaults,
+  defaults: WorkerDefaults,
 ) {
-  const metadata: WorkerModule = {
+  const metadata: PrebuiltModule = {
+    protocol: workerProtocol,
     rules: module.rules,
     schema: module.schema,
     signatures: module.signatures.map(({ file: _file, ...signature }) => signature),

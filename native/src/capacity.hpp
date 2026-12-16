@@ -29,7 +29,7 @@ inline size_t available_bytes() {
         return 0;
     }
     const auto free = fs.f_bavail * fs.f_frsize;
-    const auto reserve = 2 * GM_MAX_ACTIVE * page_size();
+    const auto reserve = 2 * GM_CONCURRENCY_LIMIT * page_size();
     return free > reserve ? free - reserve : 0;
 }
 

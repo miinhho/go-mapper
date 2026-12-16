@@ -17,6 +17,12 @@ export interface WorkerModule {
   signatures: Signature[];
 }
 
+// Generated modules and worker binaries must use the same wire format as the runtime.
+export const workerProtocol = 3;
+export interface PrebuiltModule extends WorkerModule {
+  protocol: typeof workerProtocol;
+}
+
 export interface SourceDependencies {
   directories: string[];
   embedDirectories: string[];

@@ -1,34 +1,34 @@
-import { resolveTimeouts, type TimeoutDefaults } from "../settings.js";
+import { resolveWorkerSettings, type WorkerDefaults } from "../settings.js";
 import { spawn } from "node:child_process";
 import { addAbortListener } from "node:events";
 import { openClient, type NativeClient } from "../platform/binding.js";
 import { nativeDirectory } from "../platform/platform.js";
 import { openControl, serviceName } from "./worker-control.js";
 
-export type WorkerClient = (
-  name: string,
-  args: Record<string, unknown>,
-  signal: AbortSignal,
-  onItem?: (output: string, value: unknown) => Promise<void>,
-) => Promise<unknown>;
-export type ClientFactory = (client: NativeClient) => WorkerClient;
-
-export interface WorkerSession {
+// The factory is part of startup so synchronous setup failures and timeouts
+// clean up the child before another caller can start a replacement.
+export interface WorkerProcess<Send> {
   pid?: number;
   signal: AbortSignal;
-  send: WorkerClient;
+  send: Send;
   stop(): Promise<void>;
   startupMs: number;
   callTimeoutMs: number;
+  streamTimeoutMs?: number | false;
 }
 
-function spawnWorker(binary: string, service: string, controller: AbortController, shutdownMs: number) {
+function spawnWorker(
+  binary: string,
+  service: string,
+  controller: AbortController,
+  settings: ReturnType<typeof resolveWorkerSettings>,
+) {
   const child = spawn(binary, [], {
     cwd: process.cwd(),
     windowsHide: true,
     stdio: ["ignore", "inherit", "inherit", "pipe"],
   });
-  const control = openControl(child, service, controller);
+  const control = openControl(child, service, settings.concurrency, controller);
   let failure: Error | undefined;
   child.once("error", (error) => {
     failure ??= error;
@@ -44,8 +44,8 @@ function spawnWorker(binary: string, service: string, controller: AbortControlle
     child.ref();
     control?.end();
     // Go package init can block before the control pipe watcher starts and ignore SIGTERM.
-    const terminate = setTimeout(() => child.kill("SIGTERM"), Math.max(1, Math.floor(shutdownMs / 2)));
-    const force = setTimeout(() => child.kill("SIGKILL"), shutdownMs);
+    const terminate = setTimeout(() => child.kill("SIGTERM"), Math.max(1, Math.floor(settings.shutdown / 2)));
+    const force = setTimeout(() => child.kill("SIGKILL"), settings.shutdown);
 
     try {
       await closed;
@@ -83,26 +83,26 @@ function watchStartup(controller: AbortController, timeoutMs: number, closing?: 
   };
 }
 
-export async function startWorker(
+export async function startWorker<Send>(
   binary: string,
-  createClient: ClientFactory,
+  createClient: (client: NativeClient) => Send,
   onExit: () => void,
   native = nativeDirectory(),
-  defaults?: TimeoutDefaults,
+  defaults?: WorkerDefaults,
   closing?: AbortSignal,
-): Promise<WorkerSession> {
-  const timeouts = resolveTimeouts(defaults);
+): Promise<WorkerProcess<Send>> {
+  const settings = resolveWorkerSettings(defaults);
   const service = serviceName();
   const controller = new AbortController();
   const { signal } = controller;
-  const startup = watchStartup(controller, timeouts.startup, closing);
+  const startup = watchStartup(controller, settings.startup, closing);
   let worker: ReturnType<typeof spawnWorker> | undefined;
   try {
-    const client = openClient(native, service);
+    const client = openClient(native, service, settings.concurrency);
     // Opening the addon can run a module hook that already closed the group.
     addAbortListener(signal, () => client.close());
     startup.check();
-    worker = spawnWorker(binary, service, controller, timeouts.shutdown);
+    worker = spawnWorker(binary, service, controller, settings);
     await client.connect();
     startup.check();
     const send = createClient(client);
@@ -113,7 +113,15 @@ export async function startWorker(
     worker.control?.unref();
     // Failed launches stay shared until cleanup finishes and startWorker rejects.
     child.once("close", onExit);
-    return { pid: child.pid, signal, send, stop, startupMs, callTimeoutMs: timeouts.call };
+    return {
+      pid: child.pid,
+      signal,
+      send,
+      stop,
+      startupMs,
+      callTimeoutMs: settings.call,
+      streamTimeoutMs: settings.stream,
+    };
   } catch (error) {
     controller.abort(error);
     await worker?.stop().catch((cleanupError) => process.emitWarning(cleanupError));

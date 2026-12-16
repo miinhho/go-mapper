@@ -154,7 +154,7 @@ func BenchmarkBinding(b *testing.B) {
 			var response *dynamicpb.Message
 			b.ReportAllocs()
 			for b.Loop() {
-				response, err = bound.Invoke(ctx, request)
+				response, err = bound.Invoke(ctx, request, nil)
 				if err != nil {
 					b.Fatal(err)
 				}

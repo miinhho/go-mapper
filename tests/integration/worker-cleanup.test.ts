@@ -156,7 +156,9 @@ test("concurrent callers share a worker-side IPC failure and retry after cleanup
   const send = control.openControl;
   using channel = vi
     .spyOn(control, "openControl")
-    .mockImplementationOnce((child, service, controller) => send(child, "\0" + service.slice(1), controller));
+    .mockImplementationOnce((child, service, concurrency, controller) =>
+      send(child, "\0" + service.slice(1), concurrency, controller),
+    );
   try {
     const calls = () => Array.from({ length: 32 }, () => worker.call("PID", []));
     const results = await Promise.allSettled(calls());

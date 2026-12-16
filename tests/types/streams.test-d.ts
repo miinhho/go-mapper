@@ -1,7 +1,8 @@
 import { expectTypeOf, test } from "vitest";
+import { createListener } from "go-content-mapper";
 import type { FromGo, int32, int64 } from "go-content-mapper/types";
 import type { Order, UserID } from "./identity.go";
-import { Changes, Events, Orders, Report, RequiresReply, Scan } from "./streams.go";
+import { Changes, Events, Orders, Register, Report, RequiresReply, Scan, Transform } from "./streams.go";
 
 test("iterators expose only the yielded values", () => {
   expectTypeOf(Changes()).toEqualTypeOf<AsyncIterable<int64 | null>>();
@@ -43,5 +44,35 @@ test("progress items and final results have independent output types", () => {
   >();
   // @ts-expect-error the progress callback receives an int32
   Report("label", (_value: string) => {});
-  expectTypeOf(RequiresReply.unsupportedGoExport).toMatchTypeOf<string>();
+  RequiresReply(async (n) => n > 0);
+  // @ts-expect-error callbacks must return a boolean
+  RequiresReply((n) => n);
+});
+
+test("listener.wrap infers callback arguments from Register", () => {
+  const listener = createListener();
+  Register(
+    listener.wrap(async (event) => {
+      expectTypeOf(event).toEqualTypeOf<FromGo<Order>>();
+      // @ts-expect-error the Go event has no such field
+      void event.Missing;
+    }),
+  );
+});
+
+test("iterator input and tuple replies accept Go inputs and preserve output identities", () => {
+  const order: Order = { User: 1n, Products: [2n] };
+  async function* rows() {
+    yield order;
+  }
+  const result = Transform(rows(), (user) => {
+    expectTypeOf(user).toEqualTypeOf<FromGo<UserID>>();
+    return [order, "ok"];
+  });
+  expectTypeOf(result).toEqualTypeOf<AsyncIterable<FromGo<Order>>>();
+  Transform(result, async () => [null, "missing"]);
+  // @ts-expect-error synchronous arrays are not AsyncIterable
+  Transform([order], () => [order, "ok"]);
+  // @ts-expect-error a trailing Go error is not part of the tuple
+  Transform(rows(), () => [order, "ok", null]);
 });

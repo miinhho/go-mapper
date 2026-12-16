@@ -5,7 +5,8 @@ import { analyzeRevision, type RuntimeRevision } from "../../compiler/analyze.js
 import { sourceStampReader } from "../../compiler/sources.js";
 import { buildWorker, type WorkerArtifact } from "../../compiler/worker-build.js";
 import type { RuntimeMetadata } from "../../contract.js";
-import { bindCalls, createWorker, isIterator, type Observer } from "../../runtime/worker-session.js";
+import { bindCalls, createWorker, isIterator } from "../../runtime/worker-session.js";
+import type { Observer } from "../../runtime/subscription.js";
 import { checkConstants } from "./constants.js";
 
 const packages = new Map<string, Revision>();
@@ -43,7 +44,7 @@ class Revision {
       },
       module,
       undefined,
-      projectSettings(process.argv[1] ? dirname(resolve(process.argv[1])) : process.cwd()).timeout,
+      projectSettings(process.argv[1] ? dirname(resolve(process.argv[1])) : process.cwd()).worker,
       () => this.acquire(),
     );
     revisions.add(this);

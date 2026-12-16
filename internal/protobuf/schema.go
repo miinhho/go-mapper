@@ -28,8 +28,25 @@ func Schema(functions []contract.Signature) (string, error) {
 	for i, fn := range functions {
 		method := fmt.Sprintf("Call%d", i)
 		request := &descriptorpb.DescriptorProto{Name: proto.String(method + "Request")}
+		response := &descriptorpb.DescriptorProto{Name: proto.String(method + "Response")}
+		// Target IDs select operations. Their parameter positions also identify
+		// the argument and reply descriptors, including for zero-argument calls.
 		for index, value := range fn.Params {
-			if value.Kind == "callback" {
+			if value.Kind == "callback" || value.Kind == "iterator" {
+				if value.Kind == "callback" {
+					if err := messages.payload(file, response, "Output", index, value.Fields); err != nil {
+						return "", err
+					}
+				}
+				if value.Element != nil {
+					fields := []contract.Field{{Value: *value.Element}}
+					if value.Element.Kind == "tuple" {
+						fields = value.Element.Fields
+					}
+					if err := messages.payload(file, request, "Reply", index, fields); err != nil {
+						return "", err
+					}
+				}
 				continue
 			}
 			arg, err := messages.field(file, fmt.Sprintf("arg%d", index), int32(index+1), value)
@@ -38,7 +55,18 @@ func Schema(functions []contract.Signature) (string, error) {
 			}
 			request.Field = append(request.Field, arg)
 		}
-		response := &descriptorpb.DescriptorProto{Name: proto.String(method + "Response")}
+		if fn.Iterator != nil {
+			if err := messages.payload(file, response, "Output", len(fn.Params), []contract.Field{{Value: *fn.Iterator}}); err != nil {
+				return "", err
+			}
+		}
+		if len(request.NestedType)+len(response.NestedType) > 0 {
+			request.Field = append(request.Field, &descriptorpb.FieldDescriptorProto{
+				Name: proto.String("targets"), Number: proto.Int32(int32(len(fn.Params) + 1)),
+				Type:  descriptorpb.FieldDescriptorProto_TYPE_UINT64.Enum(),
+				Label: descriptorpb.FieldDescriptorProto_LABEL_REPEATED.Enum(),
+			})
+		}
 		if fn.Result.Kind != "void" {
 			value := fn.Result
 			if value.Kind == "tuple" {
@@ -50,27 +78,6 @@ func Schema(functions []contract.Signature) (string, error) {
 				return "", err
 			}
 			response.Field = []*descriptorpb.FieldDescriptorProto{result}
-		}
-		outputs := fn.Outputs()
-		if len(outputs) > 0 {
-			response.OneofDecl = []*descriptorpb.OneofDescriptorProto{{Name: proto.String("output")}}
-		}
-		for n, output := range outputs {
-			var value contract.Value
-			if output.Wrapped() {
-				value.Kind = "struct"
-				for _, arg := range output.Values {
-					value.Fields = append(value.Fields, contract.Field{Value: arg})
-				}
-			} else {
-				value = output.Values[0]
-			}
-			item, err := messages.field(file, fmt.Sprintf("output%d", n), int32(n+2), value)
-			if err != nil {
-				return "", err
-			}
-			item.OneofIndex = proto.Int32(0)
-			response.Field = append(response.Field, item)
 		}
 		file.MessageType = append(file.MessageType, request, response)
 		service.Method = append(service.Method, &descriptorpb.MethodDescriptorProto{
@@ -217,12 +224,22 @@ func (messages structMessages) field(file *descriptorpb.FileDescriptorProto, nam
 		}
 		message.Field = []*descriptorpb.FieldDescriptorProto{list}
 	}
-	for index, member := range value.Fields {
+	return result, messages.addFields(file, message, value.Fields)
+}
+
+func (messages structMessages) payload(file *descriptorpb.FileDescriptorProto, parent *descriptorpb.DescriptorProto, prefix string, index int, fields []contract.Field) error {
+	payload := &descriptorpb.DescriptorProto{Name: proto.String(fmt.Sprintf("%s%d", prefix, index))}
+	parent.NestedType = append(parent.NestedType, payload)
+	return messages.addFields(file, payload, fields)
+}
+
+func (messages structMessages) addFields(file *descriptorpb.FileDescriptorProto, message *descriptorpb.DescriptorProto, fields []contract.Field) error {
+	for index, member := range fields {
 		child, err := messages.field(file, fmt.Sprintf("field%d", index), int32(index+1), member.Value)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		message.Field = append(message.Field, child)
 	}
-	return result, nil
+	return nil
 }

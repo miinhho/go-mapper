@@ -171,8 +171,16 @@ func (w *moduleWriter) function(fn analyzer.Function) {
 		}
 		w.WriteString(": ")
 		wire := fn.Params[i]
+		if wire.Kind == "iterator" {
+			w.WriteString("globalThis.AsyncIterable<")
+			seq := types.Unalias(param.Type()).(*types.Named)
+			w.writeType(seq.TypeArgs().At(0), *wire.Element)
+			w.WriteString(">")
+			continue
+		}
 		if wire.Kind == "callback" {
-			params := param.Type().Underlying().(*types.Signature).Params()
+			callback := param.Type().Underlying().(*types.Signature)
+			params := callback.Params()
 			w.mode = `"output"`
 			w.WriteString("(")
 			for j, name := range paramNames(params, 0) {
@@ -182,8 +190,17 @@ func (w *moduleWriter) function(fn analyzer.Function) {
 				w.WriteString(name + ": ")
 				w.writeType(params.At(j).Type(), wire.Fields[j].Value)
 			}
-			w.WriteString(") => void")
 			w.mode = ""
+			w.WriteString(") => ")
+			if wire.Element == nil {
+				w.WriteString("void")
+			} else {
+				results := callback.Results()
+				w.writeResult(results, *wire.Element)
+				w.WriteString(" | globalThis.Promise<")
+				w.writeResult(results, *wire.Element)
+				w.WriteString(">")
+			}
 			continue
 		}
 		if rest {

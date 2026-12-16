@@ -33,6 +33,7 @@ async function prepareModule(directory: string, target: string) {
     "internal/binding",
     "internal/codec",
     "internal/protobuf",
+    "internal/protocol",
   ]) {
     await mkdir(join(directory, sub), { recursive: true });
     for (const name of await readdir(join(tools, sub))) {

@@ -174,7 +174,7 @@ function loadGo(path: string, workers: WorkerBuild) {
     `import { bindBundled as bindPrebuilt } from "./prebuilt.js";\nimport binary from ${specifier};`,
     "binary",
     offset,
-    workers.settings.timeout,
+    workers.settings.worker,
   );
 
   return { contents, resolveDir: runtimeDirectory, ...watched };

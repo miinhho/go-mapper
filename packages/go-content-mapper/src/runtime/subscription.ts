@@ -1,4 +1,9 @@
-type Run = (signal: AbortSignal, yieldItem: (item: unknown) => Promise<void>) => Promise<unknown>;
+export interface Observer {
+  signal: AbortSignal;
+  yieldItem(item: unknown): Promise<void>;
+}
+
+type Run = (observer: Observer) => Promise<unknown>;
 
 // One read grants one item. return() can interrupt even a pending read,
 // which an async generator queued behind a blocked await cannot do.
@@ -12,15 +17,19 @@ export function subscription(run: Run): AsyncIterableIterator<unknown> {
   let failure: { error: unknown } | undefined;
 
   function yieldItem(value: unknown) {
+    if (!read) {
+      throw new Error("A Go iterator yielded without a pending read");
+    }
     const demand = Promise.withResolvers<void>();
     resume = demand.resolve;
-    read?.resolve({ done: false, value });
+    read.resolve({ done: false, value });
     read = undefined;
     return demand.promise;
   }
 
   function finish() {
     closed = true;
+    resume?.();
     resume = undefined;
     read?.resolve(done);
     read = undefined;
@@ -56,7 +65,7 @@ export function subscription(run: Run): AsyncIterableIterator<unknown> {
       }
       read = Promise.withResolvers<IteratorResult<unknown>>();
       if (!running) {
-        running = run(controller.signal, yieldItem).then(finish, fail);
+        running = run({ signal: controller.signal, yieldItem }).then(finish, fail);
       } else {
         resume?.();
         resume = undefined;

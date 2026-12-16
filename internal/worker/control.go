@@ -28,6 +28,8 @@ import "C"
 import (
 	"errors"
 	"unsafe"
+
+	"github.com/miinhho/go-mapper/internal/ipc"
 )
 
 // Only a failed startup sends a byte back to Node. These values match
@@ -40,17 +42,28 @@ const (
 	sharedMemoryFull startupFailure = 3
 )
 
-// worker-control.ts sends "gomapper-" followed by 24 hex-encoded random bytes.
-func readService() (string, error) {
-	var name [len("gomapper-") + 2*24]byte
-	for offset := 0; offset < len(name); {
-		n := C.read_control(unsafe.Pointer(&name[offset]), C.int(len(name)-offset))
+// The bootstrap record is written once by worker-control.ts. The first byte
+// is the active request limit, followed by the independent service name.
+type bootstrap [1 + len("gomapper-") + 2*24]byte
+
+func (b bootstrap) parse() (string, int, error) {
+	limit := int(b[0])
+	if limit == 0 || limit > ipc.ConcurrencyLimit {
+		return "", 0, errors.New("invalid worker concurrency")
+	}
+	return string(b[1:]), limit, nil
+}
+
+func readService() (string, int, error) {
+	var b bootstrap
+	for offset := 0; offset < len(b); {
+		n := C.read_control(unsafe.Pointer(&b[offset]), C.int(len(b)-offset))
 		if n <= 0 {
-			return "", errors.New("incomplete worker service name on control pipe")
+			return "", 0, errors.New("incomplete worker bootstrap on control pipe")
 		}
 		offset += int(n)
 	}
-	return string(name[:]), nil
+	return b.parse()
 }
 
 func reportStartupFailure(status startupFailure) {

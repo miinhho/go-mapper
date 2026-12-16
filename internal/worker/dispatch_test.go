@@ -32,7 +32,7 @@ func fixture(t *testing.T, target func(context.Context, []byte) ([]byte, error))
 }
 
 func (r response) send(req responder, options proto.MarshalOptions) error {
-	_, err := r.sendFrame(req, options, 0)
+	_, err := r.sendFrame(req, options)
 	return err
 }
 

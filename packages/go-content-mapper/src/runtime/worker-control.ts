@@ -9,13 +9,18 @@ const StartupFailure = {
   SharedMemoryFull: 3,
 } as const;
 
-// Descriptor 3 carries the fixed-width ASCII service name once. Only startup
+// Descriptor 3 carries a concurrency byte and the fixed-width service name. Only startup
 // failures travel back. GM_CONNECT proves readiness on the shared-memory path.
 export function serviceName() {
   return "gomapper-" + randomBytes(24).toString("hex");
 }
 
-export function openControl(child: ChildProcess, service: string, controller: AbortController) {
+export function openControl(
+  child: ChildProcess,
+  service: string,
+  concurrency: number,
+  controller: AbortController,
+) {
   const pipe = child.stdio[3];
   if (!(pipe instanceof Socket)) {
     // Failed spawns may have no streams. The child reports the original error.
@@ -30,7 +35,10 @@ export function openControl(child: ChildProcess, service: string, controller: Ab
   // A worker may exit in a Go initializer without reading the service name.
   // Preserve its exit code or signal if the write races that exit.
   pipe.on("error", () => {});
-  pipe.write(service);
+  const frame = Buffer.alloc(1 + service.length);
+  frame[0] = concurrency;
+  frame.write(service, 1, "ascii");
+  pipe.write(frame);
   return pipe;
 }
 

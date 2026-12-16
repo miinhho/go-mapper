@@ -8,6 +8,7 @@
 extern "C" {
 #endif
 
+typedef struct gm_bus gm_bus;
 typedef struct gm_client gm_client;
 typedef struct gm_server gm_server;
 typedef struct gm_pending gm_pending;
@@ -23,11 +24,9 @@ enum {
     // Serialized protobuf messages must be strictly smaller than 2 GiB.
     // iceoryx2 sizes each loan dynamically, subject to host resources.
     GM_MAX_PAYLOAD = INT32_MAX,
-    GM_MAX_ACTIVE = 16
+    GM_BUS_CAPACITY = 32,
+    GM_CONCURRENCY_LIMIT = 128
 };
-
-// Items keep the request open. All other reply codes are terminal.
-#define GM_REPLY_ITEM UINT32_C(2)
 
 // Reserved response header for a worker that could not back its loan.
 #define GM_REPLY_SHM_FULL UINT32_MAX
@@ -38,8 +37,8 @@ enum {
 
 // Either endpoint can create the services. Use the same fresh, unpredictable
 // name at both ends of each session.
-int gm_server_open(const char* name, gm_server** server);
-int gm_client_open(const char* name, gm_client** client);
+int gm_server_open_limit(const char* name, gm_server** server, size_t limit);
+int gm_client_open_limit(const char* name, gm_client** client, size_t limit);
 
 // Close all requests before closing the server and all pending calls before
 // closing the client. No wait or wake call may still be running.
@@ -55,6 +54,29 @@ int gm_client_wait(gm_client* client, uint32_t timeout_ms);
 void gm_server_wake(gm_server* server);
 void gm_client_wake(gm_client* client);
 
+// Open one bus per endpoint with the session name. The worker (1) sends
+// operations and receives replies. The client (0) does the reverse.
+// Serialize access to each bus. Close it after the last operation. Closing
+// also releases any outstanding receive buffer.
+int gm_bus_open(const char* name, int worker, gm_bus** bus);
+void gm_bus_close(gm_bus* bus);
+
+// Publish copies 1..GM_MAX_PAYLOAD bytes. GM_OK means the peer queued the
+// message. GM_AGAIN means no subscriber accepted it (absent or full).
+// Retry that message while the session is live, before sending the next one.
+int gm_bus_publish(gm_bus* bus, const uint8_t* data, size_t size);
+
+// GM_AGAIN means the queue is empty. GM_OK borrows one read-only message.
+// Release it before receiving again (otherwise GM_INVALID). Copy any bytes
+// needed beyond release. No other result transfers a buffer.
+int gm_bus_receive(gm_bus* bus, const uint8_t** data, size_t* size);
+void gm_bus_release(gm_bus* bus);
+
+// Bus operations do not signal the peer. Notify it through the matching
+// server or client after publishing or releasing one or more messages.
+void gm_server_notify(gm_server* server);
+void gm_client_notify(gm_client* client);
+
 // The client owns this descriptor. Stop watching it before closing the client.
 int gm_client_descriptor(const gm_client* client);
 
@@ -64,15 +86,13 @@ int gm_client_send(gm_client* client, uint64_t method, const uint8_t* data, size
                    gm_pending** pending);
 
 // On GM_AGAIN, retry receive on the same handle without resending the request.
-// On GM_OK, the reply bytes remain valid until gm_pending_release or gm_pending_close.
-// Release each item before receiving again. Close after the terminal reply or to cancel.
+// On GM_OK, the reply bytes remain valid until gm_pending_close.
 int gm_pending_receive(gm_pending* pending, uint32_t* code, const uint8_t** data, size_t* size);
-int gm_pending_release(gm_pending* pending);
 void gm_pending_close(gm_pending* pending);
 
 // GM_AGAIN means no application request was returned. The server handles GM_CONNECT internally.
 // On GM_OK, the request bytes remain valid until gm_request_close.
-// Send zero or more GM_REPLY_ITEM frames followed by one terminal reply.
+// Send a single terminal reply.
 // Close the request even if the client disconnects.
 int gm_server_receive(gm_server* server, gm_request** request, uint32_t* method,
                       const uint8_t** data, size_t* size);
@@ -80,8 +100,7 @@ int gm_request_status(gm_request* request);
 
 // Initialize every byte of the loan before committing. For a zero-length loan, *data is NULL.
 // The buffer expires on commit or close. gm_request_respond discards any unfinished loan.
-// GM_AGAIN from loan, commit or respond means the receiver is busy. No loan
-// remains. Retry the same frame after gm_server_wait polls the release hints.
+// GM_AGAIN from commit or respond means retry the reply with a fresh loan.
 int gm_request_loan(gm_request* request, size_t size, uint8_t** data);
 int gm_request_commit(gm_request* request, uint32_t code);
 int gm_request_respond(gm_request* request, uint32_t code, const uint8_t* data, size_t size);

@@ -44,7 +44,7 @@ async function compile(bindings: Map<string, string>, root: string) {
       'import { bindPrebuilt } from "go-content-mapper/runtime";',
       JSON.stringify("./" + binary),
       offset,
-      workers.settings.timeout,
+      workers.settings.worker,
     );
     assets.set(name, Buffer.from(source));
   }

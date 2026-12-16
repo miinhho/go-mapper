@@ -27,7 +27,11 @@ import "C"
 
 import (
 	"errors"
+	"strconv"
+	"strings"
 	"unsafe"
+
+	"github.com/miinhho/go-mapper/internal/ipc"
 )
 
 // Only a failed startup sends a byte back to Node. These values match
@@ -40,7 +44,19 @@ const (
 	sharedMemoryFull startupFailure = 3
 )
 
-// worker-control.ts sends "gomapper-" followed by 24 hex-encoded random bytes.
+// worker-control.ts prefixes the 23-byte nonce with a hex concurrency byte.
+func serviceLimit(name string) (int, error) {
+	suffix, ok := strings.CutPrefix(name, "gomapper-")
+	if !ok || len(suffix) != 48 {
+		return 0, errors.New("invalid worker service name")
+	}
+	n, err := strconv.ParseUint(suffix[:2], 16, 8)
+	if err != nil || n == 0 || n > ipc.ConcurrencyLimit {
+		return 0, errors.New("invalid worker concurrency")
+	}
+	return int(n), nil
+}
+
 func readService() (string, error) {
 	var name [len("gomapper-") + 2*24]byte
 	for offset := 0; offset < len(name); {

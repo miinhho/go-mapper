@@ -1,6 +1,6 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
-import { timeoutDefaults } from "../settings.js";
+import { concurrency, timeoutDefaults } from "../settings.js";
 
 function manifestAt(start: string) {
   let directory = resolve(start);
@@ -21,7 +21,7 @@ export function projectSettings(start: string) {
   const manifest = manifestAt(start);
   const isolate = new Set<string>();
   if (!manifest) {
-    return { manifest, isolate, timeout: timeoutDefaults(undefined) };
+    return { manifest, isolate, worker: timeoutDefaults(undefined) };
   }
 
   const pkg = JSON.parse(readFileSync(manifest, "utf8"));
@@ -45,5 +45,9 @@ export function projectSettings(start: string) {
       isolate.add(realpathSync(path));
     }
   }
-  return { manifest, isolate, timeout: timeoutDefaults(config.timeout) };
+  const worker = timeoutDefaults(config.timeout);
+  if (config.concurrency !== undefined) {
+    worker.concurrency = concurrency(config.concurrency);
+  }
+  return { manifest, isolate, worker };
 }

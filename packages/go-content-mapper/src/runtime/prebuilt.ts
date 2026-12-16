@@ -1,16 +1,16 @@
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { WorkerModule } from "../contract.js";
-import type { TimeoutDefaults } from "../settings.js";
+import type { WorkerDefaults } from "../settings.js";
 import { createWorkerGroup } from "./worker-session.js";
 
 const workers = new Map<string, ReturnType<typeof createWorkerGroup>>();
 
-export function bindPrebuilt(url: URL, module: WorkerModule, offset = 0, defaults?: TimeoutDefaults) {
+export function bindPrebuilt(url: URL, module: WorkerModule, offset = 0, defaults?: WorkerDefaults) {
   return bind(fileURLToPath(url), module, offset, defaults);
 }
 
-export function bindBundled(url: URL, module: WorkerModule, offset = 0, defaults?: TimeoutDefaults) {
+export function bindBundled(url: URL, module: WorkerModule, offset = 0, defaults?: WorkerDefaults) {
   const binary = fileURLToPath(url);
   return bind(binary, module, offset, defaults, dirname(binary));
 }
@@ -19,7 +19,7 @@ function bind(
   binary: string,
   module: WorkerModule,
   offset: number,
-  defaults?: TimeoutDefaults,
+  defaults?: WorkerDefaults,
   native?: string,
 ) {
   let worker = workers.get(binary);

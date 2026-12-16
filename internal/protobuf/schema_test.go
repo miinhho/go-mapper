@@ -99,3 +99,26 @@ func TestInvalidMapKey(t *testing.T) {
 		}
 	}
 }
+
+func TestReverseDescriptors(t *testing.T) {
+	record := contract.Value{Kind: "struct", StructID: 1, Fields: []contract.Field{{Value: contract.Value{Kind: "int32"}}}}
+	pair := contract.Value{Kind: "tuple", Fields: []contract.Field{{Value: record}, {Value: contract.Value{Kind: "string"}}}}
+	msg := requestDescriptor(t, record,
+		contract.Value{Kind: "iterator", Element: &record},
+		contract.Value{Kind: "callback", Element: &pair},
+		contract.Value{Kind: "callback"},
+	)
+	targets := msg.Fields().ByName("targets")
+	if msg.Fields().Len() != 2 || !targets.IsList() || targets.Kind() != protoreflect.Uint64Kind || targets.Number() != 5 {
+		t.Fatalf("unexpected request fields: %v", msg.Fields())
+	}
+	row := msg.Fields().Get(0).Message()
+	item := msg.Messages().ByName("Reply1")
+	values := msg.Messages().ByName("Reply2")
+	if item.Fields().Len() != 1 || item.Fields().Get(0).Message() != row || values.Fields().Len() != 2 || values.Fields().Get(0).Message() != row || values.Fields().Get(1).Kind() != protoreflect.StringKind {
+		t.Fatalf("unexpected reverse payloads: %v", msg.Messages())
+	}
+	if msg.Messages().ByName("Reply3").Fields().Len() != 0 {
+		t.Fatal("void callback reply should be empty")
+	}
+}

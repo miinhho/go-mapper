@@ -7,14 +7,17 @@ import (
 	"sync/atomic"
 	"time"
 
-	"google.golang.org/protobuf/types/dynamicpb"
-
 	"github.com/miinhho/go-mapper/internal/ipc"
 )
 
 func Serve(packages ...Package) error {
 	service, err := readService()
 	if err != nil {
+		return err
+	}
+	limit, err := serviceLimit(service)
+	if err != nil {
+		reportStartupFailure(openFailed)
 		return err
 	}
 	d, err := compile(packages...)
@@ -24,7 +27,7 @@ func Serve(packages ...Package) error {
 	}
 	// The C API requires serialized ownership, not thread affinity. Only
 	// this goroutine accesses the server and its loans, except for Wake.
-	server, err := ipc.Open(service)
+	server, err := ipc.Open(service, limit)
 	if err != nil {
 		if errors.Is(err, ipc.ErrSharedMemoryFull) {
 			reportStartupFailure(sharedMemoryFull)
@@ -34,6 +37,14 @@ func Serve(packages ...Package) error {
 		return err
 	}
 	defer server.Close()
+	bus, err := ipc.OpenBus(service, server)
+	if err != nil {
+		reportStartupFailure(openFailed)
+		return err
+	}
+	defer bus.Close()
+	d.exchange = bus.Exchange
+	d.pump = bus.Pump
 
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
@@ -48,13 +59,8 @@ func Serve(packages ...Package) error {
 type completion struct {
 	started, prepared, invoked, returned tracePoint
 	request                              *ipc.Request
-	resume                               chan struct{}
 	response
 }
-
-// A full window of abandoned functions may keep running after their caller
-// times out. Reserve a second window for recovery calls, then reject overload.
-const maxRunning = 2 * ipc.MaxActive
 
 // Only the dispatcher touches loans. It can return an abandoned request
 // while user code is still running, even when the function has no context.
@@ -98,11 +104,7 @@ func (c *calls) deliver(result completion) error {
 
 func (c *calls) send(result completion, req responder) error {
 	pickedUp := traceNow()
-	var code uint32
-	if result.resume != nil {
-		code = ipc.ReplyItem
-	}
-	sent, err := result.sendFrame(req, c.dispatcher.encode, code)
+	sent, err := result.sendFrame(req, c.dispatcher.encode)
 	if errors.Is(err, ipc.ErrBackpressure) {
 		if c.blocked == nil {
 			c.blocked = make(map[*ipc.Request]completion)
@@ -111,10 +113,7 @@ func (c *calls) send(result completion, req responder) error {
 		return nil
 	}
 	delete(c.blocked, result.request)
-	if sent && result.resume != nil {
-		result.resume <- struct{}{}
-		return nil
-	}
+
 	c.release(result.request)
 	if errors.Is(err, ipc.ErrDisconnected) {
 		return nil
@@ -137,9 +136,7 @@ func (c *calls) retryBlocked() error {
 }
 
 func (c *calls) finish(result completion) error {
-	if result.resume == nil {
-		c.running--
-	}
+	c.running--
 	if _, waiting := c.active[result.request]; !waiting {
 		return nil
 	}
@@ -163,35 +160,13 @@ func (c *calls) publish(result completion) {
 	}
 }
 
-// Yield may reuse slices immediately after it returns. Keep the producer
-// suspended while the dispatcher reads the message, including on retries.
-func (c *calls) emitter(ctx context.Context, req *ipc.Request) func(*dynamicpb.Message) error {
-	resume := make(chan struct{}, 1)
-	return func(item *dynamicpb.Message) error {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		size := c.dispatcher.encode.Size(item)
-		if size > ipc.MaxPayload {
-			return errors.New("stream item exceeds protobuf size limit")
-		}
-		c.publish(completion{request: req, resume: resume, response: response{output: item, size: size}})
-		select {
-		case <-resume:
-			return nil
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
-}
-
 func (c *calls) reject(req *ipc.Request, reason string) error {
 	c.active[req] = nil
 	return c.deliver(completion{request: req, response: failure(reason, ipc.MaxPayload)})
 }
 
 func (c *calls) start(ctx context.Context, req *ipc.Request) error {
-	if c.running == maxRunning {
+	if c.running == cap(c.done) {
 		return c.reject(req, "Go worker busy: too many unfinished calls")
 	}
 
@@ -204,12 +179,7 @@ func (c *calls) start(ctx context.Context, req *ipc.Request) error {
 	prepared := traceNow()
 	callCtx := ctx
 	var cancel context.CancelFunc
-	if call.method.Streaming() {
-		// Only release may unblock a yield in flight. Parent shutdown
-		// reaches release after the dispatcher stops reading item data.
-		callCtx, cancel = context.WithCancel(context.WithoutCancel(ctx))
-		call.emit = c.emitter(callCtx, req)
-	} else if call.method.HasContext() {
+	if call.method.Streaming() || call.method.HasContext() {
 		callCtx, cancel = context.WithCancel(ctx)
 	}
 	c.active[req] = cancel
@@ -237,9 +207,9 @@ func (d *dispatcher) run(ctx context.Context, server *ipc.Server) (runErr error)
 		trace:      newTraceLog(),
 		dispatcher: d,
 		server:     server,
-		active:     make(map[*ipc.Request]context.CancelFunc, ipc.MaxActive),
-		// Shutdown may leave one queued item and a final result per call.
-		done: make(chan completion, 2*maxRunning),
+		active:     make(map[*ipc.Request]context.CancelFunc, server.Limit()),
+		// Timed out functions may still run. Leave one window for recovery.
+		done: make(chan completion, 2*server.Limit()),
 	}
 	defer func() {
 		for req := range c.active {
@@ -274,6 +244,9 @@ func (d *dispatcher) run(ctx context.Context, server *ipc.Server) (runErr error)
 			}
 		}
 		if woke || check {
+			if d.pump != nil {
+				d.pump()
+			}
 			woke = false
 			if err := c.retryBlocked(); err != nil {
 				return err
@@ -283,7 +256,7 @@ func (d *dispatcher) run(ctx context.Context, server *ipc.Server) (runErr error)
 		if err := c.finishReady(); err != nil {
 			return err
 		}
-		if len(c.active) < ipc.MaxActive {
+		if len(c.active) < server.Limit() {
 			req, err := server.Receive()
 			if err != nil {
 				return err

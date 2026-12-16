@@ -13,9 +13,11 @@ import (
 )
 
 type dispatcher struct {
-	methods []*binding.Binding
-	decode  proto.UnmarshalOptions
-	encode  proto.MarshalOptions
+	exchange binding.Exchange
+	pump     func()
+	methods  []*binding.Binding
+	decode   proto.UnmarshalOptions
+	encode   proto.MarshalOptions
 }
 
 // Package keeps each descriptor in its own namespace. The position in the
@@ -55,7 +57,6 @@ func compile(packages ...Package) (*dispatcher, error) {
 type call struct {
 	method *binding.Binding
 	input  *dynamicpb.Message
-	emit   func(*dynamicpb.Message) error
 }
 
 // Decode synchronously while the dispatcher still owns the native loan.
@@ -94,7 +95,7 @@ func (d *dispatcher) invoke(ctx context.Context, c call, limit int) (reply respo
 	var output *dynamicpb.Message
 	var err error
 	if c.method.Streaming() {
-		output, err = c.method.InvokeStream(ctx, c.input, c.emit)
+		output, err = c.method.InvokeRemote(ctx, c.input, d.exchange)
 	} else {
 		output, err = c.method.Invoke(ctx, c.input)
 	}
@@ -115,9 +116,7 @@ type responder interface {
 	Respond(uint32, []byte) error
 }
 
-// A failed loan or encoding may have already sent a terminal error. In
-// either case the producer must stop even when the send itself succeeded.
-func (r response) sendFrame(req responder, options proto.MarshalOptions, code uint32) (bool, error) {
+func (r response) sendFrame(req responder, options proto.MarshalOptions) (bool, error) {
 	if r.output == nil {
 		return false, req.Respond(1, []byte(r.reason))
 	}
@@ -128,7 +127,7 @@ func (r response) sendFrame(req responder, options proto.MarshalOptions, code ui
 	if err := r.marshal(options, dst); err != nil {
 		return false, req.Respond(1, []byte(err.Error()))
 	}
-	err = req.Commit(code)
+	err = req.Commit(0)
 	return err == nil, err
 }
 

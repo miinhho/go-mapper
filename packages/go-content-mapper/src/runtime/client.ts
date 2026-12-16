@@ -1,10 +1,10 @@
+import { bindOperations, reverse, type Scope } from "./operations.js";
+import { options } from "./options.js";
 import { create, createFileRegistry, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { FileDescriptorProtoSchema, file_google_protobuf_struct } from "@bufbuild/protobuf/wkt";
 import type { WorkerModule } from "../contract.js";
 import type { NativeClient } from "../platform/binding.js";
 import type { WorkerClient, WorkerSession } from "./worker-process.js";
-
-const Reply = { complete: 0, item: 2 } as const;
 
 export function protobufClient(module: WorkerModule, native: NativeClient, offset = 0): WorkerClient {
   const descriptor = fromBinary(FileDescriptorProtoSchema, Buffer.from(module.schema, "base64"));
@@ -19,7 +19,7 @@ export function protobufClient(module: WorkerModule, native: NativeClient, offse
   // Allow the response and tuple envelopes outside the nesting budget.
   const readOptions = { recursionLimit: 3 * module.rules.maxDepth + 2 };
   const methods = new Map(module.signatures.map(({ name }, index) => [name, index]));
-  return async (name, input, signal, onItem) => {
+  return async (name, input, signal, scope) => {
     signal.throwIfAborted();
     const index = methods.get(name);
     if (index === undefined) {
@@ -27,52 +27,47 @@ export function protobufClient(module: WorkerModule, native: NativeClient, offse
     }
 
     const method = service.methods[index];
-    const request = toBinary(method.input, create(method.input, input));
-    // Descriptors are local to the package. Only the native dispatch table is shared.
-    const token = onItem && {};
-    let pending = token
-      ? native.stream(offset + index, request, token)
-      : native.send(offset + index, request);
-    const cancel = () => native.cancel(token ?? pending);
-    signal.addEventListener("abort", cancel, { once: true });
+    const bindings = scope && bindOperations(native, module, index, method, scope, signal);
+    let success = false;
     try {
-      for (;;) {
-        const { code, data } = await pending;
-        signal.throwIfAborted();
-        if (code !== Reply.complete && code !== Reply.item) {
-          throw new Error(data.toString());
-        }
-
-        const message = fromBinary(method.output, data, readOptions) as Record<string, unknown>;
-        if (code === Reply.complete) {
-          return Object.hasOwn(message, "value") ? message.value : undefined;
-        }
-        if (!onItem || !token) {
-          throw new Error("Unexpected stream item for " + name);
-        }
-        const output = message.output as { case?: string; value?: unknown } | undefined;
-        if (!output?.case) {
-          throw new Error("Missing stream output for " + name);
-        }
-        await onItem(output.case, output.value);
-        signal.throwIfAborted();
-        pending = native.next(token);
-      }
-    } catch (error) {
-      if (token && !signal.aborted) {
+      const request = toBinary(
+        method.input,
+        create(method.input, bindings ? { ...input, targets: bindings.ids } : input),
+      );
+      signal.throwIfAborted();
+      const pending =
+        reverse.getStore() === native
+          ? native.send(offset + index, request, true)
+          : native.send(offset + index, request);
+      const cancel = () => native.cancel(pending);
+      signal.addEventListener("abort", cancel, { once: true });
+      if (signal.aborted) {
         cancel();
       }
-      throw error;
+      try {
+        const { code, data } = await pending;
+        signal.throwIfAborted();
+        if (code !== 0) {
+          throw new Error(data.toString());
+        }
+        const message = fromBinary(method.output, data, readOptions) as Record<string, unknown>;
+        success = true;
+        return Object.hasOwn(message, "value") ? message.value : undefined;
+      } finally {
+        signal.removeEventListener("abort", cancel);
+      }
     } finally {
-      signal.removeEventListener("abort", cancel);
+      bindings?.release(success);
     }
   };
 }
 
 interface Consumer {
-  outputs: ReadonlyMap<string, { iterator: boolean; accept(item: unknown): unknown }>;
-  // An event subscription can wait indefinitely while next() is pending.
+  outputs: Scope["outputs"];
+  targets: Scope["targets"];
   subscription?: AbortSignal;
+  args: readonly unknown[];
+  yieldItem?: (item: unknown) => Promise<void>;
 }
 
 export async function withAbort<T>(signal: AbortSignal, run: () => T | Promise<T>): Promise<T> {
@@ -100,44 +95,42 @@ export async function invokeWorker(
   consumer?: Consumer,
 ): Promise<unknown> {
   // AbortSignal.timeout() leaves a timer per completed RPC until its deadline.
+  const settings = options.getStore();
+  const callTimeout = settings?.timeout?.call ?? session.callTimeoutMs;
+  const streamTimeout = settings?.timeout?.stream ?? session.streamTimeoutMs ?? callTimeout;
   const deadline = new AbortController();
   const signals = [session.signal, deadline.signal];
+  if (settings?.signal) {
+    signals.push(settings.signal);
+  }
   if (consumer?.subscription) {
     signals.push(consumer.subscription);
   }
   const signal = AbortSignal.any(signals);
   const timeout = () =>
     deadline.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError"));
-  let timer = consumer?.subscription ? undefined : setTimeout(timeout, session.callTimeoutMs).unref();
-
-  const onItem =
-    consumer &&
-    (async (key: string, item: unknown) => {
-      const output = consumer.outputs.get(key);
-      if (!output) {
-        throw new Error("Unknown stream output " + key + " for " + name);
-      }
-      timer ??= setTimeout(timeout, session.callTimeoutMs).unref();
-      timer.refresh();
-      if (!output.iterator) {
-        timer.ref();
-      }
-      try {
-        await withAbort(signal, () => output.accept(item));
-      } catch (error) {
-        // Callback errors can also have a code. Only transport errors retire a worker.
-        deadline.abort(error);
-        throw error;
-      }
-      if (consumer.subscription) {
-        clearTimeout(timer);
-        timer = undefined;
-      } else {
-        timer.refresh().unref();
-      }
-    });
+  const interval = consumer ? streamTimeout : callTimeout;
+  const timer = interval === false ? undefined : setTimeout(timeout, interval).unref();
   try {
-    return await session.send(name, args, signal, onItem);
+    signal.throwIfAborted();
+    return await session.send(
+      name,
+      args,
+      signal,
+      consumer && {
+        outputs: consumer.outputs,
+        targets: consumer.targets,
+        args: consumer.args,
+        worker: session.signal,
+        stop: session.stop,
+        yieldItem: consumer.yieldItem,
+        timeout: streamTimeout,
+        abort: (error) => deadline.abort(error),
+        refresh: () => {
+          timer?.refresh();
+        },
+      },
+    );
   } catch (error) {
     signal.throwIfAborted();
     // A failed event listener can close an idle client before its next call.

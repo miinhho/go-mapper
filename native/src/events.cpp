@@ -17,7 +17,7 @@ std::optional<iox2::PortFactoryEvent<ipc>> channel(Node& node, const std::string
                       .max_nodes(2)
                       .max_listeners(1)
                       .max_notifiers(2)
-                      .event_id_max_value(GM_MAX_ACTIVE)
+                      .event_id_max_value(1)
                       .open_or_create();
     if (!result.has_value()) {
         return std::nullopt;
@@ -80,12 +80,7 @@ int Events::wait(uint32_t timeout_ms) {
         }
     }
 
-    auto result = listener.try_wait([this](iox2::EventActivation activation) {
-        const auto id = activation.id().as_value();
-        if (id && id < generations.size()) {
-            ++generations[id];
-        }
-    });
+    auto result = listener.try_wait([](iox2::EventActivation) {});
     if (!result.has_value()) {
         return result.error() == iox2::ListenerWaitError::InterruptSignal ? GM_AGAIN : GM_ERROR;
     }
@@ -99,10 +94,10 @@ void Events::wake() {
     (void)local.notify();
 }
 
-void Events::notify_peer(size_t id) {
+void Events::notify_peer() {
     // The data is already published. A missed hint must never cause a retry
     // of the send itself. Both endpoints recheck their queues on timeout.
-    (void)peer.notify_with_custom_event_id(iox2::EventId(id));
+    (void)peer.notify();
 }
 
 } // namespace mapper

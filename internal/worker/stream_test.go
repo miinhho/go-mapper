@@ -23,7 +23,7 @@ func (r *streamRequest) Commit(code uint32) error {
 	return r.commitErr
 }
 
-func startStream(t *testing.T, sig contract.Signature, target any) (*calls, *ipc.Request) {
+func startStream(t *testing.T, sig contract.Signature, target any, exchange binding.Exchange) (*calls, *ipc.Request) {
 	t.Helper()
 	schema, err := protobuf.Schema([]contract.Signature{sig})
 	if err != nil {
@@ -38,7 +38,17 @@ func startStream(t *testing.T, sig contract.Signature, target any) (*calls, *ipc
 		active:     make(map[*ipc.Request]context.CancelFunc),
 		done:       make(chan completion, 2),
 	}
-	req := new(ipc.Request)
+	d.exchange = exchange
+	// Each test parameter is a callback, followed by the optional iterator target.
+	var data []byte
+	for i := range len(sig.Params) + 1 {
+		id := byte(i + 1)
+		if i == len(sig.Params) && sig.Iterator == nil {
+			id = 0
+		}
+		data = append(data, byte((len(sig.Params)+1)<<3), id)
+	}
+	req := &ipc.Request{Data: data}
 	if err := c.start(t.Context(), req); err != nil {
 		t.Fatal(err)
 	}
@@ -61,8 +71,9 @@ func nextFrame(t *testing.T, c *calls) completion {
 	}
 }
 
-func TestStreamRetriesBeforeReusingItemBuffer(t *testing.T) {
+func TestStreamSnapshotsReusedBufferAndRetriesFinalResult(t *testing.T) {
 	sig := contract.Signature{Name: "Read", Result: contract.Value{Kind: "void"}, Iterator: &contract.Value{Kind: "bytes"}}
+	var items [][]byte
 	c, req := startStream(t, sig, func() iter.Seq[[]byte] {
 		return func(yield func([]byte) bool) {
 			buf := []byte{1}
@@ -73,32 +84,18 @@ func TestStreamRetriesBeforeReusingItemBuffer(t *testing.T) {
 				buf[0]++
 			}
 		}
+	}, func(_ context.Context, _ byte, _, _ uint64, payload []byte) (byte, []byte, error) {
+		items = append(items, payload)
+		return 0, nil, nil
 	})
-	for i := range 64 {
-		frame := nextFrame(t, c)
-		if frame.resume == nil {
-			t.Fatalf("unexpected terminal frame %q", frame.reason)
-		}
-		out := new(streamRequest)
-		out.commitErr = ipc.ErrBackpressure
-		if err := c.send(frame, out); err != nil {
-			t.Fatal(err)
-		}
-		if c.blocked[req].resume != frame.resume || len(frame.resume) != 0 || len(c.done) != 0 {
-			t.Fatal("producer resumed with an undelivered item")
-		}
-		before := out.loan
-		out.commitErr = nil
-		if err := c.send(c.blocked[req], out); err != nil {
-			t.Fatal(err)
-		}
-		if len(c.blocked) != 0 || out.code != ipc.ReplyItem || !bytes.Equal(before, out.loan) || len(before) == 0 || before[len(before)-1] != byte(i+1) {
-			t.Fatalf("item %d: first %x, retry %x, code %d", i, before, out.loan, out.code)
-		}
-	}
 	last := nextFrame(t, c)
-	if last.resume != nil || last.output == nil {
+	if last.output == nil || len(items) != 64 {
 		t.Fatalf("expected completion, got %+v", last)
+	}
+	for i, item := range items {
+		if len(item) == 0 || item[len(item)-1] != byte(i+1) {
+			t.Fatalf("item %d was overwritten: %x", i, item)
+		}
 	}
 	out := new(streamRequest)
 	out.commitErr = ipc.ErrBackpressure
@@ -113,18 +110,18 @@ func TestStreamRetriesBeforeReusingItemBuffer(t *testing.T) {
 
 func TestDisconnectDuringYield(t *testing.T) {
 	sig := contract.Signature{Name: "Watch", Context: true, Result: contract.Value{Kind: "void"}, Iterator: &contract.Value{Kind: "int32"}}
+	started := make(chan struct{})
 	stopped := make(chan bool, 1)
 	c, req := startStream(t, sig, func(ctx context.Context) iter.Seq[int32] {
 		return func(yield func(int32) bool) {
 			stopped <- !yield(1) && ctx.Err() != nil
 		}
+	}, func(ctx context.Context, _ byte, _, _ uint64, _ []byte) (byte, []byte, error) {
+		close(started)
+		<-ctx.Done()
+		return 0, nil, ctx.Err()
 	})
-	item := nextFrame(t, c)
-	out := new(streamRequest)
-	out.commitErr = ipc.ErrBackpressure
-	if err := c.send(item, out); err != nil {
-		t.Fatal(err)
-	}
+	<-started
 	c.release(req)
 	if err := c.finish(nextFrame(t, c)); err != nil {
 		t.Fatal(err)
@@ -134,46 +131,21 @@ func TestDisconnectDuringYield(t *testing.T) {
 	}
 }
 
-func TestDisconnectBetweenLoanAndCommit(t *testing.T) {
-	sig := contract.Signature{Name: "Watch", Result: contract.Value{Kind: "void"}, Iterator: &contract.Value{Kind: "int32"}}
-	stopped := make(chan bool, 1)
-	c, req := startStream(t, sig, func() iter.Seq[int32] {
-		return func(yield func(int32) bool) {
-			stopped <- !yield(1)
-		}
-	})
-	item := nextFrame(t, c)
-	out := new(streamRequest)
-	out.commitErr = ipc.ErrDisconnected
-	if err := c.send(item, out); err != nil {
-		t.Fatal(err)
-	}
-	if _, active := c.active[req]; active || out.code != ipc.ReplyItem {
-		t.Fatal("disconnect at commit must retire the stream")
-	}
-	if err := c.finish(nextFrame(t, c)); err != nil {
-		t.Fatal(err)
-	}
-	if c.running != 0 || len(stopped) != 1 || !<-stopped {
-		t.Fatal("abandoned item resumed the iterator")
-	}
-}
-
 func TestProgressAndResultUseSeparateFrames(t *testing.T) {
 	kind := contract.Value{Kind: "int32"}
 	progress := contract.Value{Kind: "callback", Fields: []contract.Field{{Value: kind}}}
 	sig := contract.Signature{Name: "Work", Result: kind, Params: []contract.Value{{Kind: "callback"}, progress}}
+	var frames [][]byte
 	c, _ := startStream(t, sig, func(start func(), report func(int32)) int32 {
 		start()
 		report(7)
 		return 8
+	}, func(_ context.Context, _ byte, _, _ uint64, payload []byte) (byte, []byte, error) {
+		frames = append(frames, payload)
+		return 0, nil, nil
 	})
-	// Empty callback, scalar callback, then the final return value.
-	frames := [][]byte{{0x12, 0}, {0x18, 7}, {0x08, 8}}
-	for i, code := range []uint32{ipc.ReplyItem, ipc.ReplyItem, 0} {
-		out := new(streamRequest)
-		if err := c.send(nextFrame(t, c), out); err != nil || out.code != code || !bytes.Equal(out.loan, frames[i]) {
-			t.Fatalf("frame %d: code %d, data %x, error %v", i, out.code, out.loan, err)
-		}
+	out := new(streamRequest)
+	if err := c.send(nextFrame(t, c), out); err != nil || out.code != 0 || !bytes.Equal(out.loan, []byte{8, 8}) || len(frames) != 2 || !bytes.Equal(frames[0], []byte{0x12, 0}) || !bytes.Equal(frames[1], []byte{0x18, 7}) {
+		t.Fatalf("callbacks %x, result %x, error %v", frames, out.loan, err)
 	}
 }

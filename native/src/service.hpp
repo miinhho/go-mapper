@@ -14,7 +14,7 @@ using Node = iox2::Node<ipc>;
 
 // Request and response headers carry the method and status respectively.
 // iceoryx2 owns request correlation and the lifetime of each payload.
-inline auto service(Node& node, const iox2::ServiceName& name) {
+inline auto service(Node& node, const iox2::ServiceName& name, size_t limit) {
     return node.service_builder(name)
         .request_response<Bytes, Bytes>()
         .request_user_header<uint64_t>()
@@ -22,7 +22,7 @@ inline auto service(Node& node, const iox2::ServiceName& name) {
         .max_nodes(2)
         .max_clients(1)
         .max_servers(1)
-        .max_active_requests_per_client(GM_MAX_ACTIVE)
+        .max_active_requests_per_client(limit)
         .max_response_buffer_size(1)
         .max_borrowed_responses_per_pending_response(1)
         .max_loaned_requests(1)

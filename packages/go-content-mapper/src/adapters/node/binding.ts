@@ -43,7 +43,7 @@ class Revision {
       },
       module,
       undefined,
-      projectSettings(process.argv[1] ? dirname(resolve(process.argv[1])) : process.cwd()).timeout,
+      projectSettings(process.argv[1] ? dirname(resolve(process.argv[1])) : process.cwd()).worker,
       () => this.acquire(),
     );
     revisions.add(this);

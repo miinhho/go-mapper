@@ -19,13 +19,13 @@ import (
 )
 
 const (
-	MaxActive = C.GM_MAX_ACTIVE
-	ReplyItem = C.GM_REPLY_ITEM
+	ConcurrencyLimit = C.GM_CONCURRENCY_LIMIT
 	// MaxPayload is the protobuf wire limit, independent of shared-memory capacity.
 	MaxPayload = C.GM_MAX_PAYLOAD
 )
 
 type Server struct {
+	limit  int
 	handle *C.gm_server
 	wakeMu sync.Mutex
 }
@@ -38,7 +38,9 @@ var ErrBackpressure = errors.New("worker response queue full")
 // ErrDisconnected means the client abandoned a response before publication.
 var ErrDisconnected = errors.New("worker request disconnected")
 
-func Open(name string) (*Server, error) {
+func (s *Server) Limit() int { return s.limit }
+
+func Open(name string, limit int) (*Server, error) {
 	if name == "" || strings.IndexByte(name, 0) >= 0 {
 		return nil, errors.New("invalid worker service name")
 	}
@@ -46,9 +48,9 @@ func Open(name string) (*Server, error) {
 	defer C.free(unsafe.Pointer(key))
 
 	var handle *C.gm_server
-	switch status := C.gm_server_open(key, &handle); status {
+	switch status := C.gm_server_open_limit(key, &handle, C.size_t(limit)); status {
 	case C.GM_OK:
-		return &Server{handle: handle}, nil
+		return &Server{handle: handle, limit: limit}, nil
 	case C.GM_SHM_FULL:
 		return nil, ErrSharedMemoryFull
 	default:

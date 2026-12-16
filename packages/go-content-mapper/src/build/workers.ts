@@ -8,7 +8,7 @@ import { buildGroup } from "../compiler/worker-build.js";
 import { digest } from "../prebuilt.js";
 import type { WorkerModule } from "../contract.js";
 import type { projectSettings } from "./settings.js";
-import type { TimeoutDefaults } from "../settings.js";
+import type { WorkerDefaults } from "../settings.js";
 
 interface Binding {
   revision: AnalyzedRevision;
@@ -82,7 +82,7 @@ export function prebuiltSource(
   imports: string,
   binaryExpression: string,
   offset: number,
-  defaults: TimeoutDefaults,
+  defaults: WorkerDefaults,
 ) {
   const metadata: WorkerModule = {
     rules: module.rules,

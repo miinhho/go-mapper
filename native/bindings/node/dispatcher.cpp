@@ -124,6 +124,22 @@ bool Dispatcher::drain(gm_client* client) {
 #endif
 }
 
+void Dispatcher::keep_alive(bool enabled) {
+    if (!handles || !handles->watching) {
+        return;
+    }
+#ifdef _WIN32
+    auto* watcher = reinterpret_cast<uv_handle_t*>(&handles->signal);
+#else
+    auto* watcher = reinterpret_cast<uv_handle_t*>(&handles->poll);
+#endif
+    if (enabled) {
+        uv_ref(watcher);
+    } else {
+        uv_unref(watcher);
+    }
+}
+
 void Dispatcher::schedule(uint64_t delay) {
     // A reentrant cancellation may already have scheduled immediate work.
     if (delay && uv_is_active(reinterpret_cast<uv_handle_t*>(timer))) {

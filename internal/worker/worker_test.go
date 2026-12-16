@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -13,6 +14,17 @@ import (
 	"github.com/miinhho/go-mapper/internal/ipc"
 	"github.com/miinhho/go-mapper/internal/protobuf"
 )
+
+const maxRunning = 32
+
+func TestServiceLimit(t *testing.T) {
+	for prefix, want := range map[string]int{"00": 0, "01": 1, "10": 16, "80": 128, "81": 0, "ff": 0, "zz": 0} {
+		n, err := serviceLimit("gomapper-" + prefix + strings.Repeat("a", 46))
+		if n != want || (err != nil) != (want == 0) {
+			t.Errorf("limit %q: %d, %v", prefix, n, err)
+		}
+	}
+}
 
 func TestAbandonMixedCallsBeforeCompletion(t *testing.T) {
 	void := contract.Value{Kind: "void"}
@@ -77,7 +89,7 @@ func TestDispatcherCanResumeOnAnotherThread(t *testing.T) {
 	// The channel transfers exclusive ownership back before close.
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	server, err := ipc.Open("gomapper-" + rand.Text())
+	server, err := ipc.Open("gomapper-"+rand.Text(), 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +112,7 @@ func TestDispatcherCanResumeOnAnotherThread(t *testing.T) {
 }
 
 func TestShutdownWhileCompletionsWakeDispatcher(t *testing.T) {
-	server, err := ipc.Open("gomapper-" + rand.Text())
+	server, err := ipc.Open("gomapper-"+rand.Text(), 2)
 	if err != nil {
 		t.Fatal(err)
 	}

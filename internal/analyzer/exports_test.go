@@ -130,3 +130,30 @@ func hidden() {}
 		t.Fatalf("wrong diagnostics: %v", result.Unsupported)
 	}
 }
+
+func TestReverseParameters(t *testing.T) {
+	source := analyzeSource(t, "reverse", `package reverse
+import "iter"
+type Record struct { ID int32 }
+type Stream = iter.Seq2[Record, error]
+type Lookup func(int32) (*Record, string, error)
+func Read(Stream, Lookup, func() error) {}
+func InvalidStream(iter.Seq2[int32, string]) {}
+func InvalidCallback(func() (error, int32)) {}
+func UnsupportedReply(func() chan string) {}
+`)
+	if len(source.Functions) != 1 || len(source.Unsupported) != 3 {
+		t.Fatalf("unexpected exports: %+v, unsupported: %+v", source.Functions, source.Unsupported)
+	}
+	params := source.Functions[0].Params
+	if params[0].Kind != "iterator" || params[0].Element.Kind != "struct" {
+		t.Fatalf("unexpected input stream: %+v", params[0])
+	}
+	reply := params[1].Element
+	if params[1].Kind != "callback" || reply.Kind != "tuple" || len(reply.Fields) != 2 || reply.Fields[0].Value.Kind != "pointer" || reply.Fields[1].Value.Kind != "string" {
+		t.Fatalf("unexpected callback reply: %+v", reply)
+	}
+	if params[2].Element.Kind != "void" {
+		t.Fatal("error-only callbacks must have no value payload")
+	}
+}

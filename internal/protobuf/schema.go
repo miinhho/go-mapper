@@ -29,7 +29,18 @@ func Schema(functions []contract.Signature) (string, error) {
 		method := fmt.Sprintf("Call%d", i)
 		request := &descriptorpb.DescriptorProto{Name: proto.String(method + "Request")}
 		for index, value := range fn.Params {
-			if value.Kind == "callback" {
+			if value.Kind == "callback" || value.Kind == "iterator" {
+				reply := &descriptorpb.DescriptorProto{Name: proto.String(fmt.Sprintf("Reply%d", index))}
+				if value.Element != nil && value.Element.Kind != "void" {
+					fields := []contract.Field{{Value: *value.Element}}
+					if value.Element.Kind == "tuple" {
+						fields = value.Element.Fields
+					}
+					if err := messages.addFields(file, reply, fields); err != nil {
+						return "", err
+					}
+				}
+				request.NestedType = append(request.NestedType, reply)
 				continue
 			}
 			arg, err := messages.field(file, fmt.Sprintf("arg%d", index), int32(index+1), value)
@@ -37,6 +48,13 @@ func Schema(functions []contract.Signature) (string, error) {
 				return "", err
 			}
 			request.Field = append(request.Field, arg)
+		}
+		if len(request.NestedType) > 0 || fn.Iterator != nil {
+			request.Field = append(request.Field, &descriptorpb.FieldDescriptorProto{
+				Name: proto.String("targets"), Number: proto.Int32(int32(len(fn.Params) + 1)),
+				Type:  descriptorpb.FieldDescriptorProto_TYPE_UINT64.Enum(),
+				Label: descriptorpb.FieldDescriptorProto_LABEL_REPEATED.Enum(),
+			})
 		}
 		response := &descriptorpb.DescriptorProto{Name: proto.String(method + "Response")}
 		if fn.Result.Kind != "void" {
@@ -217,12 +235,16 @@ func (messages structMessages) field(file *descriptorpb.FileDescriptorProto, nam
 		}
 		message.Field = []*descriptorpb.FieldDescriptorProto{list}
 	}
-	for index, member := range value.Fields {
+	return result, messages.addFields(file, message, value.Fields)
+}
+
+func (messages structMessages) addFields(file *descriptorpb.FileDescriptorProto, message *descriptorpb.DescriptorProto, fields []contract.Field) error {
+	for index, member := range fields {
 		child, err := messages.field(file, fmt.Sprintf("field%d", index), int32(index+1), member.Value)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		message.Field = append(message.Field, child)
 	}
-	return result, nil
+	return nil
 }

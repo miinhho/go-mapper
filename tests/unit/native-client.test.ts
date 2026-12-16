@@ -7,18 +7,20 @@ import { expect, test } from "vitest";
 
 interface Client {
   connect(): Promise<unknown>;
-  send(method: number, input: Uint8Array): Promise<{ code: number; data: Buffer }>;
-  stream(method: number, input: Uint8Array, token: object): Promise<unknown>;
-  next(token: object): Promise<unknown>;
+  send(method: number, input: Uint8Array, nested?: boolean): Promise<{ code: number; data: Buffer }>;
+  onOperation(fn: () => void): void;
   cancel(call: object): void;
   close(): void;
 }
 
 const require = createRequire(import.meta.url);
 const addon = require.resolve("../../native/bindings/node/mapper.node");
-const { open } = require(addon) as { open(name: string): Client };
+const { open } = require(addon) as { open(name: string, concurrency?: number): Client };
 
 test("the native binding validates the complete service name and message envelope", () => {
+  for (const limit of [0, 1.5, NaN, Infinity, 129]) {
+    expect(() => open(randomUUID(), limit)).toThrow(RangeError);
+  }
   expect(() => open("")).toThrow(TypeError);
   expect(() => open("service\0suffix")).toThrow(TypeError);
   const client = open(randomUUID());
@@ -74,54 +76,20 @@ test("cancel identifies a single promise and remains safe after settlement", asy
   }
 });
 
-test("a stream accepts one read at a time and cancels by token", async () => {
-  const client = open(randomUUID());
-  const token = {};
+test("nested calls use every available slot and fail immediately at capacity", async () => {
+  const client = open(randomUUID(), 2);
   const input = Buffer.alloc(0);
-  try {
-    expect(() => Reflect.apply(client.stream, client, [1, input])).toThrow(TypeError);
-    const first = client.stream(1, input, token);
-    const duplicate = client.stream(1, input, token);
-    const concurrent = client.next(token);
-    client.cancel(token);
-    await Promise.all([
-      expect(first).rejects.toMatchObject({ code: "GM_CANCELED" }),
-      expect(duplicate).rejects.toMatchObject({ code: "GM_BUSY" }),
-      expect(concurrent).rejects.toMatchObject({ code: "GM_BUSY" }),
-    ]);
-    await expect(client.next(token)).rejects.toMatchObject({ code: "GM_CLOSED" });
-    await expect(client.stream(1, input, token)).rejects.toMatchObject({ code: "GM_DISCONNECTED" });
-  } finally {
-    client.close();
-  }
-});
-
-test("a canceled stream can be replaced before the dispatcher runs", async () => {
-  const client = open(randomUUID());
-  const token = {};
-  const input = Buffer.alloc(0);
-  const first = client.stream(1, input, token);
-  client.cancel(token);
-  const replacement = client.stream(1, input, token);
+  const first = client.send(1, input);
+  const second = client.send(1, input, true);
+  const blocked = client.send(1, input, true);
+  client.cancel(first);
+  const replacement = client.send(1, input, true);
+  const queued = client.send(1, input);
   client.close();
   await Promise.all([
     expect(first).rejects.toMatchObject({ code: "GM_CANCELED" }),
-    expect(replacement).rejects.toMatchObject({ code: "GM_CLOSED" }),
-  ]);
-});
-
-test("streams reserve a slot and input space for ordinary calls", async () => {
-  const client = open(randomUUID());
-  const input = Buffer.alloc(1 << 20);
-  const streams = Array.from({ length: 15 }, () => client.stream(1, input, {}));
-  const overflow = client.stream(1, Buffer.alloc(0), {});
-  const ordinary = client.send(1, Buffer.alloc(input.length + 1));
-  client.close();
-  await Promise.all([
-    ...streams.map((stream) => expect(stream).rejects.toMatchObject({ code: "GM_CLOSED" })),
-    expect(overflow).rejects.toMatchObject({ code: "GM_BUSY" }),
-    expect(ordinary).rejects.toMatchObject({ code: "GM_CLOSED" }),
-    expect(client.next({})).rejects.toMatchObject({ code: "GM_CLOSED" }),
+    expect(blocked).rejects.toMatchObject({ code: "GM_BUSY" }),
+    ...[second, replacement, queued].map((call) => expect(call).rejects.toMatchObject({ code: "GM_CLOSED" })),
   ]);
 });
 
@@ -167,11 +135,34 @@ test("the native backlog is bounded and closing rejects every accepted call", as
 
 test("an idle client allows a worker thread to exit", async () => {
   const worker = new Worker(
-    'const { workerData } = require("node:worker_threads"); globalThis.client = require(workerData.addon).open(workerData.service);',
+    'const { workerData } = require("node:worker_threads"); globalThis.client = require(workerData.addon).open(workerData.service); client.onOperation(() => {});',
     { eval: true, workerData: { addon, service: randomUUID() } },
   );
   try {
     await expect(once(worker, "exit")).resolves.toEqual([0]);
+  } finally {
+    await worker.terminate();
+  }
+});
+
+test("a live listener keeps its worker thread running until released", async () => {
+  const worker = new Worker(
+    `
+      const { workerData, parentPort } = require("node:worker_threads");
+      const client = require(workerData.addon).open(workerData.service);
+      client.keepAlive(true);
+      setTimeout(() => {
+        parentPort.postMessage("alive");
+        client.keepAlive(false);
+      }, 20).unref();
+    `,
+    { eval: true, workerData: { addon, service: randomUUID() } },
+  );
+  try {
+    const messages: unknown[] = [];
+    worker.on("message", (message) => messages.push(message));
+    await expect(once(worker, "exit")).resolves.toEqual([0]);
+    expect(messages).toEqual(["alive"]);
   } finally {
     await worker.terminate();
   }

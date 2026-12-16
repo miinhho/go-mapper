@@ -31,21 +31,42 @@ timeouts in milliseconds.
 ```json
 {
   "go-content-mapper": {
+    "concurrency": 32,
     "isolate": ["./src/jobs"],
     "timeout": { "startup": 10000, "call": 10000, "shutdown": 4000 }
   }
 }
 ```
 
+### Choosing worker concurrency
+
+Set `go-content-mapper.concurrency` to an integer from 1 to 128, or override
+it at launch with `GO_MAPPER_CONCURRENCY`. The default is 32 per worker.
+Each active call or open result stream uses one slot. Extra calls queue
+until a slot is free. A callback that calls back into the same worker
+when all slots are busy gets `GM_BUSY` immediately.
+
+Leave room for short calls when sizing long-lived subscriptions. For
+example, 24 open streams leave eight slots at the default. Callbacks
+and input reads share a separate allowance of four times the concurrency.
+A pending read or callback holds one of these places until it finishes
+or is canceled. Limit how many goroutines invoke callbacks at once.
+
+Higher limits increase [shared memory use](#linux-shared-memory) even
+before sending large values. In a Linux run, a worker used about 4 MiB
+at startup with 32 slots, 13 MiB with 64, and 50 MiB with 128. Measure
+your workload before increasing the limit, especially in containers
+with several workers.
+
 ### Apply configuration changes
 
-- During development, restart Node after changing the timeouts. The mapper
+- During development, restart Node after changing the settings. The mapper
   looks for the nearest `package.json` starting in the Node entry file's
   directory, or the working directory if there is no entry file.
   Packages already run separately, but every directory listed in
   `isolate` must exist even during development.
 - For production, [rebuild the app](node.md#build-for-production) after
-  changing either setting. The build looks for the nearest `package.json`
+  changing these settings. The build looks for the nearest `package.json`
   starting in the tsconfig directory. With esbuild and no explicit
   tsconfig, the search starts in esbuild's working directory.
 
@@ -58,6 +79,7 @@ Use integers from 1 to 2147483647 milliseconds.
 | --------------------------------- | ------------------------------- | ------- |
 | Wait for a worker to become ready | `GO_MAPPER_STARTUP_TIMEOUT_MS`  | 10 s    |
 | Wait for a call to return         | `GO_MAPPER_CALL_TIMEOUT_MS`     | 10 s    |
+| Wait for stream progress          | `GO_MAPPER_STREAM_TIMEOUT_MS`   | call    |
 | Allow a worker to shut down       | `GO_MAPPER_SHUTDOWN_TIMEOUT_MS` | 4 s     |
 
 The startup timeout includes time spent running Go package initializers.
@@ -104,15 +126,35 @@ the reply. Check whether the operation took effect before retrying it.
 ## Call deadlines
 
 The call timeout excludes time spent building and starting the worker.
+It includes time queued for a slot. Use `withOptions` to set a deadline
+or cancel one invocation without changing the Go signature.
 
-- For an ordinary call, Node must receive the result within the timeout.
-- For a call with [progress callbacks](types.md#reporting-progress)
-  that returns a promise, the timer restarts when each update arrives
-  and again when the callback finishes. A single slow callback can
-  time out the call.
-- For an [iterator](types.md#iterating-over-go-results), you can wait
-  indefinitely for an event. After receiving a value, request the next
-  one within the timeout or end the loop.
+```ts
+import { withOptions } from "go-content-mapper";
+import { Import } from "./rows.go";
+
+const controller = new AbortController();
+const run = withOptions(Import, {
+  signal: controller.signal,
+  timeout: { call: 30000, stream: 5000 },
+});
+const pending = run(rows);
+// A cancel button can call controller.abort() while the import runs.
+await pending;
+```
+
+Ordinary calls use `call`. Calls with callbacks or iterators use `stream`,
+which inherits `call` by default. The stream deadline starts with the
+request and restarts on each item or callback and its completion.
+Each outstanding callback or read also has its own deadline, so progress
+elsewhere cannot keep it waiting forever. Set `timeout.stream` to `false`
+to allow indefinite waits, including pauses between reads.
+
+An already aborted signal prevents execution. Aborting a queued call
+removes it from the queue. For an active call, the promise or pending
+read rejects with the signal's reason, and Go receives cancellation
+through its context. The mapper ignores late results. JavaScript callbacks
+and producers should check the same signal to interrupt their own work.
 
 If the deadline expires, the promise rejects with an error named
 `TimeoutError`. Other calls can keep using the same worker. The Go function

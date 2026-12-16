@@ -1,3 +1,4 @@
+import { defaultConcurrency } from "../settings.js";
 import { randomBytes } from "node:crypto";
 import { Socket } from "node:net";
 import type { ChildProcess } from "node:child_process";
@@ -11,8 +12,8 @@ const StartupFailure = {
 
 // Descriptor 3 carries the fixed-width ASCII service name once. Only startup
 // failures travel back. GM_CONNECT proves readiness on the shared-memory path.
-export function serviceName() {
-  return "gomapper-" + randomBytes(24).toString("hex");
+export function serviceName(concurrency = defaultConcurrency) {
+  return "gomapper-" + concurrency.toString(16).padStart(2, "0") + randomBytes(23).toString("hex");
 }
 
 export function openControl(child: ChildProcess, service: string, controller: AbortController) {

@@ -34,3 +34,9 @@ func Orders(order Order, report func(UserID, Order)) iter.Seq[Order] {
 }
 
 func RequiresReply(func(int32) bool) {}
+
+func Register(handler func(Order) error) {}
+
+func Transform(input iter.Seq[Order], lookup func(UserID) (*Order, string, error)) iter.Seq2[Order, error] {
+	return nil
+}

@@ -46,12 +46,22 @@ export function compileSignature(
   { name, params, result, variadic, iterator }: Signature,
   rules: RuntimeRules,
 ) {
+  const targets: { kind: "iterator" | "callback"; index: number; codecs: Codec[] }[] = [];
   const inputs: { codec: Codec; key: string; index: number; path: string }[] = [];
   const outputs: { argument?: number; decode: (value: unknown) => Value[] }[] = [];
   for (const [index, param] of params.entries()) {
+    if (param.kind === "callback" || param.kind === "iterator") {
+      const result = param.element;
+      let codecs: Codec[] = [];
+      if (result && result.kind !== "void") {
+        const fields = result.kind === "tuple" ? result.fields : [{ value: result }];
+        codecs = fields.map((f) => compileValue(f.value, rules));
+      }
+      targets.push({ kind: param.kind, index, codecs });
+    }
     if (param.kind === "callback") {
       outputs.push({ argument: index, decode: compileOutput(param.fields ?? [], rules) });
-    } else {
+    } else if (param.kind !== "iterator") {
       inputs.push({
         codec: compileValue(param, rules),
         key: "arg" + index,
@@ -69,6 +79,7 @@ export function compileSignature(
 
   return {
     outputs,
+    targets,
     encode(args: readonly unknown[]): Record<string, unknown> {
       if (args.length < fixed || (!rest && args.length > fixed)) {
         throw new TypeError(

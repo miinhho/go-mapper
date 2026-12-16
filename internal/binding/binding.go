@@ -32,6 +32,7 @@ type Binding struct {
 	tuple         protoreflect.FieldDescriptor
 	hasError      bool
 	callbacks     int
+	inputs        int
 	iterator      *outputBinding
 }
 
@@ -61,10 +62,17 @@ func (fn Function) Compile(method protoreflect.MethodDescriptor) (*Binding, erro
 	for i, param := range fn.Params {
 		typ := t.In(i + b.paramOffset)
 		var err error
-		if param.Kind == "callback" {
+		switch param.Kind {
+		case "iterator":
+			b.params[i].callback, err = b.compileInput(typ, i, param)
+			b.inputs++
+		case "callback":
 			b.params[i].callback, err = b.compileOutput(typ, outputs[b.callbacks], b.callbacks, false)
 			b.callbacks++
-		} else {
+			if err == nil {
+				err = b.params[i].callback.compileReply(b.input, i, param, typ)
+			}
+		default:
 			field := b.input.Fields().ByNumber(protoreflect.FieldNumber(i + 1))
 			b.params[i].value, err = codec.CompileArgument(param, typ, field)
 		}
@@ -72,7 +80,11 @@ func (fn Function) Compile(method protoreflect.MethodDescriptor) (*Binding, erro
 			return nil, fmt.Errorf("parameter %d: %w", i+1, err)
 		}
 	}
-	if b.input.Fields().Len() != len(fn.Params)-b.callbacks {
+	expected := len(fn.Params) - b.callbacks - b.inputs
+	if b.callbacks+b.inputs > 0 || fn.Iterator != nil {
+		expected++
+	}
+	if b.input.Fields().Len() != expected {
 		return nil, fmt.Errorf("inconsistent input fields")
 	}
 	if fn.Iterator != nil {
@@ -174,7 +186,7 @@ func (b *Binding) invoke(ctx context.Context, input protoreflect.Message, stream
 	for i, param := range b.params {
 		index := i + b.paramOffset
 		if param.callback != nil {
-			args[index] = stream.callback(param.callback)
+			args[index] = stream.callback(param.callback, i)
 			continue
 		}
 		value, err := param.value.Decode(input)
@@ -225,7 +237,7 @@ func (b *Binding) callTarget(args []reflect.Value, stream *emission) (results []
 		if results[0].IsNil() {
 			return nil, ResultError{fmt.Errorf("nil iterator")}
 		}
-		results[0].Call([]reflect.Value{stream.callback(b.iterator)})
+		results[0].Call([]reflect.Value{stream.callback(b.iterator, len(b.params))})
 	}
 	return results, nil
 }

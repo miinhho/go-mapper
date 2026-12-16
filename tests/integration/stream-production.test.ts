@@ -11,6 +11,15 @@ test.each(["prebuilt", "esbuild"])("%s preserves iterator and progress bindings"
 
 import "iter"
 
+func Select(rows iter.Seq[string], test func(string) bool) string {
+  for row := range rows {
+    if test(row) {
+      return row
+    }
+  }
+  return ""
+}
+
 func Events(start func(), prefix string, progress func(current, total int32)) iter.Seq[string] {
   start()
   return func(yield func(string) bool) {
@@ -31,7 +40,25 @@ func Process(prefix string, progress func(string)) string {
   );
   await project.put(
     "src/main.ts",
-    `import { Events, Process } from "./api.go";
+    `import { Events, Process, Select } from "./api.go";
+import { withOptions } from "go-content-mapper";
+import assert from "node:assert/strict";
+
+async function* rows() {
+  yield "first";
+  yield "second";
+}
+assert.equal(await Select(rows(), async (value) => value === "second"), "second");
+const controller = new AbortController();
+const interrupted = withOptions(Select, { signal: controller.signal });
+await assert.rejects(
+  interrupted(rows(), async (value) => {
+    assert.equal(value, "first");
+    controller.abort();
+    return false;
+  }),
+  { name: "AbortError" },
+);
 
 const events: string[] = [];
 const stream = Events(
@@ -43,7 +70,9 @@ for await (const event of stream) {
   events.push(event);
 }
 const progress: string[] = [];
-const result = await Process("job-", (step) => { progress.push(step); });
+const result = await Process("job-", (step) => {
+  progress.push(step);
+});
 console.log(JSON.stringify({ events, progress, result }));
 `,
   );

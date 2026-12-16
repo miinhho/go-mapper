@@ -64,7 +64,7 @@ assert.equal(await PID(), pid);
   expect(result.status, result.stdout + result.stderr).toBe(0);
 });
 
-test("subscriptions leave room for calls and release the producer on break and worker exit", async () => {
+test("subscriptions share capacity with calls and release the producer on break and worker exit", async () => {
   const result = await exercise(
     `
 import (
@@ -103,7 +103,7 @@ for (let i = 0; i < 20; i++) {
   }
   await api.WaitStopped();
 }
-const listeners = Array.from({ length: 15 }, () => api.Quiet()[Symbol.asyncIterator]());
+const listeners = Array.from({ length: 31 }, () => api.Quiet()[Symbol.asyncIterator]());
 for (const listener of listeners) assert.equal((await listener.next()).value, "connected");
 assert.equal(await PID(), pid);
 await Promise.all(listeners.map(listener => listener.return()));
@@ -207,6 +207,271 @@ await assert.rejects(api.Invalid(() => {}), /invalid UTF-8/);
 await assert.rejects(api.Watch(() => { throw new Error("stop here"); }), /stop here/);
 await api.WaitStopped();
 assert.equal(await PID(), pid);
+`,
+  );
+  expect(result.status, result.stdout + result.stderr).toBe(0);
+});
+
+test("parallel callbacks correlate tuple replies and preserve the error contract", async () => {
+  const result = await exercise(
+    `
+import "sync"
+
+func Parallel(base int32, f func(int32) (int32, bool, error)) int32 {
+  var wg sync.WaitGroup
+  var values [4]int32
+  for i := range values {
+    wg.Add(1)
+    go func() {
+      defer wg.Done()
+      n, ok, err := f(base + int32(i))
+      if err != nil {
+        values[i] = -1
+      } else if ok {
+        values[i] = n
+      }
+    }()
+  }
+  wg.Wait()
+  return values[0]*1000 + values[1]*100 + values[2]*10 + values[3]
+}
+func Decide(f func() bool) bool { return f() }
+func Recover(f func() (bool, error)) string {
+  _, err := f()
+  if err != nil {
+    return err.Error()
+  }
+  return "ok"
+}
+`,
+    `
+import { withOptions } from "go-content-mapper";
+const c = new AbortController();
+const ready = Promise.withResolvers();
+const late = Promise.withResolvers();
+const canceled = withOptions(api.Decide, { signal: c.signal, timeout: { stream: false } })(() => {
+  ready.resolve();
+  return late.promise;
+});
+await ready.promise;
+c.abort();
+await assert.rejects(canceled, { name: "AbortError" });
+const subsequent = api.Decide(() => false);
+late.resolve(true);
+assert.equal(await subsequent, false);
+await assert.rejects(
+  withOptions(api.Decide, { timeout: { stream: 100 } })(() => new Promise(() => {})),
+  { name: "TimeoutError" },
+);
+await Promise.all(
+  [1, 2, 3].map(async (base) => {
+    const ready = Promise.withResolvers();
+    const gates = Array.from({ length: 4 }, () => Promise.withResolvers());
+    let entered = 0;
+    const call = api.Parallel(base, async (n) => {
+      if (++entered === 4) ready.resolve();
+      await gates[n - base].promise;
+      if (n === base + 3) throw new Error("skip");
+      return [n, n !== base + 1];
+    });
+    await Promise.race([ready.promise, call]);
+    for (const g of gates.reverse()) {
+      g.resolve();
+      await Promise.resolve();
+    }
+    assert.equal(await call, base * 1000 + (base + 2) * 10 - 1);
+  }),
+);
+assert.equal(
+  await api.Recover(() => {
+    throw new Error("handled");
+  }),
+  "handled",
+);
+await assert.rejects(
+  api.Recover(() => 123),
+  /bool/i,
+);
+assert.equal(
+  await api.Recover(() => {
+    throw Object.create(null);
+  }),
+  "Callback failed",
+);
+assert.equal(await api.Recover(() => false), "ok");
+assert.equal(await PID(), pid);
+`,
+  );
+  expect(result.status, result.stdout + result.stderr).toBe(0);
+});
+
+test("input iterators read on demand, propagate failures and release pending reads", async () => {
+  const result = await exercise(
+    `
+import "iter"
+
+func First(rows iter.Seq[int32], seen func(int32)) {
+  for row := range rows {
+    seen(row)
+    break
+  }
+}
+func Read(rows iter.Seq2[int32, error]) (int32, error) {
+  var n int32
+  for row, err := range rows {
+    if err != nil {
+      return 0, err
+    }
+    n = n*10 + row
+  }
+  return n, nil
+}
+`,
+    `
+import { withOptions } from "go-content-mapper";
+let closed = 0,
+  reads = 0;
+async function* rows() {
+  try {
+    reads++;
+    yield 1;
+    reads++;
+    yield 2;
+  } finally {
+    closed++;
+  }
+}
+await api.First(rows(), async (row) => {
+  assert.equal(row, 1);
+  assert.equal(await PID(), pid);
+  assert.equal(reads, 1);
+});
+assert.equal(closed, 1);
+assert.equal(await api.Read(rows()), 12);
+assert.equal(await api.Read((async function* () {})()), 0);
+const error = new Error("producer failed");
+async function* bad() {
+  throw error;
+}
+await assert.rejects(api.Read(bad()), /producer failed/);
+await assert.rejects(
+  api.First(bad(), () => {}),
+  (e) => e === error,
+);
+await assert.rejects(
+  api.Read(
+    (async function* () {
+      yield "invalid";
+    })(),
+  ),
+  /iterator item/,
+);
+for (const crash of [false, true]) {
+  const c = new AbortController();
+  const started = Promise.withResolvers();
+  const released = Promise.withResolvers();
+  const input = {
+    [Symbol.asyncIterator]() {
+      return {
+        next() {
+          started.resolve();
+          return new Promise(() => {});
+        },
+        async return() {
+          released.resolve();
+          return { done: true };
+        },
+      };
+    },
+  };
+  const call = assert.rejects(withOptions(api.Read, { signal: c.signal })(input));
+  await started.promise;
+  if (crash) await assert.rejects(Crash());
+  else c.abort();
+  await call;
+  await released.promise;
+  assert.equal(await api.Read(rows()), 12);
+}
+`,
+  );
+  expect(result.status, result.stdout + result.stderr).toBe(0);
+});
+
+test("listener lifetime survives registration, isolates old targets and ends on worker exit", async () => {
+  const result = await exercise(
+    `
+import "time"
+
+var returned = make(chan struct{})
+
+func DuringRegistration(f func()) { defer close(returned); f() }
+func Returned()                   { <-returned }
+func Later(f func())              { go func() { time.Sleep(25 * time.Millisecond); f() }() }
+func Notify(f func())             { go f() }
+func InvalidEvent() bool          { _, err := handlers[1](string([]byte{0xff})); return err != nil }
+
+var handlers []func(string) (bool, error)
+
+func Register(f func(string) (bool, error)) { handlers = append(handlers, f) }
+func Fire(i int32) bool                     { ok, err := handlers[i]("event"); return ok && err == nil }
+`,
+    `
+import { createListener, withOptions } from "go-content-mapper";
+const background = createListener();
+const received = Promise.withResolvers();
+await api.Later(background.wrap(() => received.resolve()));
+await received.promise;
+background.close();
+const cancel = new AbortController();
+const canceled = withOptions(api.DuringRegistration, { signal: cancel.signal, timeout: { stream: false } });
+const shared = createListener();
+await assert.rejects(
+  canceled(
+    shared.wrap(async () => {
+      cancel.abort();
+      await new Promise(() => {});
+    }),
+  ),
+  { name: "AbortError" },
+);
+await api.Returned();
+shared.close();
+const failed = createListener();
+const reason = new Error("handler failed");
+await api.Notify(
+  failed.wrap(() => {
+    throw reason;
+  }),
+);
+assert.equal((await failed.closed).error, reason);
+const listener = createListener();
+const entered = Promise.withResolvers();
+const gate = Promise.withResolvers();
+await api.Register(
+  listener.wrap(async (event) => {
+    if (event !== "event") throw new Error("invalid event");
+    entered.resolve();
+    return gate.promise;
+  }),
+);
+for (let i = 0; i < 20; i++) assert.equal(await PID(), pid);
+const pending = api.Fire(0);
+await entered.promise;
+listener.close();
+listener.close();
+assert.deepEqual(await listener.closed, {});
+assert.equal(await pending, false);
+gate.resolve(true);
+const another = createListener();
+await api.Register(another.wrap(() => true));
+assert.equal(await api.Fire(0), false);
+assert.equal(await api.InvalidEvent(), true);
+assert.equal(await api.Fire(1), true);
+await api.Register(() => true);
+assert.equal(await api.Fire(2), false);
+await assert.rejects(Crash());
+assert.ok((await another.closed).error);
+assert.notEqual(await PID(), pid);
 `,
   );
   expect(result.status, result.stdout + result.stderr).toBe(0);

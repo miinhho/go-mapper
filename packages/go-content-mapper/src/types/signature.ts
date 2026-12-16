@@ -55,7 +55,11 @@ export type Value =
 
 export interface Signature {
   name: string;
-  params: (ValueType | { kind: "callback"; fields?: { value: ValueType }[] })[];
+  params: (
+    | ValueType
+    | { kind: "callback"; fields?: { value: ValueType }[]; element?: Signature["result"] }
+    | { kind: "iterator"; element: ValueType }
+  )[];
   variadic?: boolean;
   iterator?: ValueType;
   result: ValueType | { kind: "void" } | { kind: "tuple"; fields: Field[] };

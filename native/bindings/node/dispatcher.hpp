@@ -13,6 +13,7 @@ class Dispatcher {
     void start(napi_env env, void* owner, Callback ready, Callback cleanup);
     bool watch(gm_client* client);
     bool drain(gm_client* client);
+    void keep_alive(bool enabled);
     void schedule(uint64_t delay);
     void idle();
     void close();

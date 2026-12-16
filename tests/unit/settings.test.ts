@@ -3,18 +3,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, onTestFinished, test } from "vitest";
 import { projectSettings } from "../../packages/go-content-mapper/src/build/settings.js";
-import { resolveTimeouts, timeoutDefaults } from "../../packages/go-content-mapper/src/settings.js";
+import { resolveWorkerSettings, timeoutDefaults } from "../../packages/go-content-mapper/src/settings.js";
 
 test("each timeout resolves independently from environment, project and built-in defaults", () => {
   const project = timeoutDefaults({ startup: 1, call: 200 });
-  expect(resolveTimeouts(project, { GO_MAPPER_CALL_TIMEOUT_MS: "300" })).toEqual({
+  expect(resolveWorkerSettings(project, { GO_MAPPER_CALL_TIMEOUT_MS: "300" })).toEqual({
     startup: 1,
     call: 300,
     shutdown: 4000,
   });
-  expect(resolveTimeouts(project, {})).toEqual({ startup: 1, call: 200, shutdown: 4000 });
+  expect(resolveWorkerSettings(project, {})).toEqual({ startup: 1, call: 200, shutdown: 4000 });
   expect(
-    resolveTimeouts(
+    resolveWorkerSettings(
       {},
       {
         GO_MAPPER_STARTUP_TIMEOUT_MS: "100",
@@ -27,7 +27,7 @@ test("each timeout resolves independently from environment, project and built-in
 test.each(["", " 2", "0", "-1", "+1", "1.5", "1e3", "2147483648"])(
   "rejects invalid environment timeout %j even with a project default",
   (value) => {
-    expect(() => resolveTimeouts({ call: 200 }, { GO_MAPPER_CALL_TIMEOUT_MS: value })).toThrow(
+    expect(() => resolveWorkerSettings({ call: 200 }, { GO_MAPPER_CALL_TIMEOUT_MS: value })).toThrow(
       "GO_MAPPER_CALL_TIMEOUT_MS",
     );
   },
@@ -60,16 +60,16 @@ test("resolves isolation relative to the nearest manifest and respects package b
   expect(projectSettings(jobs)).toEqual({
     manifest,
     isolate: new Set([jobs]),
-    timeout: { call: 100 },
+    worker: { call: 100 },
   });
 
   const nested = join(root, "src", "package.json");
   await writeFile(nested, "{}");
-  expect(projectSettings(jobs)).toEqual({ manifest: nested, isolate: new Set(), timeout: {} });
+  expect(projectSettings(jobs)).toEqual({ manifest: nested, isolate: new Set(), worker: {} });
   expect(projectSettings(join(root, "node_modules", "dependency"))).toEqual({
     manifest: undefined,
     isolate: new Set(),
-    timeout: {},
+    worker: {},
   });
 });
 
@@ -87,4 +87,20 @@ test("reports invalid project settings at their source", async () => {
     await configure(config);
     expect(() => projectSettings(root)).toThrow(message);
   }
+});
+
+test("project stream and worker limits can be overridden independently", async () => {
+  const { root, configure } = await workspace();
+  await configure({ timeout: { stream: false }, concurrency: 1 });
+  const settings = projectSettings(root).worker;
+  expect(settings).toEqual({ stream: false, concurrency: 1 });
+  expect(
+    resolveWorkerSettings(settings, { GO_MAPPER_CONCURRENCY: "128", GO_MAPPER_STREAM_TIMEOUT_MS: "15" }),
+  ).toMatchObject({ stream: 15, concurrency: 128 });
+  for (const concurrency of [0, 1.5, 129, "2", null]) {
+    await configure({ concurrency });
+    expect(() => projectSettings(root)).toThrow("go-content-mapper.concurrency");
+  }
+  expect(() => timeoutDefaults({ stream: 0 })).toThrow("timeout.stream");
+  expect(() => resolveWorkerSettings({}, { GO_MAPPER_CONCURRENCY: "0" })).toThrow("GO_MAPPER_CONCURRENCY");
 });

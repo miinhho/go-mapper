@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstring>
+#include <memory>
 #include <random>
 #include <string>
 #include <thread>
@@ -23,8 +24,8 @@ class Session : public testing::Test {
     std::string name = "go-mapper-test-" + std::to_string(std::random_device{}());
     gm_server* server = nullptr;
     gm_client* client = nullptr;
-    std::array<gm_pending*, GM_MAX_ACTIVE> pending{};
-    std::array<gm_request*, GM_MAX_ACTIVE> requests{};
+    std::array<gm_pending*, GM_CONCURRENCY_LIMIT> pending{};
+    std::array<gm_request*, GM_CONCURRENCY_LIMIT> requests{};
     const uint8_t* data = nullptr;
     size_t size = 0;
     uint32_t header = 0;
@@ -124,124 +125,19 @@ TEST_F(Session, ADirectLoanIsPublishedOnlyOnceAtCommit) {
     EXPECT_EQ(data[length - 1], 43);
 }
 
-TEST_F(Session, ReleasingAnItemKeepsTheRequestAliveUntilTheTerminalReply) {
-    ASSERT_EQ(gm_client_send(client, 1, nullptr, 0, &pending[0]), GM_OK);
-    ASSERT_EQ(gm_server_wait(server, 100), GM_OK);
-    ASSERT_EQ(gm_server_receive(server, &requests[0], &header, &data, &size), GM_OK);
-    auto* request = requests[0];
-    auto* call = pending[0];
-    EXPECT_EQ(gm_pending_release(call), GM_INVALID);
-    for (uint8_t i = 0; i < 100; ++i) {
-        ASSERT_EQ(gm_request_respond(request, GM_REPLY_ITEM, &i, 1), GM_OK);
-        ASSERT_EQ(gm_pending_receive(call, &header, &data, &size), GM_OK);
-        EXPECT_EQ(header, GM_REPLY_ITEM);
-        ASSERT_EQ(size, 1u);
-        EXPECT_EQ(*data, i);
-        EXPECT_EQ(gm_pending_receive(call, &header, &data, &size), GM_INVALID);
-        ASSERT_EQ(gm_pending_release(call), GM_OK);
-        ASSERT_EQ(gm_server_wait(server, 100), GM_OK);
-        EXPECT_EQ(gm_pending_receive(call, &header, &data, &size), GM_AGAIN);
-    }
-
-    ASSERT_EQ(gm_request_respond(request, 0, nullptr, 0), GM_OK);
-    EXPECT_EQ(gm_request_respond(request, GM_REPLY_ITEM, nullptr, 0), GM_INVALID);
-    gm_request_close(request);
-    requests[0] = nullptr;
-    ASSERT_EQ(gm_pending_receive(call, &header, &data, &size), GM_OK);
-    EXPECT_EQ(header, 0u);
-    EXPECT_EQ(gm_pending_release(call), GM_INVALID);
-}
-
-TEST_F(Session, FullStreamRejectsItemsAndTerminalRepliesWithoutBlockingOtherCalls) {
-    for (size_t i = 0; i < 2; ++i) {
-        ASSERT_EQ(gm_client_send(client, 1, nullptr, 0, &pending[i]), GM_OK);
-        ASSERT_EQ(gm_server_receive(server, &requests[i], &header, &data, &size), GM_OK);
-    }
-    auto* stream = requests[0];
-    ASSERT_EQ(gm_request_respond(stream, GM_REPLY_ITEM, nullptr, 0), GM_OK);
-    const uint8_t next = 21;
-    ASSERT_EQ(gm_request_respond(stream, GM_REPLY_ITEM, &next, 1), GM_AGAIN);
-    EXPECT_EQ(gm_request_commit(stream, GM_REPLY_ITEM), GM_INVALID);
-    ASSERT_EQ(gm_request_respond(requests[1], 0, nullptr, 0), GM_OK);
-    ASSERT_EQ(gm_pending_receive(pending[1], &header, &data, &size), GM_OK);
-    EXPECT_EQ(header, 0u);
-
-    ASSERT_EQ(gm_pending_receive(pending[0], &header, &data, &size), GM_OK);
-    ASSERT_EQ(header, GM_REPLY_ITEM);
-    ASSERT_EQ(size, 0u);
-    ASSERT_EQ(gm_pending_release(pending[0]), GM_OK);
-    ASSERT_EQ(gm_server_wait(server, 100), GM_OK);
-    ASSERT_EQ(gm_request_respond(stream, GM_REPLY_ITEM, &next, 1), GM_OK);
-    ASSERT_EQ(gm_request_respond(stream, 1, nullptr, 0), GM_AGAIN);
-    ASSERT_EQ(gm_pending_receive(pending[0], &header, &data, &size), GM_OK);
-    ASSERT_EQ(header, GM_REPLY_ITEM);
-    ASSERT_EQ(size, 1u);
-    EXPECT_EQ(*data, next);
-    ASSERT_EQ(gm_pending_release(pending[0]), GM_OK);
-    ASSERT_EQ(gm_server_wait(server, 100), GM_OK);
-    ASSERT_EQ(gm_request_respond(stream, 1, nullptr, 0), GM_OK);
-    ASSERT_EQ(gm_pending_receive(pending[0], &header, &data, &size), GM_OK);
-    EXPECT_EQ(header, 1u);
-}
-
-TEST_F(Session, OnlyTheMatchingReleaseResumesALoan) {
-    for (size_t i = 0; i < 2; ++i) {
-        ASSERT_EQ(gm_client_send(client, 1, nullptr, 0, &pending[i]), GM_OK);
-        ASSERT_EQ(gm_server_receive(server, &requests[i], &header, &data, &size), GM_OK);
-        ASSERT_EQ(gm_request_respond(requests[i], GM_REPLY_ITEM, nullptr, 0), GM_OK);
-        ASSERT_EQ(gm_pending_receive(pending[i], &header, &data, &size), GM_OK);
-    }
-    ASSERT_EQ(gm_pending_release(pending[1]), GM_OK);
-    ASSERT_EQ(gm_server_wait(server, 100), GM_OK);
-    uint8_t* output = nullptr;
-    EXPECT_EQ(gm_request_loan(requests[0], 1024, &output), GM_AGAIN);
-    EXPECT_EQ(output, nullptr);
-    ASSERT_EQ(gm_request_respond(requests[1], 0, nullptr, 0), GM_OK);
-    ASSERT_EQ(gm_pending_release(pending[0]), GM_OK);
-    ASSERT_EQ(gm_server_wait(server, 100), GM_OK);
-    ASSERT_EQ(gm_request_loan(requests[0], 1024, &output), GM_OK);
-    ASSERT_NE(output, nullptr);
-}
-
-TEST_F(Session, AStaleReleaseCannotOverwriteAnItemInAReusedSlot) {
-    ASSERT_EQ(gm_client_send(client, 1, nullptr, 0, &pending[0]), GM_OK);
-    ASSERT_EQ(gm_server_receive(server, &requests[0], &header, &data, &size), GM_OK);
-    ASSERT_EQ(gm_request_respond(requests[0], GM_REPLY_ITEM, nullptr, 0), GM_OK);
-    ASSERT_EQ(gm_pending_receive(pending[0], &header, &data, &size), GM_OK);
-    ASSERT_EQ(gm_pending_release(pending[0]), GM_OK);
-    gm_pending_close(pending[0]);
-    pending[0] = nullptr;
-    gm_request_close(requests[0]);
-    requests[0] = nullptr;
-
-    // Deliver the previous reader's hint after this queue has filled.
-    ASSERT_EQ(gm_client_send(client, 1, nullptr, 0, &pending[1]), GM_OK);
-    ASSERT_EQ(gm_server_receive(server, &requests[1], &header, &data, &size), GM_OK);
-    ASSERT_EQ(gm_request_respond(requests[1], GM_REPLY_ITEM, nullptr, 0), GM_OK);
-    ASSERT_EQ(gm_server_wait(server, 100), GM_OK);
-    uint8_t* output = nullptr;
-    ASSERT_EQ(gm_request_loan(requests[1], 0, &output), GM_OK);
-    EXPECT_EQ(gm_request_commit(requests[1], 0), GM_AGAIN);
-    ASSERT_EQ(gm_pending_receive(pending[1], &header, &data, &size), GM_OK);
-    ASSERT_EQ(header, GM_REPLY_ITEM);
-    ASSERT_EQ(gm_pending_release(pending[1]), GM_OK);
-    ASSERT_EQ(gm_server_wait(server, 100), GM_OK);
-    ASSERT_EQ(gm_request_respond(requests[1], 0, nullptr, 0), GM_OK);
-}
-
-TEST_F(Session, CancelingWithBufferedItemsDoesNotPolluteReusedChannels) {
-    for (size_t i = 0; i < 4 * GM_MAX_ACTIVE; ++i) {
+TEST_F(Session, UnreadRepliesDoNotPolluteReusedChannels) {
+    for (uint32_t i = 0; i < 4 * GM_MAX_ACTIVE; ++i) {
         ASSERT_EQ(gm_client_send(client, 1, nullptr, 0, &pending[0]), GM_OK);
-        ASSERT_EQ(gm_server_wait(server, 100), GM_OK);
         ASSERT_EQ(gm_server_receive(server, &requests[0], &header, &data, &size), GM_OK);
-        ASSERT_EQ(gm_request_respond(requests[0], GM_REPLY_ITEM, nullptr, 0), GM_OK);
+        ASSERT_EQ(gm_request_respond(requests[0], i, nullptr, 0), GM_OK);
+        EXPECT_EQ(gm_request_respond(requests[0], i, nullptr, 0), GM_INVALID);
         if (i % 2) {
             ASSERT_EQ(gm_pending_receive(pending[0], &header, &data, &size), GM_OK);
+            EXPECT_EQ(header, i);
+            EXPECT_EQ(gm_pending_receive(pending[0], &header, &data, &size), GM_INVALID);
         }
         gm_pending_close(pending[0]);
         pending[0] = nullptr;
-        EXPECT_EQ(gm_server_wait(server, 100), GM_OK);
-        EXPECT_EQ(gm_request_status(requests[0]), GM_DISCONNECTED);
         gm_request_close(requests[0]);
         requests[0] = nullptr;
     }
@@ -408,14 +304,23 @@ TEST_F(Session, CanceledRequestsCanFillTheQueueWithoutDisconnectingTheWorker) {
     EXPECT_EQ(gm_server_receive(server, &requests[1], &header, &data, &size), GM_AGAIN);
 }
 
-TEST_F(Session, OverloadDoesNotEvictEarlierRequests) {
-    for (uint32_t i = 0; i < GM_MAX_ACTIVE; ++i) {
+class Window : public Session, public testing::WithParamInterface<unsigned> {
+    void SetUp() override {
+        ASSERT_EQ(gm_server_open_limit(name.c_str(), &server, GetParam()), GM_OK);
+        ASSERT_EQ(gm_client_open_limit(name.c_str(), &client, GetParam()), GM_OK);
+    }
+};
+
+INSTANTIATE_TEST_SUITE_P(Concurrency, Window, testing::Values(1, GM_MAX_ACTIVE, GM_MAX_ACTIVE + 1));
+
+TEST_P(Window, OverloadDoesNotEvictEarlierRequests) {
+    for (uint32_t i = 0; i < GetParam(); ++i) {
         ASSERT_EQ(gm_client_send(client, i, nullptr, 0, &pending[i]), GM_OK);
     }
     gm_pending* extra = nullptr;
     EXPECT_EQ(gm_client_send(client, 1234, nullptr, 0, &extra), GM_AGAIN);
     gm_pending_close(extra);
-    for (uint32_t i = 0; i < GM_MAX_ACTIVE; ++i) {
+    for (uint32_t i = 0; i < GetParam(); ++i) {
         ASSERT_EQ(gm_server_receive(server, &requests[i], &header, &data, &size), GM_OK);
         EXPECT_EQ(header, i);
     }
@@ -429,6 +334,37 @@ TEST_F(Session, OverloadDoesNotEvictEarlierRequests) {
     ASSERT_EQ(gm_client_send(client, 1234, nullptr, 0, &pending[0]), GM_OK);
     ASSERT_EQ(gm_server_receive(server, &requests[0], &header, &data, &size), GM_OK);
     EXPECT_EQ(header, 1234u);
+}
+
+TEST_F(Session, ReverseChannelsRetryWithoutOverwritingUnreadMessages) {
+    gm_bus* endpoint = nullptr;
+    ASSERT_EQ(gm_bus_open(name.c_str(), 1, &endpoint), GM_OK);
+    std::unique_ptr<gm_bus, decltype(&gm_bus_close)> worker(endpoint, gm_bus_close);
+    ASSERT_EQ(gm_bus_open(name.c_str(), 0, &endpoint), GM_OK);
+    std::unique_ptr<gm_bus, decltype(&gm_bus_close)> host(endpoint, gm_bus_close);
+    uint8_t next = 0;
+    while (next < 100 && gm_bus_publish(worker.get(), &next, 1) == GM_OK) {
+        ++next;
+    }
+    ASSERT_GT(next, 0);
+    ASSERT_LT(next, 100);
+    ASSERT_EQ(gm_bus_publish(worker.get(), &next, 1), GM_AGAIN);
+    gm_server_notify(server);
+    ASSERT_EQ(gm_client_wait(client, 100), GM_OK);
+    for (uint8_t i = 0; i < next; ++i) {
+        ASSERT_EQ(gm_bus_receive(host.get(), &data, &size), GM_OK);
+        ASSERT_EQ(size, 1u);
+        EXPECT_EQ(*data, i);
+        gm_bus_release(host.get());
+    }
+    EXPECT_EQ(gm_bus_publish(worker.get(), &next, 1), GM_OK);
+    EXPECT_EQ(gm_bus_publish(host.get(), &next, 1), GM_OK);
+    gm_client_notify(client);
+    ASSERT_EQ(gm_server_wait(server, 100), GM_OK);
+    ASSERT_EQ(gm_bus_receive(worker.get(), &data, &size), GM_OK);
+    ASSERT_EQ(size, 1u);
+    EXPECT_EQ(*data, next);
+    gm_bus_release(worker.get());
 }
 
 TEST_F(Session, ServiceHasOneOwnerAndCanBeRecreated) {

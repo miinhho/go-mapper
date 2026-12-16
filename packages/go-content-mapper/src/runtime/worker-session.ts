@@ -1,6 +1,7 @@
+import { options } from "./options.js";
 import { isDeepStrictEqual } from "node:util";
 import type { WorkerModule } from "../contract.js";
-import type { TimeoutDefaults } from "../settings.js";
+import type { WorkerDefaults } from "../settings.js";
 import { compileSignature } from "../types/compile.js";
 import { invokeWorker, protobufClient, withAbort } from "./client.js";
 import { subscription } from "./subscription.js";
@@ -16,7 +17,7 @@ type WorkerState =
   | { kind: "session"; ready: Promise<WorkerSession> }
   | { kind: "releasing" | "closed"; done: Promise<void> };
 
-function lifecycle(getBinary: Binary, connect: ClientFactory, native?: string, defaults?: TimeoutDefaults) {
+function lifecycle(getBinary: Binary, connect: ClientFactory, native?: string, defaults?: WorkerDefaults) {
   const lifetime = new AbortController();
   const { signal } = lifetime;
   let state: WorkerState = { kind: "idle" };
@@ -92,34 +93,39 @@ export function isIterator({ iterator }: WorkerModule["signatures"][number]) {
 
 export function bindCalls(module: WorkerModule, dispatch: Dispatch): Call {
   const iterators = new Set(module.signatures.filter(isIterator).map(({ name }) => name));
-  return (name, args) =>
-    iterators.has(name)
-      ? subscription((signal, yieldItem) => dispatch(name, args, { signal, yieldItem }))
+  return (name, args) => {
+    const settings = options.getStore();
+    return iterators.has(name)
+      ? subscription((signal, yieldItem) =>
+          settings
+            ? options.run(settings, dispatch, name, args, { signal, yieldItem })
+            : dispatch(name, args, { signal, yieldItem }),
+        )
       : dispatch(name, args);
+  };
 }
 
 function bindOutputs(
   name: string,
   outputs: ReturnType<typeof compileSignature>["outputs"],
+  targets: ReturnType<typeof compileSignature>["targets"],
   args: readonly unknown[],
   observer?: Observer,
 ) {
-  if (!outputs.length) {
+  if (!observer && !targets.length) {
     return undefined;
   }
-  const handlers = new Map<string, { iterator: boolean; accept(item: unknown): unknown }>();
-  for (const [index, { argument, decode }] of outputs.entries()) {
-    const iterator = argument === undefined;
-    const callback = iterator ? observer?.yieldItem : args[argument];
-    if (typeof callback !== "function") {
-      if (iterator) {
-        throw new TypeError(name + " requires an iterator");
+  for (const { kind, index } of targets) {
+    const arg = args[index];
+    if (kind === "iterator") {
+      if (typeof (arg as AsyncIterable<unknown>)?.[Symbol.asyncIterator] !== "function") {
+        throw new TypeError(name + " requires an AsyncIterable at argument " + (index + 1));
       }
-      throw new TypeError(name + " requires a callback at argument " + (argument + 1));
+    } else if (typeof arg !== "function") {
+      throw new TypeError(name + " requires a callback at argument " + (index + 1));
     }
-    handlers.set("output" + index, { iterator, accept: (item) => callback(...decode(item)) });
   }
-  return { outputs: handlers, subscription: observer?.signal };
+  return { outputs, targets, args, subscription: observer?.signal, yieldItem: observer?.yieldItem };
 }
 
 function bindPackage(
@@ -148,12 +154,15 @@ function bindPackage(
     }
     const { key, codec } = method;
 
-    const signal = observer?.signal;
+    const external = options.getStore()?.signal;
+    const signal =
+      external && observer ? AbortSignal.any([external, observer.signal]) : (external ?? observer?.signal);
+    signal?.throwIfAborted();
     const release = acquire?.();
     try {
       // Capture arguments and callbacks before yielding to worker startup.
       const inputs = codec.encode(args);
-      const consumer = bindOutputs(name, codec.outputs, args, observer);
+      const consumer = bindOutputs(name, codec.outputs, codec.targets, args, observer);
       const session = signal ? await withAbort(signal, worker.start) : await worker.start();
       worker.signal.throwIfAborted();
       const result = await invokeWorker(session, key, inputs, consumer);
@@ -168,7 +177,7 @@ export function createWorker(
   getBinary: Binary,
   module: WorkerModule,
   native?: string,
-  defaults?: TimeoutDefaults,
+  defaults?: WorkerDefaults,
   acquire?: Acquire,
 ) {
   const worker = lifecycle(getBinary, (client) => protobufClient(module, client), native, defaults);
@@ -180,7 +189,7 @@ export function createWorker(
   };
 }
 
-export function createWorkerGroup(getBinary: Binary, native?: string, defaults?: TimeoutDefaults) {
+export function createWorkerGroup(getBinary: Binary, native?: string, defaults?: WorkerDefaults) {
   const packages = new Map<number, { module: WorkerModule; call: Call }>();
   const routes = new Map<string, { name: string; offset: number; module: WorkerModule }>();
 
@@ -188,7 +197,7 @@ export function createWorkerGroup(getBinary: Binary, native?: string, defaults?:
   // process generation gets fresh clients backed by its own native handle.
   const connect: ClientFactory = (client) => {
     const clients = new Map<number, WorkerClient>();
-    return (key, inputs, signal, onItem) => {
+    return (key, inputs, signal, scope) => {
       const route = routes.get(key);
       if (!route) {
         throw new Error("Unknown Go worker method " + key);
@@ -198,7 +207,7 @@ export function createWorkerGroup(getBinary: Binary, native?: string, defaults?:
         send = protobufClient(route.module, client, route.offset);
         clients.set(route.offset, send);
       }
-      return send(route.name, inputs, signal, onItem);
+      return send(route.name, inputs, signal, scope);
     };
   };
   const worker = lifecycle(getBinary, connect, native, defaults);

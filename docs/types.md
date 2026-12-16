@@ -101,17 +101,38 @@ waiting for an event and stop producing values when `yield` returns
 `false`. If you call `next()` yourself, call `return()` when you stop
 reading.
 
-A subscription can wait indefinitely for its next event. Once you receive
-a value, request the next one within the [call timeout](workers.md#call-deadlines)
-or the mapper cancels the subscription. Finish one read before starting
-another. Each worker can serve up to 15 simultaneous streams.
+Finish one read before starting another. The [stream timeout](workers.md#call-deadlines)
+applies both while waiting for an event and between reads. For a subscription
+that may stay quiet, use `withOptions(Ticks, { timeout: { stream: false } })`.
+
+## Streaming input into Go
+
+Pass an `AsyncIterable<T>` for an `iter.Seq[T]` or `iter.Seq2[T, error]` parameter.
+For example, given `func Import(rows iter.Seq[string]) error`, you can pass
+an async generator or a Go result stream directly.
+
+```ts
+async function* names() {
+  yield "Ada";
+  yield "Lin";
+}
+
+await Import(names());
+```
+
+Each Go iteration requests one item. An empty input runs the loop zero
+times. When Go breaks early, the mapper calls the iterator's `return()` if
+available. Cancellation or worker exit also requests cleanup. A pending
+`next()` may still need its own signal to interrupt a blocked read.
+
+If the producer throws, a `Seq2` receives one final pair with the zero
+value of `T` and a non-nil error. For a `Seq`, the call rejects with the
+producer's error. An item of the wrong type always fails the call.
 
 ## Reporting progress
 
-For a Go function such as
-`func ImportRows(rows []string, progress func(int32)) int32`, pass a
-callback in the same argument position. The Go callback must take a
-fixed number of arguments and return nothing.
+Given `func ImportRows(rows []string, progress func(int32)) int32`,
+pass the callback in the same argument position.
 
 ```ts
 const total = await ImportRows(["Ada", "Lin"], (count) => {
@@ -119,10 +140,53 @@ const total = await ImportRows(["Ada", "Lin"], (count) => {
 });
 ```
 
-The mapper runs callbacks in order and waits for an asynchronous callback
-to finish before delivering the next update. If the callback throws or
-rejects, the call rejects and the worker cancels the Go context. Each callback
-must finish within the [call timeout](workers.md#call-deadlines).
+Go waits for each callback to finish, including asynchronous work returned
+as a promise. Sequential calls run in order. Calls from different goroutines
+can overlap, and each receives its own result.
+
+### Returning a value to Go
+
+For `func Scan(accept func(string) (bool, error)) int32`, return a boolean
+or a promise for one. Return a tuple for multiple results, in Go declaration
+order, omitting the trailing error.
+
+```ts
+const matches = await Scan(async (name) => name.startsWith("A"));
+```
+
+If the callback throws or rejects, Go receives the message as a trailing
+`error` when the callback declares one. Go can handle it and continue.
+Otherwise the outer call rejects with the original reason. A return value
+that violates the Go type always fails the outer call.
+
+### Listening after registration returns
+
+Ordinary callbacks expire when the function or its result stream finishes.
+Go waits for callbacks already in progress. Late calls return zero values
+and, when available, a cancellation error.
+
+For a Go API such as `func Register(handler func(string))`, wrap the
+handler if it should keep receiving events after `Register` returns.
+
+```ts
+import { createListener } from "go-content-mapper";
+
+const listener = createListener();
+await Register(listener.wrap((event) => console.log(event)));
+// When the UI closes or the subscription ends
+listener.close();
+const { error } = await listener.closed;
+if (error) console.error(error);
+```
+
+An active listener keeps Node running. Closing it stops delivery to all
+handlers wrapped by that listener. Go stops waiting for their results.
+JavaScript already running can finish, and its late results are ignored.
+Call your Go API's unregister function separately if it stores handlers.
+
+`closed` resolves with an error on worker exit, timeout, an invalid return
+value or a callback failure that Go cannot receive as a trailing error.
+Register a new listener after restarting a worker.
 
 ## Numeric values
 

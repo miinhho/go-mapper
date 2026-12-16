@@ -107,8 +107,8 @@ bazel run -c opt //:mutation
 ```
 
 Replay failures with the reported seed and keep the smallest failing input as
-a regression case. The mutation target pairs selected source files in
-`stryker.config.json` with fast unit tests in `vitest.mutation.config.ts`.
+a regression case. The mutation target covers all TypeScript files under
+`packages/go-content-mapper/src` and runs the unit tests except benchmark tests.
 Open the HTML report and check whether a surviving mutation changes observable
 behavior. Add a regression case if it does. Run `//:check` and `//:types`
 separately to catch type errors.

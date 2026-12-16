@@ -147,6 +147,7 @@ stryker.stryker_binary(
     name = "mutation",
     args = ["run"],
     data = _UNIT + [
+        _ADDON,
         ":node_modules",
         ":project_files",
         ":test_support",

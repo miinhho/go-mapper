@@ -95,6 +95,11 @@ js_library(
     srcs = glob(["bench/**/*.ts"]),
 )
 
+js_library(
+    name = "stress_sources",
+    srcs = glob(["stress/**/*.ts"]),
+)
+
 _RUNTIME = [
     ":project_files",
     ":node_modules",
@@ -109,32 +114,16 @@ _TEST_DATA = _RUNTIME + [":test_support"]
 
 js_library(
     name = "container_sources",
-    srcs = glob(["tests/containers/**/*.ts", "tests/containers/fixtures/*"]),
+    srcs = glob(["tests/containers/**/*.ts"]),
 )
 
-_CONTAINER_SUITES = [
-    "deployment",
-    "resource-pressure",
-    "fault-recovery",
-    "isolation",
-    "endurance",
-    "compatibility",
-]
-
-[vitest.vitest_test(
-    name = "containers-" + suite,
+vitest.vitest_test(
+    name = "containers",
     size = "large",
     timeout = "long",
-    args = ["run", "tests/containers/" + suite + "/"],
+    args = ["run", "tests/containers/"],
     data = _TEST_DATA + [":container_sources", "//tools/release:packages"],
-    include_npm = True,
     tags = ["external", "local", "manual"],
-) for suite in _CONTAINER_SUITES]
-
-test_suite(
-    name = "containers",
-    tests = [":containers-" + suite for suite in _CONTAINER_SUITES],
-    tags = ["manual"],
 )
 
 # Unit tests exercise benchmark reporting and suite selection.
@@ -203,6 +192,7 @@ typescript.tsc_test(
     data = _TEST_DATA + _UNIT + [
         ":integration_sources",
         ":container_sources",
+        ":stress_sources",
         "tools/typecheck.ts",
         ":release_sources",
     ],
@@ -222,13 +212,18 @@ exports_files([
 
 _BENCH = [":bench_sources"] + glob(["bench/fixture/**", "tests/fixtures/arithmetic/**"])
 
+_STRESS = [":stress_sources"] + glob(["stress/fixture/**"])
+
 [js_binary(
     name = name,
     data = _RUNTIME + sources,
     entry_point = entry,
     env = {"GO_MAPPER_BAZEL_MODE": "$(COMPILATION_MODE)"},
+    node_options = ["--expose-gc"] if name == "stress" else [],
     tags = ["manual"],
 ) for name, entry, sources in [
     ("bench", "bench/run.ts", _BENCH + ["//bench/native:echo"]),
     ("bench-pair", "bench/pair.ts", _BENCH),
+    ("stress", "stress/run.ts", _STRESS),
+    ("stress-shm", "stress/containers.ts", _STRESS + [":container_sources", "//tools/release:packages"]),
 ]]

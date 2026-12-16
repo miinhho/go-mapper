@@ -22,10 +22,11 @@ When you're done, exit the shell and run `docker compose down` on the host.
 Compose keeps dependencies and caches in named volumes between runs.
 
 To run just the deployment test from the host, use
-`docker compose run --rm development bazel test -c opt //:containers-deployment`.
-Building the image needs network access for npm and Docker. Testcontainers
-runs the installed app offline as an unprivileged user with a read-only
-root filesystem, without mounting the checkout or the Docker socket.
+`docker compose run --rm development bazel test -c opt //:containers`.
+Testcontainers starts a sibling container and copies the application and
+both release archives into it. The test installs the packages and calls a
+prebuilt Go function without mounting the checkout or forwarding the
+Docker socket. Image pulls and npm installation need network access.
 
 ## Build from a Linux checkout
 
@@ -57,15 +58,15 @@ Start with the smallest check that exercises your change. For example, if
 you change a Go type mapping, run `//:types` to check the TypeScript type
 and `//:e2e` to check the value that reaches Node.
 
-| What to check                                                    | Command                                         |
-| ---------------------------------------------------------------- | ----------------------------------------------- |
-| TypeScript implementation and unit tests                         | `bazel test //:check //:unit`                   |
-| Types inferred from Go signatures                                | `bazel test //:types`                           |
-| Go worker dispatch                                               | `bazel test //internal/worker:worker_test`      |
-| All internal Go packages and native IPC                          | `bazel test //internal/... //native/tests:unit` |
-| Importing, building and calling Go from Node                     | `bazel test -c opt //:e2e`                      |
-| [Container tests](#run-container-tests) with Docker on Linux x64 | `bazel test -c opt //:containers`               |
-| Installing the packed mapper and calling Go outside the checkout | `bazel test -c opt //tools/release:verify`      |
+| What to check                                                      | Command                                         |
+| ------------------------------------------------------------------ | ----------------------------------------------- |
+| TypeScript implementation and unit tests                           | `bazel test //:check //:unit`                   |
+| Types inferred from Go signatures                                  | `bazel test //:types`                           |
+| Go worker dispatch                                                 | `bazel test //internal/worker:worker_test`      |
+| All internal Go packages and native IPC                            | `bazel test //internal/... //native/tests:unit` |
+| Importing, building and calling Go from Node                       | `bazel test -c opt //:e2e`                      |
+| Deploying a prebuilt application to a clean Node image with Docker | `bazel test -c opt //:containers`               |
+| Installing the packed mapper and calling Go outside the checkout   | `bazel test -c opt //tools/release:verify`      |
 
 For changes to shared state, also run the Go race detector.
 
@@ -122,40 +123,22 @@ Open the HTML report and check whether a surviving mutation changes observable
 behavior. Add a regression case if it does. Run `//:check` and `//:types`
 separately to catch type errors.
 
-## Run container tests
+## Exercise shared memory pressure
 
-Use Docker on Linux x64 with kernel 5.14 or later for the isolation test.
-Older kernels cannot reserve writable pages before concurrent workers fill
-shared memory. The full `resource-pressure` suite needs cgroup v2 to check
-resource limits inside the container. Run a single suite with
-`bazel test -c opt //:containers-resource-pressure`, or run them all with
-`bazel test -c opt --local_test_jobs=1 //:containers`.
-
-| Suite               | What to verify                                                                                                                                               |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `deployment`        | A prebuilt app can stream, handle callbacks and cancel without Go installed.                                                                                 |
-| `resource-pressure` | Startup and large transfers recover on 64 MiB of shared memory. Transfers succeed on 256 MiB. A separate run limits CPU, memory, tasks and file descriptors. |
-| `fault-recovery`    | Canceled calls release capacity, a killed worker restarts and an orphan exits.                                                                               |
-| `isolation`         | Four Node processes share a mount. Killing one worker leaves the other three running.                                                                        |
-| `endurance`         | Repeated parallel calls, listener lifetimes and large payloads reuse a worker and release deadline timers.                                                   |
-| `compatibility`     | The packaged app runs on Node 24 (Ubuntu 26.04) and Node 26 (Debian 13).                                                                                     |
-
-To change the endurance workload, set the number of rounds, concurrent
-small calls per round and size of the separate large echo in bytes.
+If you change how workers allocate or release shared memory, run the
+probe in the development service or on a Linux host with Docker. It builds
+one worker executable and runs it in two fresh Node containers with
+private 64 MiB and 256 MiB shared memory mounts.
 
 ```sh
-bazel test -c opt //:containers-endurance --test_output=all \
-  --test_env=CONTAINER_ROUNDS=100 --test_env=CONTAINER_CONCURRENCY=32 \
-  --test_env=CONTAINER_BYTES=2097152
+bazel run -c opt //:stress-shm
 ```
 
-The Containers workflow runs deployment and core pressure and recovery
-checks on pull requests. Pushes to main add the remaining pressure and
-recovery cases, isolation and a short endurance run. The nightly run
-includes all suites. To reproduce a failure, select a suite in Run workflow
-and use the workload recorded in the `container-logs` artifact. Compare
-Node and Go memory samples after garbage collection and shared memory in
-bytes before and after worker shutdown. See [worker sizing](docs/workers.md#linux-shared-memory).
+Only the 64 MiB container should reject calls for lack of shared memory.
+The probe checks large requests and replies, then reports memory use in
+bytes for one and four workers. Compare peak usage during echo bursts with
+usage after cancellation, a forced worker exit, restart and shutdown.
+See [worker sizing](docs/workers.md#linux-shared-memory).
 
 ## Before opening a pull request
 
@@ -163,8 +146,8 @@ bytes before and after worker shutdown. See [worker sizing](docs/workers.md#linu
 - For type changes, cover the Go signature, inferred TypeScript type and runtime
   conversion. Add Vitest type cases under `tests/types` and exercise the worker
   with a real import when behavior crosses the process boundary.
-- For process or buffer lifetime changes, run the [container tests](#run-container-tests).
+- For process or buffer lifetime changes, run `bazel run -c opt //:stress` locally.
 - For performance changes, report the workload and [benchmark results](docs/benchmarks.md).
-  PR checks skip stress tests and benchmarks.
+  CI skips stress tests and benchmarks.
 - Record the checks you ran and any platform or packaging limitations in the
   [pull request template](.github/pull_request_template.md).

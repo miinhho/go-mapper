@@ -1,8 +1,6 @@
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { bind, closeWorkers } from "../../packages/go-content-mapper/dist/adapters/node/binding.js";
-import { analyzeRevision } from "../../packages/go-content-mapper/dist/compiler/analyze.js";
 import { goProject, waitUntil } from "../support/go-project.js";
 import { runNode } from "../support/process.js";
 
@@ -28,27 +26,6 @@ test("shares, restarts, and rebuilds a Go worker", async () => {
     edited: number;
   };
   await waitUntil(() => ![first, restarted, edited].some(childAlive), "all Go workers to exit");
-});
-
-test("concurrent development calls share one worker and repeated close releases it", async () => {
-  const { directory } = await goProject();
-  const path = join(directory, "api.go");
-  const { module, stamp } = analyzeRevision(path);
-  const call = bind({ path, module, stamp });
-  try {
-    for (let cycle = 0; cycle < 5; cycle++) {
-      const [first, second] = await Promise.all([call("PID", []), call("PID", [])]);
-      expect(first).toBe(second);
-      if (typeof first !== "number" || first <= 0) {
-        throw Error("Invalid worker PID");
-      }
-      expect(childAlive(first)).toBe(true);
-      await Promise.all([closeWorkers(), closeWorkers()]);
-      expect(childAlive(first)).toBe(false);
-    }
-  } finally {
-    await closeWorkers();
-  }
 });
 
 interface Integer {

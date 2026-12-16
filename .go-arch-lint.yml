@@ -1,6 +1,6 @@
 version: 3
 workdir: .
-exclude: [.go-mapper, node_modules, packages, examples, tests, bench, dist]
+exclude: [.go-mapper, node_modules, packages, examples, tests, bench, stress, dist]
 
 excludeFiles:
   - '.*_test\.go$'

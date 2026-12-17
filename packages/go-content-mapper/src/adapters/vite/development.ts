@@ -1,14 +1,17 @@
 import { randomUUID } from "node:crypto";
+import { watch, type FSWatcher } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname } from "node:path";
-import { fileURLToPath } from "node:url";
 import type { DevEnvironment, Plugin } from "vite";
 import { moduleSource } from "../../binding/module-source.js";
 import { analyzeRevision } from "../../compiler/analyze.js";
 import { createDevelopmentSession } from "../../development/session.js";
 import { projectSettings } from "../../project/settings.js";
-import { bindings } from "./registry.js";
 
-const registry = fileURLToPath(new URL("./registry.js", import.meta.url));
+// A plugin host can evaluate ESM in its own graph. Share Node's registry with SSR.
+const require = createRequire(import.meta.url);
+const registry = require.resolve("./registry.js");
+const { bindings }: typeof import("./registry.js") = require(registry);
 
 export function development(): Plugin {
   return {
@@ -21,7 +24,7 @@ export function development(): Plugin {
       }
       let graph: DevEnvironment["moduleGraph"];
       const modules = new Map<string, { directory: string; key: string }>();
-      const failed = new Set<string>();
+      const failed = new Map<string, FSWatcher>();
       function invalidateModule(id: string) {
         const node = graph.getModuleById(id);
         if (node) {
@@ -41,18 +44,6 @@ export function development(): Plugin {
       return {
         name: "go-content-mapper:ssr",
         enforce: "pre",
-        // Failed imports have no analyzer subscription. A sibling edit must
-        // still evict Vite's cached SSR error before the next request.
-        perEnvironmentWatchChangeDuringDev: true,
-        watchChange(file) {
-          if (file.endsWith(".go")) {
-            for (const id of failed) {
-              if (dirname(file) === dirname(id)) {
-                invalidateModule(id);
-              }
-            }
-          }
-        },
         async load(id) {
           if (!id.endsWith(".go") || this.environment.mode !== "dev") {
             return;
@@ -62,10 +53,23 @@ export function development(): Plugin {
           try {
             revision = analyzeRevision(id);
             call = await session.prepare(revision);
+            failed.get(id)?.close();
             failed.delete(id);
           } catch (error) {
-            failed.add(id);
-            this.addWatchFile(dirname(id));
+            // Failed analysis leaves no revision subscription. Vite can coalesce
+            // consecutive saves, so watch siblings until analysis succeeds again.
+            if (!failed.has(id)) {
+              const watcher = watch(dirname(id), { persistent: false }, (_, file) => {
+                if (!file || file.endsWith(".go")) {
+                  invalidateModule(id);
+                }
+              });
+              failed.set(id, watcher);
+              watcher.on("error", () => {
+                failed.delete(id);
+                invalidateModule(id);
+              });
+            }
             throw error;
           }
           const key = modules.get(id)?.key ?? randomUUID();
@@ -83,6 +87,9 @@ export function development(): Plugin {
         async closeBundle() {
           for (const { key } of modules.values()) {
             bindings.delete(key);
+          }
+          for (const watcher of failed.values()) {
+            watcher.close();
           }
           failed.clear();
           modules.clear();

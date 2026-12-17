@@ -28,17 +28,27 @@ export class WorkerBuild {
 
   constructor(
     private readonly settings: { isolate: ReadonlySet<string>; worker: WorkerDefaults },
-    paths: Iterable<string>,
+    inputs: Iterable<string | AnalyzedRevision>,
   ) {
     const packages = new Map<string, Binding>();
     const counts = new Map<string, number>();
     // The Go dispatcher appends every method in package order, independent
     // of the order in which the bundler requests individual source files.
-    const files = new Set(Array.from(paths, (path) => realpathSync(path)));
+    const files = new Set<string>();
+    const collected = new Map<string, AnalyzedRevision>();
+    for (const input of inputs) {
+      if (typeof input === "string") {
+        files.add(realpathSync(input));
+      } else {
+        checkRevision(input);
+        files.add(input.file);
+        collected.set(input.file, input);
+      }
+    }
     for (const file of [...files].sort()) {
+      const revision = collected.get(file) ?? analyzeRevision(file);
       const directory = dirname(file);
       const previous = packages.get(directory);
-      const revision = analyzeRevision(file);
       if (previous && previous.revision.stamp !== revision.stamp) {
         throw new Error("Go sources changed between imports of " + previous.revision.file + " and " + file);
       }
@@ -57,12 +67,16 @@ export class WorkerBuild {
     }
   }
 
-  async module(path: string, link: LinkWorker) {
-    const binding = this.bindings.get(realpathSync(path));
+  binding(path: string) {
+    const binding = this.bindings.get(path);
     if (!binding) {
       throw new Error("Go import missing from the worker build graph: " + path);
     }
-    const { revision, id, offset } = binding;
+    return binding;
+  }
+
+  async module(path: string, link: LinkWorker) {
+    const { revision, id, offset } = this.binding(realpathSync(path));
     checkRevision(revision);
     const { module } = revision;
     const watchFiles = [...module.watchFiles];
@@ -70,7 +84,11 @@ export class WorkerBuild {
       watchFiles.push(path);
     }
     const contents = module.names.length
-      ? prebuiltSource(revision, await link({ id, extension: executable }), offset, this.settings.worker)
+      ? prebuiltSource(
+          revision,
+          { ...(await link({ id, extension: executable })), offset },
+          this.settings.worker,
+        )
       : moduleSource(module);
     return { contents, watchFiles, watchDirs: module.watchDirs };
   }
@@ -89,19 +107,31 @@ export class WorkerBuild {
   }
 }
 
-function prebuiltSource(
+// A bundler may only know the chunk-relative path and dispatch offset
+// during rendering. Its deferred expression supplies both together.
+type BindingReference =
+  | (WorkerReference & { offset: number })
+  | { kind: "deferred"; runtime: string; expression: string };
+
+export function prebuiltSource(
   { module }: AnalyzedRevision,
-  reference: WorkerReference,
-  offset: number,
+  reference: BindingReference,
   defaults: WorkerDefaults,
 ) {
-  const imports =
-    reference.kind === "asset"
-      ? 'import { bindBundled as bindPrebuilt } from "#go-mapper/bundled";\nimport binary from ' +
-        JSON.stringify(reference.specifier) +
-        ";"
-      : 'import { bindPrebuilt } from "go-content-mapper/runtime";';
-  const binaryExpression = reference.kind === "asset" ? "binary" : JSON.stringify(reference.path);
+  const imports: string[] = [];
+  if (reference.kind === "relative") {
+    imports.push('import { bindPrebuilt } from "go-content-mapper/runtime";');
+  } else {
+    const runtime = reference.kind === "asset" ? "#go-mapper/bundled" : reference.runtime;
+    imports.push(`import { bindBundled as bindPrebuilt } from ${JSON.stringify(runtime)};`);
+    if (reference.kind === "asset") {
+      imports.push(`import binary from ${JSON.stringify(reference.specifier)};`);
+    } else {
+      imports.push(`const { path: binary, offset } = ${reference.expression};`);
+    }
+  }
+  const path = reference.kind === "relative" ? JSON.stringify(reference.path) : "binary";
+  const offset = reference.kind === "deferred" ? "offset" : String(reference.offset);
   const metadata: PrebuiltModule = {
     protocol: workerProtocol,
     rules: module.rules,
@@ -109,7 +139,7 @@ function prebuiltSource(
     signatures: module.signatures.map(({ file: _file, ...signature }) => signature),
   };
   return moduleSource(module, {
-    imports,
-    expression: `bindPrebuilt(new globalThis.URL(${binaryExpression}, import.meta.url), ${JSON.stringify(metadata)}, ${offset}, ${JSON.stringify(defaults)})`,
+    imports: imports.join("\n"),
+    expression: `bindPrebuilt(new globalThis.URL(${path}, import.meta.url), ${JSON.stringify(metadata)}, ${offset}, ${JSON.stringify(defaults)})`,
   });
 }

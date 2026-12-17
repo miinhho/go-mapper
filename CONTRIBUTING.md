@@ -53,9 +53,9 @@ bazel run //:gazelle
 bazel test //:gazelle_test
 ```
 
-The first command updates BUILD files under `cmd`, `internal` and
-`native/cgolink`. The second checks for pending changes without writing
-files. Commit the generated BUILD changes with your Go changes.
+The first command updates BUILD files under `cmd`, `internal`,
+`native/cgolink` and `tools/runtime_deps`. The second checks for pending changes
+without writing files. Commit the generated BUILD changes with your Go changes.
 
 The `# keep` comments preserve source globs so existing targets pick up
 new files automatically. For packages with explicit file lists, rerun
@@ -64,6 +64,29 @@ and test settings in the package's BUILD file.
 
 Go libraries under `internal/runtime` contribute their non-test Go files,
 embedded assets and licenses to the worker bundle automatically.
+
+### Update worker dependencies
+
+When adding or removing a runtime dependency or changing its version,
+use the root `go.mod` and `go.sum` to pin the upstream module. Import new
+packages by their upstream paths in the runtime, then run the updater.
+
+```sh
+bazel run //:update_runtime_deps
+```
+
+The command uses Bazel's Go SDK to collect dependencies, rewrites their
+imports under `internal/runtime/third_party` and runs Gazelle. It replaces
+the entire generated directory, including any manual edits. Commit the
+updated imports and generated files together, including the original
+`modules.txt` from `go mod vendor`.
+
+Linux CI checks the root `go.mod` against `third_party/modules.txt`.
+Changes to requirements or replacements can require a refresh even when
+the worker does not import the affected module. To run the same check
+locally, use `bazel build //internal/runtime:validate_deps`. If Go reports
+`inconsistent vendoring`, run `bazel run //:update_runtime_deps` instead
+of running `go mod vendor` at the repository root.
 
 ## Check your changes
 

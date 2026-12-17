@@ -12,9 +12,9 @@ mapper_go_library(
     deps = [
         "//internal/runtime/contract",
         "//internal/runtime/protobuf",
-        "@org_golang_google_protobuf//reflect/protoreflect:go_default_library",
-        "@org_golang_google_protobuf//types/dynamicpb:go_default_library",
-        "@org_golang_google_protobuf//types/known/structpb:go_default_library",
+        "//internal/runtime/third_party/google.golang.org/protobuf/reflect/protoreflect",
+        "//internal/runtime/third_party/google.golang.org/protobuf/types/dynamicpb",
+        "//internal/runtime/third_party/google.golang.org/protobuf/types/known/structpb",
     ],
 )
 
@@ -25,8 +25,8 @@ go_test(
     deps = [
         "//internal/runtime/contract",
         "//internal/runtime/protobuf",
-        "@org_golang_google_protobuf//proto:go_default_library",
-        "@org_golang_google_protobuf//reflect/protoreflect:go_default_library",
-        "@org_golang_google_protobuf//types/dynamicpb:go_default_library",
+        "//internal/runtime/third_party/google.golang.org/protobuf/proto",
+        "//internal/runtime/third_party/google.golang.org/protobuf/reflect/protoreflect",
+        "//internal/runtime/third_party/google.golang.org/protobuf/types/dynamicpb",
     ],
 )

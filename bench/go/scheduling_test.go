@@ -10,9 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"google.golang.org/protobuf/proto"
-
 	"github.com/miinhho/go-mapper/internal/runtime/ipc"
+	"github.com/miinhho/go-mapper/internal/runtime/third_party/google.golang.org/protobuf/proto"
 )
 
 // The scheduling suite selects the packaged runtime with its native IPC library.

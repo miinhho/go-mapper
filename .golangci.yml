@@ -7,6 +7,7 @@ formatters:
     paths:
       - '^\.go-mapper/'
       - "^node_modules/"
+      - "(^|/)third_party/"
 
 linters:
   enable:
@@ -40,3 +41,4 @@ linters:
     paths:
       - '^\.go-mapper/'
       - "^node_modules/"
+      - "(^|/)third_party/"

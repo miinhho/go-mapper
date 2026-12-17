@@ -6,9 +6,8 @@ import (
 	"reflect"
 	"slices"
 
-	"google.golang.org/protobuf/reflect/protoreflect"
-
 	"github.com/miinhho/go-mapper/internal/runtime/contract"
+	"github.com/miinhho/go-mapper/internal/runtime/third_party/google.golang.org/protobuf/reflect/protoreflect"
 )
 
 // Codec is immutable after compilation. Each invocation owns its Go values

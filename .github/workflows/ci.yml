@@ -52,7 +52,7 @@ jobs:
             ${{ steps.paths.outputs.pnpm }}
             ${{ steps.paths.outputs.build }}
             ${{ steps.paths.outputs.modules }}
-          key: lint-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum', 'go.mod', 'internal/runtime/go.sum', 'internal/runtime/go.mod', 'package.json', 'pnpm-lock.yaml') }}
+          key: lint-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum', 'go.mod', 'internal/runtime/go.mod', 'package.json', 'pnpm-lock.yaml') }}
       - name: Install locked workspace dependencies
         run: pnpm install --frozen-lockfile
       - name: Check TypeScript formatting
@@ -83,6 +83,7 @@ jobs:
       matrix:
         include:
           - name: Unit and type tests
+            check_runtime_deps: true
             targets: //:unit //internal/... //:check //:types
           - name: E2E and package verification
             workers: true
@@ -117,6 +118,9 @@ jobs:
           bazelisk-cache: true
           repository-cache: true
           cache-save: ${{ github.event_name == 'push' }}
+      - name: Check runtime dependencies
+        if: matrix.check_runtime_deps
+        run: bazel build //internal/runtime:validate_deps
       # Linux sandbox actions have a private /tmp. Share only this job's dependency cache.
       - name: Prepare worker cache outside the sandbox
         if: matrix.workers
@@ -130,7 +134,7 @@ jobs:
             ${{ runner.temp }}/worker-cache/build
             ${{ runner.temp }}/worker-cache/modules
             ${{ runner.temp }}/worker-cache/npm/_cacache
-          key: worker-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum', 'internal/runtime/go.mod', 'internal/runtime/go.sum', 'pnpm-lock.yaml', 'packages/go-content-mapper/package.json') }}
+          key: worker-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum', 'internal/runtime/go.mod', 'pnpm-lock.yaml', 'packages/go-content-mapper/package.json') }}
       - name: Run ${{ matrix.name }} with Bazel
         run: |
           export GOROOT="$(go env GOROOT)"

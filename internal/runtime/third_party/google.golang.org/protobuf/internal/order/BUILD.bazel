@@ -1,0 +1,12 @@
+load("//:go.bzl", "mapper_go_library")
+
+mapper_go_library(
+    name = "order",
+    srcs = [
+        "order.go",
+        "range.go",
+    ],
+    importpath = "github.com/miinhho/go-mapper/internal/runtime/third_party/google.golang.org/protobuf/internal/order",
+    visibility = ["//internal/runtime/third_party/google.golang.org/protobuf:__subpackages__"],
+    deps = ["//internal/runtime/third_party/google.golang.org/protobuf/reflect/protoreflect"],
+)

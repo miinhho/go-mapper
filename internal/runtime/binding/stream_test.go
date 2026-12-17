@@ -11,11 +11,10 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"google.golang.org/protobuf/reflect/protoreflect"
-	"google.golang.org/protobuf/types/dynamicpb"
-
 	"github.com/miinhho/go-mapper/internal/runtime/contract"
 	"github.com/miinhho/go-mapper/internal/runtime/protocol"
+	"github.com/miinhho/go-mapper/internal/runtime/third_party/google.golang.org/protobuf/reflect/protoreflect"
+	"github.com/miinhho/go-mapper/internal/runtime/third_party/google.golang.org/protobuf/types/dynamicpb"
 )
 
 func (b *Binding) testStream(ctx context.Context, request *dynamicpb.Message, emit func(*dynamicpb.Message) error) (*dynamicpb.Message, error) {

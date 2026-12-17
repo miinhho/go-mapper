@@ -1,0 +1,12 @@
+load("//:go.bzl", "mapper_go_library")
+
+mapper_go_library(
+    name = "wrapperspb",
+    srcs = ["wrappers.pb.go"],
+    importpath = "github.com/miinhho/go-mapper/internal/runtime/third_party/google.golang.org/protobuf/types/known/wrapperspb",
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//internal/runtime/third_party/google.golang.org/protobuf/reflect/protoreflect",
+        "//internal/runtime/third_party/google.golang.org/protobuf/runtime/protoimpl",
+    ],
+)

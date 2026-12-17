@@ -1,9 +1,8 @@
 package protobuf
 
 import (
-	"google.golang.org/protobuf/reflect/protoreflect"
-
 	"github.com/miinhho/go-mapper/internal/runtime/contract"
+	"github.com/miinhho/go-mapper/internal/runtime/third_party/google.golang.org/protobuf/reflect/protoreflect"
 )
 
 // ScalarKind selects the transport width. Narrow integers share the

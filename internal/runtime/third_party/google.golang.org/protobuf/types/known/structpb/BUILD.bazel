@@ -1,0 +1,13 @@
+load("//:go.bzl", "mapper_go_library")
+
+mapper_go_library(
+    name = "structpb",
+    srcs = ["struct.pb.go"],
+    importpath = "github.com/miinhho/go-mapper/internal/runtime/third_party/google.golang.org/protobuf/types/known/structpb",
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//internal/runtime/third_party/google.golang.org/protobuf/encoding/protojson",
+        "//internal/runtime/third_party/google.golang.org/protobuf/reflect/protoreflect",
+        "//internal/runtime/third_party/google.golang.org/protobuf/runtime/protoimpl",
+    ],
+)

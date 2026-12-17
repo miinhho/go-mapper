@@ -1,0 +1,18 @@
+load("//:go.bzl", "mapper_go_library")
+
+mapper_go_library(
+    name = "dynamicpb",
+    srcs = [
+        "dynamic.go",
+        "types.go",
+    ],
+    importpath = "github.com/miinhho/go-mapper/internal/runtime/third_party/google.golang.org/protobuf/types/dynamicpb",
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//internal/runtime/third_party/google.golang.org/protobuf/internal/errors",
+        "//internal/runtime/third_party/google.golang.org/protobuf/reflect/protoreflect",
+        "//internal/runtime/third_party/google.golang.org/protobuf/reflect/protoregistry",
+        "//internal/runtime/third_party/google.golang.org/protobuf/runtime/protoiface",
+        "//internal/runtime/third_party/google.golang.org/protobuf/runtime/protoimpl",
+    ],
+)

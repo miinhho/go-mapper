@@ -46,7 +46,14 @@ test("a fresh project can import and call Go using the two release archives", as
 
   // A caller-supplied library directory must not override the packaged IPC archive.
   await writeFile(join(cwd, "libgomapper_ipc.a"), "wrong archive");
-  const env = { ...process.env, GOWORK: "off", CGO_LDFLAGS: JSON.stringify("-L" + cwd) };
+  const env = {
+    ...process.env,
+    GOWORK: "off",
+    GOMODCACHE: join(cwd, "empty-modcache"),
+    GOPROXY: "off",
+    GONOPROXY: "none",
+    CGO_LDFLAGS: JSON.stringify("-L" + cwd),
+  };
 
   const release = join(root, "tools/release");
   execFileSync(

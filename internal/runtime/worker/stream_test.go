@@ -7,13 +7,12 @@ import (
 	"testing"
 	"time"
 
-	"google.golang.org/protobuf/proto"
-
 	"github.com/miinhho/go-mapper/internal/runtime/binding"
 	"github.com/miinhho/go-mapper/internal/runtime/contract"
 	"github.com/miinhho/go-mapper/internal/runtime/ipc"
 	"github.com/miinhho/go-mapper/internal/runtime/protobuf"
 	"github.com/miinhho/go-mapper/internal/runtime/protocol"
+	"github.com/miinhho/go-mapper/internal/runtime/third_party/google.golang.org/protobuf/proto"
 )
 
 type streamRequest struct {

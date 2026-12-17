@@ -1,7 +1,6 @@
 import { chmod, lstat, mkdir, readdir, rename } from "node:fs/promises";
 import { join } from "node:path";
 import { build as bundle } from "esbuild";
-import { goModulePlugin } from "go-content-mapper/esbuild";
 import { expect, onTestFinished, test } from "vitest";
 import { consumer } from "../support/consumer.js";
 
@@ -74,7 +73,7 @@ func Crash() { os.Exit(17) }
         bundle: true,
         assetNames: "worker-[hash]",
         outdir: "dist",
-        plugins: [goModulePlugin()],
+        plugins: [await project.goModulePlugin()],
       });
     }
   }

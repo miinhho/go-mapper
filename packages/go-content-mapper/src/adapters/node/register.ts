@@ -1,7 +1,7 @@
 import { registerHooks } from "node:module";
 import { fileURLToPath } from "node:url";
 import { analyzeRevision } from "../../compiler/analyze.js";
-import { moduleSource } from "../../compiler/module-source.js";
+import { moduleSource } from "../../binding/module-source.js";
 import { pinConstants } from "./constants.js";
 
 const runtime = new URL("./binding.js", import.meta.url).href;

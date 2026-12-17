@@ -1,5 +1,5 @@
 import { mkdir, readFile, realpath } from "node:fs/promises";
-import { existingFiles, publishAssets, verifyAssets } from "./assets.js";
+import { existingFiles, publishAssets, verifyAssets, type Asset } from "../publication/assets.js";
 import { basename, dirname, join, relative } from "node:path";
 import type { OutputFile } from "esbuild";
 
@@ -45,15 +45,16 @@ export async function publishBundle(outDir: string, files: readonly OutputFile[]
     throw new Error("Bundle output cannot be a filesystem root");
   }
 
-  const outputs = new Map(files.map((file) => [relative(outDir, file.path), file.contents]));
-  if (outputs.size !== files.length || !outputs.has("app.mjs")) {
-    throw new Error("Unexpected application bundle outputs");
-  }
-
-  for (const name of outputs.keys()) {
+  const outputs = new Map<string, Asset>();
+  for (const { path, contents } of files) {
+    const name = relative(outDir, path);
     if (name !== "app.mjs" && !isRuntimeAsset(name)) {
       throw new Error("Unexpected application bundle output " + name);
     }
+    outputs.set(name, { contents, executable: workerAsset.test(name) });
+  }
+  if (outputs.size !== files.length || !outputs.has("app.mjs")) {
+    throw new Error("Unexpected application bundle outputs");
   }
 
   await mkdir(dirname(outDir), { recursive: true });

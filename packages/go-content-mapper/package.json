@@ -17,6 +17,9 @@
     "dist"
   ],
   "type": "module",
+  "imports": {
+    "#go-mapper/bundled": "./dist/runtime/prebuilt.js"
+  },
   "exports": {
     ".": "./dist/index.js",
     "./types": "./dist/types/index.js",

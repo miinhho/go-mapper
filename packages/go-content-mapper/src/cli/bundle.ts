@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { buildApp } from "../build/bundle.js";
+import { buildApp } from "../bundle/bundle.js";
 
 const usage = "Usage: go-content-mapper build <entry.ts> [--project <tsconfig>] [--out-dir <directory>]";
 try {

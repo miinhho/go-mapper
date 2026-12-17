@@ -10,6 +10,7 @@
     "@swc/cli": "0.8.2",
     "@swc/core": "1.16.30",
     "@types/node": "24.19.5",
+    "dependency-cruiser": "18.9.1",
     "esbuild": "0.28.2",
     "fast-check": "^4.11.0",
     "go-content-mapper": "workspace:*",

@@ -1,6 +1,8 @@
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { inject, expect, onTestFinished } from "vitest";
 import { installConsumer } from "./installed-consumer.js";
 import { npm, runNode } from "./process.js";
@@ -46,6 +48,13 @@ export async function consumer() {
     directory,
     put,
     npm,
+    async goModulePlugin() {
+      const require = createRequire(join(directory, "package.json"));
+      const plugin: typeof import("go-content-mapper/esbuild") = await import(
+        pathToFileURL(require.resolve("go-content-mapper/esbuild")).href
+      );
+      return plugin.goModulePlugin();
+    },
     build: (...args: string[]) => run([npm, "run", "build", "--", ...args]),
     run,
     mod,

@@ -1,7 +1,6 @@
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { build as bundle } from "esbuild";
-import { goModulePlugin } from "go-content-mapper/esbuild";
 import { expect, test } from "vitest";
 import { consumer } from "../support/consumer.js";
 
@@ -55,7 +54,7 @@ console.log(count);`,
 });
 
 test("constant-only imports work without a worker and refresh on rebuild", async () => {
-  const { directory, put, run, tsc, dev, build } = await consumer();
+  const { directory, put, run, tsc, dev, build, goModulePlugin } = await consumer();
   await put(
     "src/main.ts",
     `import assert from "node:assert/strict";
@@ -104,7 +103,7 @@ const Unknown = 1i
       format: "esm",
       bundle: true,
       outdir: "bundle",
-      plugins: [goModulePlugin()],
+      plugins: [await goModulePlugin()],
     });
     expect(await readdir(join(directory, "bundle"))).toEqual(["main.js"]);
     expect(run(["bundle/main.js"])).toBe(current);

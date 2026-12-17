@@ -2,12 +2,19 @@ import { realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { analyzeRevision, checkRevision, type AnalyzedRevision } from "../compiler/analyze.js";
-import { moduleSource } from "../compiler/module-source.js";
+import { moduleSource } from "../binding/module-source.js";
 import { buildGroup } from "../compiler/worker-build.js";
-import { digest } from "../prebuilt.js";
+import { executable } from "../compiler/workspace.js";
+import { digest } from "../digest.js";
 import { workerProtocol, type PrebuiltModule } from "../contract.js";
-import type { projectSettings } from "./settings.js";
 import type { WorkerDefaults } from "../settings.js";
+
+type WorkerReference = { kind: "relative"; path: string } | { kind: "asset"; specifier: string };
+
+export type LinkWorker = (worker: {
+  id: string;
+  extension: string;
+}) => WorkerReference | Promise<WorkerReference>;
 
 interface Binding {
   revision: AnalyzedRevision;
@@ -20,7 +27,7 @@ export class WorkerBuild {
   private readonly groups = new Map<string, AnalyzedRevision[]>();
 
   constructor(
-    readonly settings: ReturnType<typeof projectSettings>,
+    private readonly settings: { isolate: ReadonlySet<string>; worker: WorkerDefaults },
     paths: Iterable<string>,
   ) {
     const packages = new Map<string, Binding>();
@@ -50,13 +57,22 @@ export class WorkerBuild {
     }
   }
 
-  binding(path: string) {
+  async module(path: string, link: LinkWorker) {
     const binding = this.bindings.get(realpathSync(path));
     if (!binding) {
       throw new Error("Go import missing from the worker build graph: " + path);
     }
-    checkRevision(binding.revision);
-    return binding;
+    const { revision, id, offset } = binding;
+    checkRevision(revision);
+    const { module } = revision;
+    const watchFiles = [...module.watchFiles];
+    if (revision.file !== path) {
+      watchFiles.push(path);
+    }
+    const contents = module.names.length
+      ? prebuiltSource(revision, await link({ id, extension: executable }), offset, this.settings.worker)
+      : moduleSource(module);
+    return { contents, watchFiles, watchDirs: module.watchDirs };
   }
 
   async compile(id: string) {
@@ -73,13 +89,19 @@ export class WorkerBuild {
   }
 }
 
-export function prebuiltSource(
+function prebuiltSource(
   { module }: AnalyzedRevision,
-  imports: string,
-  binaryExpression: string,
+  reference: WorkerReference,
   offset: number,
   defaults: WorkerDefaults,
 ) {
+  const imports =
+    reference.kind === "asset"
+      ? 'import { bindBundled as bindPrebuilt } from "#go-mapper/bundled";\nimport binary from ' +
+        JSON.stringify(reference.specifier) +
+        ";"
+      : 'import { bindPrebuilt } from "go-content-mapper/runtime";';
+  const binaryExpression = reference.kind === "asset" ? "binary" : JSON.stringify(reference.path);
   const metadata: PrebuiltModule = {
     protocol: workerProtocol,
     rules: module.rules,

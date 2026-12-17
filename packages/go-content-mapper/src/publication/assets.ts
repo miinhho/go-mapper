@@ -1,6 +1,6 @@
 import { lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { digest } from "../prebuilt.js";
+import { digest } from "../digest.js";
 import { cleanup, withPublicationLock } from "./publication-lock.js";
 
 export async function existingFiles(directory: string, occupied: Error) {
@@ -43,18 +43,23 @@ export async function verifyAssets(directory: string, names: string[], hashes: u
   }
 }
 
+export interface Asset {
+  contents: Uint8Array;
+  executable: boolean;
+}
+
 async function stageAssets(
   directory: string,
-  assets: ReadonlyMap<string, Uint8Array>,
+  assets: ReadonlyMap<string, Asset>,
   marker: string,
   format: string,
 ) {
   await mkdir(directory);
   const hashes: Record<string, string> = {};
 
-  for (const [name, bytes] of assets) {
-    hashes[name] = digest(bytes);
-    await writeFile(join(directory, name), bytes, { mode: name.startsWith("worker-") ? 0o755 : 0o644 });
+  for (const [name, { contents, executable }] of assets) {
+    hashes[name] = digest(contents);
+    await writeFile(join(directory, name), contents, { mode: executable ? 0o755 : 0o644 });
   }
 
   await writeFile(join(directory, marker), JSON.stringify({ format, hashes }));
@@ -113,7 +118,7 @@ async function recover({ destination, marker, hasPrevious }: Publication, previo
   }
 }
 
-export async function publishAssets(publication: Publication, assets: ReadonlyMap<string, Uint8Array>) {
+export async function publishAssets(publication: Publication, assets: ReadonlyMap<string, Asset>) {
   const { destination, lock, marker, format, hasPrevious } = publication;
   // Stage outside the lock so a dead publisher leaves only its token and backup inside.
   const scratch = await mkdtemp(join(dirname(destination), ".go-mapper-"));

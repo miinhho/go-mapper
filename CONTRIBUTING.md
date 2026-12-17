@@ -128,6 +128,7 @@ Run the checks from the repository root so cgo can find the native headers.
 pnpm exec oxfmt --check
 pnpm exec oxlint --deny-warnings
 pnpm exec oxlint --type-aware -c .oxlintrc.typed.json --deny-warnings packages/go-content-mapper/src
+pnpm exec depcruise --config .dependency-cruiser.cjs packages/go-content-mapper/src
 export CGO_CPPFLAGS="-I$PWD/native/include"
 golangci-lint run
 (cd internal/runtime && golangci-lint run)

@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { manifestName, manifestFormat, registrationName } from "../prebuilt.js";
-import { existingFiles, publishAssets, verifyAssets } from "./assets.js";
+import { existingFiles, publishAssets, verifyAssets, type Asset } from "../publication/assets.js";
 
 function validName(name: string) {
   return name === registrationName || /^(?:[a-f0-9]{64}\.mjs|worker-[a-f0-9]{64}(?:\.exe)?)$/.test(name);
@@ -28,7 +28,7 @@ async function previousBuild(directory: string) {
   return true;
 }
 
-export async function publishProject(out: string, assets: Map<string, Buffer>) {
+export async function publishProject(out: string, assets: ReadonlyMap<string, Asset>) {
   for (const name of assets.keys()) {
     if (!validName(name)) {
       throw new Error("Invalid Go asset " + name);

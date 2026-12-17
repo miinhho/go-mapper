@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { lstat, mkdir, readdir, rename, rm, rmdir, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import { join } from "node:path";
-import { digest } from "../prebuilt.js";
+import { digest } from "../digest.js";
 
 const host = digest(hostname()).slice(0, 16);
 

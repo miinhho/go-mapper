@@ -1,0 +1,25 @@
+load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library")
+
+js_library(
+    name = "sources",
+    srcs = glob(["**/*.ts"]),
+    visibility = ["//tests:__pkg__"],
+)
+
+_BENCH = [
+    ":sources",
+    "//:runtime",
+    "//tests:arithmetic",
+] + glob(["fixture/**"])
+
+[js_binary(
+    name = name,
+    data = sources,
+    entry_point = entry,
+    env = {"GO_MAPPER_BAZEL_MODE": "$(COMPILATION_MODE)"},
+    tags = ["manual"],
+    visibility = ["//:__pkg__"],
+) for name, entry, sources in [
+    ("run", "run.ts", _BENCH + ["//bench/native:echo"]),
+    ("pair", "pair.ts", _BENCH),
+]]

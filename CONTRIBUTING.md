@@ -34,7 +34,7 @@ one you support.
 ```sh
 pnpm install --frozen-lockfile
 export GOROOT="$(go env GOROOT)"
-bazel build //packages/go-content-mapper:pkg
+bazel build //:pkg
 ```
 
 To try the local build in another project, run
@@ -69,25 +69,28 @@ embedded assets and licenses to the worker bundle automatically.
 
 Start with the smallest check that exercises your change. For example, if
 you change a Go type mapping, run `//:types` to check the TypeScript type
-and `//:e2e` to check the value that reaches Node.
+and `//:integration` to check the value that reaches Node.
 
 | What to check                                                    | Command                                            |
 | ---------------------------------------------------------------- | -------------------------------------------------- |
-| TypeScript implementation and unit tests                         | `bazel test //:check //:unit`                      |
+| TypeScript implementation                                        | `bazel test //:check`                              |
+| TypeScript and native unit tests                                 | `bazel test //:unit`                               |
 | Types inferred from Go signatures                                | `bazel test //:types`                              |
 | Go worker dispatch                                               | `bazel test //internal/runtime/worker:worker_test` |
-| All internal Go packages and native IPC                          | `bazel test //internal/... //native/tests:unit`    |
-| Importing, building and calling Go from Node                     | `bazel test -c opt //:e2e`                         |
-| Installing the packed mapper and calling Go outside the checkout | `bazel test -c opt //tools/release:verify`         |
+| Importing, building and calling Go from Node                     | `bazel test -c opt //:integration`                 |
+| Installing the packed mapper and calling Go outside the checkout | `bazel test -c opt //:verify`                      |
 
-The Go worker and its dependencies live in a separate module under
-`internal/runtime`. Bazel's `//internal/...` includes both modules.
+Run `bazel test //:unit //internal/...` for all unit tests. The recursive
+pattern picks up new Go test packages in both the root module and the
+worker module under `internal/runtime`.
+
 For changes to shared state, also run the Go race detector.
 
 ```sh
 bazel test --@rules_go//go/config:race \
   //internal/runtime/binding:binding_test \
   //internal/runtime/codec:codec_test \
+  //internal/runtimecheck:codec_test \
   //internal/runtime/worker:worker_test
 ```
 
@@ -111,7 +114,7 @@ go run github.com/fe3dback/go-arch-lint@v1.19.3 check
 ## Check a release candidate
 
 To test an unpublished version locally, run
-`bazel build -c opt //tools/release:packages`. Install both archives from
+`bazel build -c opt //:packages`. Install both archives from
 `bazel-bin/tools/release/` in a separate project. Use `mapper.tgz` and
 `platform.tgz` from the same build.
 

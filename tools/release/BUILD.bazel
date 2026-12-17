@@ -166,6 +166,7 @@ filegroup(
     ],
     tags = ["manual"],
     target_compatible_with = _SUPPORTED,
+    visibility = ["//:__pkg__"],
 )
 
 vitest.vitest_test(
@@ -176,11 +177,12 @@ vitest.vitest_test(
     include_npm = True,
     data = [
         ":packages",
-        "//:release_test_data",
+        "//tests:release_data",
     ],
     tags = [
         "manual",
         "requires-network",
     ],
     target_compatible_with = _SUPPORTED,
+    visibility = ["//:__pkg__"],
 )

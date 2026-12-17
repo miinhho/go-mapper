@@ -41,4 +41,4 @@ jobs:
         shell: pwsh
         run: |
           $env:GOROOT = go env GOROOT
-          bazel test --keep_going -c opt //native/tests:unit //internal/... //:unit //:check //:types //:e2e //tools/release:verify
+          bazel test --keep_going -c opt //:unit //internal/... //:check //:types //:integration //:verify

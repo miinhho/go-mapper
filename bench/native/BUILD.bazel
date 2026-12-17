@@ -3,6 +3,6 @@ load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 cc_binary(
     name = "echo",
     srcs = glob(["*.cpp"]),
-    visibility = ["//:__pkg__"],
+    visibility = ["//bench:__pkg__"],
     deps = ["//native:ipc"],
 )

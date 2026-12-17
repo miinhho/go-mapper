@@ -55,7 +55,7 @@ jobs:
           fi
       - uses: bazel-contrib/setup-bazel@0.19.2
       - name: Build npm archives
-        run: bazel build -c opt //tools/release:packages
+        run: bazel build -c opt //:packages
       - uses: actions/upload-artifact@v4
         with:
           name: npm-${{ matrix.platform }}

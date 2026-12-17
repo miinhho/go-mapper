@@ -1,5 +1,7 @@
+import { cp, mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 import { goProject } from "../support/go-project.js";
 import { root, runNode } from "../support/process.js";
 
@@ -17,7 +19,7 @@ test("Vite invalidates Go imports and closes only the current server's workers",
   expect(result.status, result.stdout + result.stderr).toBe(0);
 });
 
-test("Vite SSR links a shared worker across minified chunks without a Go toolchain at runtime", async () => {
+test("Vite SSR runs minified chunks with a shared worker from dist alone", async () => {
   const { directory, put } = await goProject();
   await put(
     "a/api.go",
@@ -52,7 +54,23 @@ await build({
   );
   const built = runNode(["build.mjs"], { cwd: directory });
   expect(built.status, built.stdout + built.stderr).toBe(0);
-  const result = runNode(["dist/server.mjs"], { cwd: directory, env: { ...process.env, PATH: "" } });
+  const deploy = await mkdtemp(join(tmpdir(), "vite-deploy-"));
+  onTestFinished(() => rm(deploy, { recursive: true, force: true }));
+  await cp(join(directory, "dist"), deploy, { recursive: true });
+  expect(await readdir(join(deploy, "routes"))).toContainEqual(expect.stringMatching(/\.mjs$/));
+  const result = runNode(["server.mjs"], {
+    cwd: deploy,
+    env: { ...process.env, PATH: "", NODE_OPTIONS: "" },
+  });
   expect(result.status, result.stdout + result.stderr).toBe(0);
   expect(result.stdout.trim()).toBe("a z true");
+});
+
+test("Vite SSR watch rebuilds after TypeScript and sibling Go edits", async () => {
+  const { directory, put } = await goProject();
+  await put("a/api.go", "package a\nfunc Value() string { return suffix }\n");
+  await put("a/helper.go", 'package a\nconst suffix = "one"\n');
+  await put("server.ts", 'import { Value } from "./a/api.go"; console.log("first", await Value());');
+  const result = runNode([join(root, "tests/fixtures/vite/watch.mjs")], { cwd: directory });
+  expect(result.status, result.stdout + result.stderr).toBe(0);
 });

@@ -1,6 +1,7 @@
 import { chmod, lstat, mkdir, readdir, rename } from "node:fs/promises";
 import { join } from "node:path";
 import { build as bundle } from "esbuild";
+import { build as viteBuild } from "vite";
 import { expect, onTestFinished, test } from "vitest";
 import { consumer } from "../support/consumer.js";
 
@@ -64,6 +65,14 @@ func Crash() { os.Exit(17) }
     if (mode === "prebuilt") {
       project.tsc();
       project.build();
+    } else if (mode === "vite") {
+      await viteBuild({
+        configFile: false,
+        logLevel: "error",
+        root: project.directory,
+        plugins: [await project.vitePlugin()],
+        build: { ssr: "src/main.ts" },
+      });
     } else {
       await bundle({
         absWorkingDir: project.directory,
@@ -86,9 +95,13 @@ func Crash() { os.Exit(17) }
   return { ...project, compile, start };
 }
 
-test.each(["prebuilt", "esbuild"])(
+test.each([
+  ["prebuilt", ".go"],
+  ["esbuild", "."],
+  ["vite", "go"],
+])(
   "%s groups unrelated internal packages and isolates only the configured worker",
-  async (mode) => {
+  async (mode, workerDirectory) => {
     const { directory, put, read, compile, start } = await application(mode);
     const prebuilt = mode === "prebuilt";
     // The installed CLI must build without modifying its bundled runtime.
@@ -102,7 +115,7 @@ test.each(["prebuilt", "esbuild"])(
 
     async function publish(name: string, workers: number) {
       await compile();
-      const files = await readdir(prebuilt ? join(output, ".go") : output);
+      const files = await readdir(join(output, workerDirectory));
       expect(files.filter((file) => file.startsWith("worker-"))).toHaveLength(workers);
       await rename(output, join(deploy, name));
     }

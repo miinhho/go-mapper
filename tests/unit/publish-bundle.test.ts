@@ -158,14 +158,20 @@ describe.each(["standalone", "bundle"] as const)("%s publication", (kind) => {
 
   test("refuses a concurrent publisher and never steals an unrecognized lock", async () => {
     const { lock, publish, app } = await fixture();
+    let attempted = false;
     vi.mocked(rename).mockImplementationOnce(async (from, to) => {
       await expect(publish("concurrent")).rejects.toThrow("Another Go publisher");
+      attempted = true;
       await fs.rename(from, to);
     });
     await publish("winner");
+    expect(attempted).toBe(true);
     expect(await app()).toBe("winner");
     await mkdir(lock);
+    const marker = join(lock, "unknown");
+    await writeFile(marker, "keep");
     await expect(publish("unknown")).rejects.toThrow("manual recovery");
+    expect(await readFile(marker, "utf8")).toBe("keep");
     expect(await app()).toBe("winner");
   });
 

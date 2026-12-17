@@ -23,22 +23,22 @@ async function fixture(config: object) {
 
 test("esbuild file assets named like workers do not pull in the native addon", async () => {
   const { dir, rootDir } = await fixture({});
-  await writeFile(join(rootDir, "main.ts"), 'export { default as url } from "./data.bin";');
-  await writeFile(join(rootDir, "data.bin"), "asset");
+  await writeFile(join(rootDir, "main.ts"), 'export { default as url } from "./data.exe";');
+  await writeFile(join(rootDir, "data.exe"), "asset");
   const { outputFiles } = await build({
     absWorkingDir: dir,
     entryPoints: ["src/main.ts"],
     bundle: true,
     format: "esm",
     outdir: "dist",
-    loader: { ".bin": "file" },
+    loader: { ".exe": "file" },
     assetNames: "worker-[hash]",
     plugins: [goModulePlugin()],
     write: false,
   });
   expect(outputFiles.map((file) => basename(file.path)).sort()).toEqual([
     "main.js",
-    expect.stringMatching(/^worker-.*\.bin$/),
+    expect.stringMatching(/^worker-[A-Z0-9]{8}\.exe$/),
   ]);
 });
 

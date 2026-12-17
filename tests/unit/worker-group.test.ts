@@ -2,8 +2,12 @@ import { workerProtocol } from "../../packages/go-content-mapper/src/contract.js
 import { dirname, resolve } from "node:path";
 import { setImmediate } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
-import { create, toBinary } from "@bufbuild/protobuf";
-import { FieldDescriptorProto_Type, FileDescriptorProtoSchema } from "@bufbuild/protobuf/wkt";
+import { create, createFileRegistry, fromBinary, toBinary } from "@bufbuild/protobuf";
+import {
+  FieldDescriptorProto_Label,
+  FieldDescriptorProto_Type,
+  FileDescriptorProtoSchema,
+} from "@bufbuild/protobuf/wkt";
 import { afterEach, expect, test, vi } from "vitest";
 import type { WorkerModule } from "../../packages/go-content-mapper/src/contract.js";
 import type { NativeClient } from "../../packages/go-content-mapper/src/platform/binding.js";
@@ -21,13 +25,21 @@ afterEach(() => {
 // request bytes so the response must be decoded with the matching local schema.
 function echo(kind: "int32" | "string", names = ["Echo"]): WorkerModule {
   const type = kind === "int32" ? FieldDescriptorProto_Type.INT32 : FieldDescriptorProto_Type.STRING;
+  const targets = (number: number) => ({
+    name: "targets",
+    number,
+    type: FieldDescriptorProto_Type.UINT64,
+    label: FieldDescriptorProto_Label.REPEATED,
+  });
   const descriptor = create(FileDescriptorProtoSchema, {
     name: "worker.proto",
     package: "gomapper",
     syntax: "proto2",
     messageType: [
       { name: "Request", field: [{ name: "arg0", number: 1, type }] },
-      { name: "ProgressRequest", field: [{ name: "arg1", number: 2, type }] },
+      { name: "EventsRequest", field: [{ name: "arg0", number: 1, type }, targets(2)] },
+      { name: "ProgressRequest", field: [{ name: "arg1", number: 2, type }, targets(3)] },
+      { name: "MixedRequest", field: [{ name: "arg1", number: 2, type }, targets(5)] },
       {
         name: "MixedResponse",
         nestedType: [
@@ -54,8 +66,7 @@ function echo(kind: "int32" | "string", names = ["Echo"]): WorkerModule {
         name: "Worker",
         method: names.map((name) => ({
           name,
-          inputType:
-            name === "Progress" || name === "Mixed" ? ".gomapper.ProgressRequest" : ".gomapper.Request",
+          inputType: ".gomapper." + (["Progress", "Mixed", "Events"].includes(name) ? name : "") + "Request",
           outputType: name === "Mixed" ? ".gomapper.MixedResponse" : ".gomapper.Response",
         })),
       },
@@ -253,7 +264,18 @@ function streamGroup(callbackKind = 1) {
   // A fake Go producer emits the next operation only after receiving a reply.
   let notify: () => void;
   let operation = 0;
-  let target = 0;
+  const module = echo("int32", ["Events", "Progress", "Unary", "Mixed"]);
+  const descriptor = fromBinary(FileDescriptorProtoSchema, Buffer.from(module.schema, "base64"));
+  const service = createFileRegistry(descriptor, () => undefined).getService("gomapper.Worker");
+  if (!service) {
+    throw new Error("Missing worker service");
+  }
+  const offset = 7;
+  const request = (method: number, bytes: Uint8Array) =>
+    fromBinary(service.methods[method - offset].input, bytes) as unknown as {
+      arg1?: number;
+      targets: bigint[];
+    };
   const queue: Buffer[] = [];
   const replies = new Map<number, () => void>();
   const calls = new Map<object, () => void>();
@@ -276,12 +298,14 @@ function streamGroup(callbackKind = 1) {
       return true;
     },
     cancel: vi.fn<NativeClient["cancel"]>((pending: object) => calls.get(pending)?.()),
-    send: vi.fn<NativeClient["send"]>((method) => {
+    send: vi.fn<NativeClient["send"]>((method, bytes) => {
       if (method === 9) {
         return Promise.resolve(complete);
       }
-      const base = target + 1;
-      target += method === 10 ? 4 : 1;
+      const { targets } = request(method, bytes);
+      if (targets.length !== module.signatures[method - offset].params.length + 1) {
+        throw new Error("Invalid operation target count");
+      }
       const pending = Promise.withResolvers<typeof complete>();
       calls.set(pending.promise, () => pending.reject(new Error("canceled")));
       const deliver = (reply: typeof complete) => {
@@ -290,10 +314,10 @@ function streamGroup(callbackKind = 1) {
           return;
         }
         const frame = Buffer.alloc(24);
-        const slot = (reply as typeof complete & { slot?: number }).slot ?? 0;
+        const slot = (reply as typeof complete & { slot?: number }).slot ?? (method === 7 ? 1 : 0);
         frame.writeUInt32LE(++operation);
-        frame[7] = method === 7 || slot === 3 ? 4 : callbackKind;
-        frame.writeUInt32LE(base + slot, 8);
+        frame[7] = method === 7 || slot === 4 ? 4 : callbackKind;
+        frame.writeBigUInt64LE(targets[slot], 8);
         replies.set(operation, () => {
           void next().then(deliver, pending.reject);
         });
@@ -314,7 +338,6 @@ function streamGroup(callbackKind = 1) {
     send: connect(native),
   }));
 
-  const module = echo("int32", ["Events", "Progress", "Unary", "Mixed"]);
   module.signatures[0].iterator = { kind: "int32" };
   module.signatures[0].result = { kind: "void" };
   const value = { kind: "int32" } as const;
@@ -333,12 +356,12 @@ function streamGroup(callbackKind = 1) {
     result: { kind: "void" },
   };
   const group = createWorkerGroup(() => "worker");
-  const call = group.bind(module, 7);
+  const call = group.bind(module, offset);
   const events = () => call("Events", [1]) as AsyncIterableIterator<unknown>;
   const noop = () => {};
   const mixed = (tick: unknown = noop, pair: unknown = noop, optional: unknown = noop) =>
     call("Mixed", [tick, 3, pair, optional]) as AsyncIterableIterator<unknown>;
-  return { controller, native, group, stop, call, events, mixed };
+  return { controller, native, group, stop, call, events, mixed, request };
 }
 
 const item = (value: number) => ({ code: 2, data: Buffer.from([8, value]) });
@@ -505,17 +528,21 @@ test("unsubscribe while building a shared worker does not block or cancel other 
   expect((await first).done).toBe(true);
   binary.resolve("worker");
   expect(await other).toBe(42);
-  expect(native.first).not.toHaveBeenCalled();
+  expect(native.send.mock.calls.map(([method]) => method)).toEqual([1]);
 });
 test("progress argument positions include the callback while request fields skip it", async () => {
-  const { native, call } = streamGroup();
+  const { native, call, request } = streamGroup();
   const callback = () => {};
   await expect(call("Progress", [callback])).rejects.toThrow("Progress needs 2 arguments");
   await expect(call("Progress", [callback, "bad"])).rejects.toThrow("argument 2 must be int32");
   expect(native.first).not.toHaveBeenCalled();
   native.first.mockResolvedValue(complete);
   await call("Progress", [callback, 7]);
-  expect([...native.send.mock.calls[0][1]]).toEqual([16, 7]);
+  const [method, bytes] = native.send.mock.calls[0];
+  const { arg1, targets } = request(method, bytes);
+  expect(arg1).toBe(7);
+  expect(targets).toEqual([expect.any(BigInt), 0n, 0n]);
+  expect(targets[0]).toBeGreaterThan(0n);
 });
 
 const operation = (slot: number, ...body: number[]) => ({ code: 2, slot, data: Buffer.from(body) });
@@ -524,11 +551,11 @@ test("callbacks run in wire order before the next iterator value, including null
   const { native, mixed } = streamGroup();
   native.first.mockResolvedValue(operation(0));
   native.next
-    .mockResolvedValueOnce(operation(1, 8, 4, 16, 9))
-    .mockResolvedValueOnce(operation(2))
+    .mockResolvedValueOnce(operation(2, 8, 4, 16, 9))
     .mockResolvedValueOnce(operation(3))
-    .mockResolvedValueOnce(operation(2, 8, 0))
-    .mockResolvedValueOnce(operation(3, 8, 7))
+    .mockResolvedValueOnce(operation(4))
+    .mockResolvedValueOnce(operation(3, 8, 0))
+    .mockResolvedValueOnce(operation(4, 8, 7))
     .mockResolvedValueOnce(complete);
   const ready = Promise.withResolvers<void>();
   const tick = vi.fn<() => Promise<void>>(() => ready.promise);
@@ -599,8 +626,8 @@ test("return interrupts a mixed callback and prevents later outputs", async () =
 
 test("a failed callback rejects the pending iterator read once", async () => {
   const { native, mixed } = streamGroup();
-  native.first.mockResolvedValue(operation(3, 8, 1));
-  native.next.mockResolvedValue(operation(1, 8, 2, 16, 3));
+  native.first.mockResolvedValue(operation(4, 8, 1));
+  native.next.mockResolvedValue(operation(2, 8, 2, 16, 3));
   const error = new Error("callback failed");
   const iterator = mixed(undefined, () => {
     throw error;

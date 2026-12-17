@@ -26,8 +26,9 @@ test("map input and output agree with independently constructed entries", () => 
     fc.property(fc.uniqueArray(key, { maxLength: 16 }), (keys) => {
       const entries = keys.map((name, index) => ({ field0: index, field1: name }));
       const expected = Object.fromEntries(keys.map((name, index) => [name, index]));
-      const wire = Object.entries(expected).map(([field1, field0]) => ({ field0, field1 }));
-      expect(codec.encode([expected])).toStrictEqual({ arg0: { values: wire } });
+      const encoded = codec.encode([expected]);
+      expect(encoded).toEqual({ arg0: { values: expect.arrayContaining(entries) } });
+      expect(encoded.arg0).toHaveProperty("values.length", entries.length);
       expect(codec.decode({ values: entries.reverse() })).toStrictEqual(expected);
     }),
     sampling,

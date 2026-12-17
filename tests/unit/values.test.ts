@@ -225,7 +225,7 @@ test("variadic inputs distinguish omitted tails and validate each call", () => {
   expect(codec.decode(undefined)).toBeUndefined();
 });
 
-test("worker revisions compile signatures once and reject invalid values before startup", async () => {
+test("invalid calls do not reread bound descriptors or start the worker", async () => {
   let reads = 0;
   let starts = 0;
   const descriptor = {

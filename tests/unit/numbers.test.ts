@@ -17,11 +17,13 @@ test.each([
   }
 });
 test.each([go.int64, go.int])("signed bigint bounds %#", (check) => {
+  expect(check((1n << 63n) - 1n)).toBe((1n << 63n) - 1n);
   expect(check(-(1n << 63n))).toBe(-(1n << 63n));
   expect(() => check(-(1n << 63n) - 1n)).toThrow(TypeError);
   expect(() => check(1n << 63n)).toThrow(TypeError);
 });
 test.each([go.uint64, go.uint])("unsigned bigint bounds %#", (check) => {
+  expect(check(0n)).toBe(0n);
   expect(check((1n << 64n) - 1n)).toBe((1n << 64n) - 1n);
   expect(() => check(-1n)).toThrow(TypeError);
   expect(() => check(1n << 64n)).toThrow(TypeError);

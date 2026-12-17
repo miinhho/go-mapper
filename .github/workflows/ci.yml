@@ -83,6 +83,7 @@ jobs:
       matrix:
         include:
           - name: Unit and type tests
+            check_runtime_deps: true
             targets: //:unit //internal/... //:check //:types
           - name: E2E and package verification
             workers: true
@@ -117,6 +118,9 @@ jobs:
           bazelisk-cache: true
           repository-cache: true
           cache-save: ${{ github.event_name == 'push' }}
+      - name: Check runtime dependencies
+        if: matrix.check_runtime_deps
+        run: bazel build //internal/runtime:validate_deps
       # Linux sandbox actions have a private /tmp. Share only this job's dependency cache.
       - name: Prepare worker cache outside the sandbox
         if: matrix.workers

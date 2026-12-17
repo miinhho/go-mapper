@@ -1,5 +1,5 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
-load("//:go.bzl", "runtime_inputs")
+load("//:go.bzl", "runtime_inputs", "validate_runtime_deps")
 
 # The repository's go.mod resolves its local runtime replacement from runfiles.
 js_library(
@@ -9,6 +9,13 @@ js_library(
 )
 
 exports_files(["go.mod"])
+
+validate_runtime_deps(
+    name = "validate_deps",
+    go_mod = "//:go.mod",
+    manifest = "third_party/modules.txt",
+    tags = ["manual"],
+)
 
 filegroup(
     name = "sources",

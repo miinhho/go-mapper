@@ -78,8 +78,15 @@ bazel run //:update_runtime_deps
 The command uses Bazel's Go SDK to collect dependencies, rewrites their
 imports under `internal/runtime/third_party` and runs Gazelle. It replaces
 the entire generated directory, including any manual edits. Commit the
-generated files and updated imports together. Ordinary builds use the
-checked-in sources without downloading the runtime's Go dependencies.
+updated imports and generated files together, including the original
+`modules.txt` from `go mod vendor`.
+
+Linux CI checks the root `go.mod` against `third_party/modules.txt`.
+Changes to requirements or replacements can require a refresh even when
+the worker does not import the affected module. To run the same check
+locally, use `bazel build //internal/runtime:validate_deps`. If Go reports
+`inconsistent vendoring`, run `bazel run //:update_runtime_deps` instead
+of running `go mod vendor` at the repository root.
 
 ## Check your changes
 

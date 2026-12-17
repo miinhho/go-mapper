@@ -85,21 +85,28 @@ func runtimeImports(dir, module string) (map[string]bool, map[string][]byte, err
 	return imports, edits, err
 }
 
+func readPackages(path string) (map[string]bool, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+
+	packages := make(map[string]bool)
+	for line := range strings.Lines(string(data)) {
+		line = strings.TrimSpace(line)
+		if line != "" && !strings.HasPrefix(line, "#") {
+			packages[line] = true
+		}
+	}
+	return packages, nil
+}
+
 func privatize(dir, prefix string) error {
-	manifest := filepath.Join(dir, "modules.txt")
-	data, err := os.ReadFile(manifest)
+	packages, err := readPackages(filepath.Join(dir, "modules.txt"))
 	if err != nil {
 		return err
 	}
-	packages := make(map[string]bool)
-	for line := range strings.Lines(string(data)) {
-		if path := strings.TrimSpace(line); path != "" && !strings.HasPrefix(path, "#") {
-			packages[path] = true
-		}
-	}
-	if err := os.Remove(manifest); err != nil {
-		return err
-	}
+
 	return goFiles(dir, func(file string) error {
 		pkg, err := filepath.Rel(dir, filepath.Dir(file))
 		if err != nil {

@@ -64,24 +64,21 @@ func update(root, goBin string) (err error) {
 	defer func() { err = errors.Join(err, os.RemoveAll(temp)) }()
 
 	vendor := filepath.Join(temp, "vendor")
-	if len(imports) > 0 {
-		if err := collect(root, temp, goBin, imports); err != nil {
-			return err
-		}
-		if err := privatize(vendor, module+"/third_party/"); err != nil {
-			return err
-		}
+	if err := collect(root, temp, goBin, imports); err != nil {
+		return err
+	}
+	if err := privatize(vendor, module+"/third_party/"); err != nil {
+		return err
 	}
 
 	dest := filepath.Join(runtime, "third_party")
 	if err := os.RemoveAll(dest); err != nil {
 		return err
 	}
-	if len(imports) > 0 {
-		if err := os.Rename(vendor, dest); err != nil {
-			return err
-		}
+	if err := os.Rename(vendor, dest); err != nil {
+		return err
 	}
+
 	for path, data := range edits {
 		if err := os.WriteFile(path, data, 0644); err != nil {
 			return err

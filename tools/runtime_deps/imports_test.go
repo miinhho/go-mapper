@@ -62,7 +62,8 @@ import (
 
 func TestPrivateImportsPreserveData(t *testing.T) {
 	dir := t.TempDir()
-	write(t, dir, "modules.txt", "# a.org/lib v1.0.0\n## explicit\na.org/lib\nb.org/child\n")
+	const modules = "# a.org/lib v1.0.0\n## explicit\na.org/lib\n# b.org/child v1.2.0\nb.org/child\n"
+	manifest := write(t, dir, "modules.txt", modules)
 	const src = `package lib
 import (
     alias "b.org/child"
@@ -80,9 +81,10 @@ const descriptor = "b.org/child"
 		t.Fatal(err)
 	}
 	for path, want := range map[string]string{
-		file:    strings.Replace(src, "b.org/child", "private/b.org/child", 1),
-		asset:   "not Go source",
-		license: "b.org/child",
+		manifest: modules,
+		file:     strings.Replace(src, "b.org/child", "private/b.org/child", 1),
+		asset:    "not Go source",
+		license:  "b.org/child",
 	} {
 		got, err := os.ReadFile(path)
 		if err != nil {

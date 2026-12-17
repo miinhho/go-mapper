@@ -43,8 +43,11 @@ test("synchronous spawn failures release the client and preserve the shared fail
     expect(worker.start()).toBe(opening);
     await expect(opening).rejects.toMatchObject({ code: "ERR_INVALID_ARG_VALUE" });
     expect(open).toHaveBeenCalledTimes(attempt);
+    // The Go bootstrap reads a fixed-width service name for each launch.
+    expect(open.mock.calls[attempt - 1][1]).toMatch(/^gomapper-[a-f0-9]{48}$/);
     expect(client.close).toHaveBeenCalledOnce();
   }
+  expect(open.mock.calls[0][1]).not.toBe(open.mock.calls[1][1]);
   await worker.stop();
 });
 

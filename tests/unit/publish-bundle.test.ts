@@ -168,6 +168,8 @@ describe.each(["standalone", "bundle"] as const)("%s publication", (kind) => {
     expect(attempted).toBe(true);
     expect(await app()).toBe("winner");
     await mkdir(lock);
+    await expect(publish("empty")).rejects.toThrow("manual recovery");
+    expect(await readdir(lock)).toEqual([]);
     const marker = join(lock, "unknown");
     await writeFile(marker, "keep");
     await expect(publish("unknown")).rejects.toThrow("manual recovery");

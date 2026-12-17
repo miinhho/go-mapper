@@ -55,22 +55,21 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
-# The Rust staticlib includes precompiled standard library objects. Remove
-# embedded bitcode from Mach-O and COFF objects before cgo validates them.
+# The Rust staticlib includes bitcode from precompiled standard library
+# objects. The executable also needs no Rust DLL export directives.
+# Keep the original archive for the native addon.
+_BITCODE_FLAGS = "--remove-section=.llvmbc --remove-section=.llvmcmd"
+
 genrule(
     name = "iceoryx_archive",
     srcs = ["@iceoryx2//iceoryx2-ffi/c:iceoryx2-ffi-c-static-rust"],
     outs = ["libgomapper_iox.a"],
-    cmd = select({
-        "@platforms//os:macos": "$(execpath @llvm//tools:llvm-objcopy) '--remove-section=__LLVM,*' $< $@",
-        "@platforms//os:windows": "$(execpath @llvm//tools:llvm-objcopy) --remove-section=.llvmbc --remove-section=.llvmcmd $< $@",
-        "//conditions:default": "cp $< $@",
-    }),
-    tools = select({
-        "@platforms//os:macos": ["@llvm//tools:llvm-objcopy"],
-        "@platforms//os:windows": ["@llvm//tools:llvm-objcopy"],
-        "//conditions:default": [],
-    }),
+    cmd = "$(execpath @llvm//tools:llvm-objcopy) " + select({
+        "@platforms//os:macos": "'--remove-section=__LLVM,*'",
+        "@platforms//os:windows": _BITCODE_FLAGS + " --remove-section=.drectve",
+        "//conditions:default": _BITCODE_FLAGS,
+    }) + " $< $@",
+    tools = ["@llvm//tools:llvm-objcopy"],
     visibility = ["//visibility:public"],
 )
 

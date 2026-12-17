@@ -23,8 +23,9 @@ import ("os"; _ "embed")
 //go:embed message.txt
 var message string
 var suffix string
-func PID() int32 { return int32(os.Getpid()) }
-func Value() string {return "${value}"+message+label()+suffix}
+func Sample() (string, int32) {
+ return "${value}"+message+label()+suffix, int32(os.Getpid())
+}
 `;
   await put("src/api.go", api("A"));
   await put("src/message.txt", "1");
@@ -33,7 +34,7 @@ func Value() string {return "${value}"+message+label()+suffix}
     "src/main.ts",
     `import {existsSync,readFileSync,renameSync,writeFileSync} from "node:fs";
 import {setTimeout as delay} from "node:timers/promises";
-import {Value,PID} from "./api.go";
+import {Sample} from "./api.go";
 const end=Date.now()+100000;
 while(Date.now()<end && !existsSync("stop")){
  await delay(50);
@@ -41,8 +42,12 @@ while(Date.now()<end && !existsSync("stop")){
  const id=readFileSync("request","utf8");
  if(!id || existsSync(id))continue;
  let result;
- try{result={value:await Value(),pid:await PID()}}
- catch(error){result={error:String(error)}}
+ try {
+   const [value, pid] = await Sample();
+   result = { value, pid };
+ } catch (error) {
+   result = { error: String(error) };
+ }
  writeFileSync(id+".tmp",JSON.stringify(result));
  renameSync(id+".tmp",id);
 }

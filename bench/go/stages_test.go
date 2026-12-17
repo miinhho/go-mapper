@@ -10,9 +10,9 @@ import (
 	"google.golang.org/protobuf/types/dynamicpb"
 
 	"github.com/miinhho/go-mapper/bench/fixture"
-	"github.com/miinhho/go-mapper/internal/binding"
-	"github.com/miinhho/go-mapper/internal/codec"
-	"github.com/miinhho/go-mapper/internal/contract"
+	"github.com/miinhho/go-mapper/internal/runtime/binding"
+	"github.com/miinhho/go-mapper/internal/runtime/codec"
+	"github.com/miinhho/go-mapper/internal/runtime/contract"
 )
 
 func BenchmarkDirect(b *testing.B) {

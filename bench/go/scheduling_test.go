@@ -12,11 +12,10 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/miinhho/go-mapper/internal/ipc"
+	"github.com/miinhho/go-mapper/internal/runtime/ipc"
 )
 
-// With the worker's CGO include and linker flags, run:
-// go test -tags=ipcbench -run=^$ -bench=Scheduling -count=5 ./bench/go
+// The scheduling suite selects the packaged runtime with its native IPC library.
 //
 // A predecoded Add request isolates the completion handoff. An empty
 // Receive reproduces the dispatcher's last check before it would park.

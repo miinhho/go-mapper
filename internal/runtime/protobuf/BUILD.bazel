@@ -1,0 +1,39 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+_SOURCES = glob(["*.go"], exclude = ["*_test.go"])
+
+go_library(
+    name = "protobuf",
+    srcs = _SOURCES,
+    importpath = "github.com/miinhho/go-mapper/internal/runtime/protobuf",
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//internal/runtime/contract",
+        "@org_golang_google_protobuf//proto:go_default_library",
+        "@org_golang_google_protobuf//reflect/protodesc:go_default_library",
+        "@org_golang_google_protobuf//reflect/protoreflect:go_default_library",
+        "@org_golang_google_protobuf//reflect/protoregistry:go_default_library",
+        "@org_golang_google_protobuf//types/descriptorpb:go_default_library",
+        "@org_golang_google_protobuf//types/known/structpb:go_default_library",
+    ],
+)
+
+go_test(
+    name = "protobuf_test",
+    srcs = glob(["*_test.go"]),
+    embed = [":protobuf"],
+    deps = [
+        "//internal/runtime/contract",
+        "@org_golang_google_protobuf//proto:go_default_library",
+        "@org_golang_google_protobuf//reflect/protodesc:go_default_library",
+        "@org_golang_google_protobuf//reflect/protoreflect:go_default_library",
+        "@org_golang_google_protobuf//types/descriptorpb:go_default_library",
+        "@org_golang_google_protobuf//types/dynamicpb:go_default_library",
+    ],
+)
+
+filegroup(
+    name = "sources",
+    srcs = _SOURCES,
+    visibility = ["//visibility:public"],
+)

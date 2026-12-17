@@ -3448,6 +3448,11 @@
     "@@gazelle+//:extensions.bzl%go_deps": {
       "required_mod_files_v1": [
         {
+          "importpath": "github.com/fsnotify/fsnotify",
+          "sha256": "da3713c5c57d252d25520de0e6b397b033858b3aff5dddf21164abe3297c9ff9",
+          "version": "v1.9.0"
+        },
+        {
           "importpath": "golang.org/x/mod",
           "sha256": "5d7532210906b985f7a3eb81f3f1ee248aa7e7cf1e179fdd8c2b7715671e522c",
           "version": "v0.43.0"
@@ -3471,6 +3476,11 @@
           "importpath": "golang.org/x/sync",
           "sha256": "febf4fed5dc12c0de24528f7065bf071cc74a2424070194aaf24617b91066cda",
           "version": "v0.25.0"
+        },
+        {
+          "importpath": "golang.org/x/sys",
+          "sha256": "9522f4c9806d1c26586ea80fa56292929bd295865e71981927f52996c6b1c831",
+          "version": "v0.50.0"
         },
         {
           "importpath": "github.com/aymanbagabas/go-udiff",
@@ -3531,11 +3541,6 @@
           "importpath": "google.golang.org/protobuf",
           "sha256": "a75c105a852fbd8da8d8cfac09c2eab9a206cfd27ed37c973737e23f632ca96e",
           "version": "v1.36.10"
-        },
-        {
-          "importpath": "golang.org/x/sys",
-          "sha256": "9522f4c9806d1c26586ea80fa56292929bd295865e71981927f52996c6b1c831",
-          "version": "v0.50.0"
         },
         {
           "importpath": "golang.org/x/text",

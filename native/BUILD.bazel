@@ -1,4 +1,3 @@
-load("@bazel_lib//lib:copy_file.bzl", "copy_file")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:cc_static_library.bzl", "cc_static_library")
 
@@ -18,6 +17,7 @@ cc_library(
             "-pthread",
             "-lrt",
         ],
+        "@platforms//os:macos": ["-lc++"],
         "@platforms//os:windows": [
             "-ladvapi32",
             "-lbcrypt",
@@ -27,10 +27,14 @@ cc_library(
             "-luserenv",
             "-lws2_32",
             "-lwsock32",
-            # cgo links the static IPC archive with gcc, not the C++ driver.
-            "-l:libstdc++.a",
-            "-l:libgcc_eh.a",
-            "-l:libwinpthread.a",
+            # MinGW prefers import libraries by default. Select the static
+            # runtimes locally since cgo rejects GNU ld's -l:filename syntax.
+            "-Wl,--push-state",
+            "-Wl,-Bstatic",
+            "-lstdc++",
+            "-lgcc_eh",
+            "-lwinpthread",
+            "-Wl,--pop-state",
         ],
         "//conditions:default": [],
     }),
@@ -51,13 +55,67 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
-# cc_static_library collects C++ objects, but the Rust staticlib is already
-# an archive. Give it a stable name for the consumer's cgo linker.
-copy_file(
+# The Rust staticlib includes bitcode from precompiled standard library
+# objects. The executable also needs no Rust DLL export directives.
+# Keep the original archive for the native addon.
+_BITCODE_FLAGS = "--remove-section=.llvmbc --remove-section=.llvmcmd"
+
+genrule(
     name = "iceoryx_archive",
-    src = "@iceoryx2//iceoryx2-ffi/c:iceoryx2-ffi-c-static-rust",
-    out = "libgomapper_iox.a",
+    srcs = ["@iceoryx2//iceoryx2-ffi/c:iceoryx2-ffi-c-static-rust"],
+    outs = ["libgomapper_iox.a"],
+    cmd = "$(execpath @llvm//tools:llvm-objcopy) " + select({
+        "@platforms//os:macos": "'--remove-section=__LLVM,*'",
+        "@platforms//os:windows": _BITCODE_FLAGS + " --remove-section=.drectve",
+        "//conditions:default": _BITCODE_FLAGS,
+    }) + " $< $@" + select({
+        # Rust ships split debug objects, including empty COFF members that
+        # Go rejects. Use a response file for the long list of member names.
+        "@platforms//os:windows": """
+            # objcopy preserves the Bazel input's read-only attribute.
+            chmod u+w $@
+            $(execpath @llvm//tools:llvm-ar) t $@ | sed -n '/[.]dwo[[:space:]]*$$/p' > $@.debug-members
+            $(execpath @llvm//tools:llvm-ar) d $@ @$@.debug-members
+            rm $@.debug-members
+        """,
+        "//conditions:default": "",
+    }),
+    tools = ["@llvm//tools:llvm-objcopy"] + select({
+        "@platforms//os:windows": ["@llvm//tools:llvm-ar"],
+        "//conditions:default": [],
+    }),
     visibility = ["//visibility:public"],
+)
+
+# Go links with the C compiler. Linux consumers need Bazel's libc++ ABI too.
+_LLVM_RUNTIME = "@llvm//runtimes/cxxstdlib:static_stdlib_runtime_lib"
+
+_WORKER_INPUTS = [
+    "include/go_mapper/ipc.h",
+    ":gomapper_ipc",
+    ":iceoryx_archive",
+] + select({
+    "@platforms//os:linux": [_LLVM_RUNTIME],
+    "//conditions:default": [],
+})
+
+genrule(
+    name = "worker_cgo",
+    srcs = _WORKER_INPUTS + [":worker_linkopts"],
+    outs = ["runtime/ipc/link.go"],
+    cmd = "$(execpath //native/cgolink) $@ $(execpath :worker_linkopts) " +
+          "$(execpath include/go_mapper/ipc.h) $(execpath :gomapper_ipc) $(execpath :iceoryx_archive)" +
+          select({
+              "@platforms//os:linux": " $(execpaths %s)" % _LLVM_RUNTIME,
+              "//conditions:default": "",
+          }),
+    tools = ["//native/cgolink"],
+)
+
+filegroup(
+    name = "worker_files",
+    srcs = _WORKER_INPUTS + [":worker_cgo"],
+    visibility = ["//packages/go-content-mapper:__pkg__"],
 )
 
 exports_files(["include/go_mapper/ipc.h"])

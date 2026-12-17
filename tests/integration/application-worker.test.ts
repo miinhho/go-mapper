@@ -1,9 +1,28 @@
-import { mkdir, readdir, rename } from "node:fs/promises";
+import { chmod, lstat, mkdir, readdir, rename } from "node:fs/promises";
 import { join } from "node:path";
 import { build as bundle } from "esbuild";
 import { goModulePlugin } from "go-content-mapper/esbuild";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 import { consumer } from "../support/consumer.js";
+
+async function makeReadOnly(directory: string) {
+  const files = await readdir(directory, { recursive: true });
+  const modes = new Map<string, number>();
+  onTestFinished(async () => {
+    for (const [path, mode] of modes) {
+      await chmod(path, mode);
+    }
+  });
+
+  for (const file of ["", ...files]) {
+    const path = join(directory, file);
+    const entry = await lstat(path);
+    if (!entry.isSymbolicLink()) {
+      modes.set(path, entry.mode);
+      await chmod(path, entry.mode & ~0o222);
+    }
+  }
+}
 
 async function application(mode: string) {
   const project = await consumer();
@@ -22,8 +41,10 @@ func Next() int32 { return count.Add(1) }
 
   // Same package declaration and API, different import paths and implementations.
   for (const name of ["left", "right", "jobs"]) {
+    // Neither private package's parent is allowed to import the other.
+    const directory = name === "jobs" ? name : name + "/internal/api";
     await put(
-      `src/${name}/api.go`,
+      `src/${directory}/api.go`,
       `package api
 
 import (
@@ -67,10 +88,15 @@ func Crash() { os.Exit(17) }
 }
 
 test.each(["prebuilt", "esbuild"])(
-  "%s groups packages and isolates only the configured worker",
+  "%s groups unrelated internal packages and isolates only the configured worker",
   async (mode) => {
     const { directory, put, read, compile, start } = await application(mode);
     const prebuilt = mode === "prebuilt";
+    // The installed CLI must build without modifying its bundled runtime.
+    if (prebuilt && process.platform !== "win32") {
+      await makeReadOnly(join(directory, "node_modules/go-content-mapper"));
+    }
+
     const output = join(directory, "dist");
     const deploy = join(directory, "deploy");
     await mkdir(deploy);
@@ -84,8 +110,8 @@ test.each(["prebuilt", "esbuild"])(
 
     await put(
       "src/main.ts",
-      `import * as left from "./left/api.go";
-import * as right from "./right/api.go";
+      `import * as left from "./left/internal/api/api.go";
+import * as right from "./right/internal/api/api.go";
 import * as jobs from "./jobs/api.go";
 
 const pids = [await left.PID(), await right.PID(), await jobs.PID()];
@@ -141,8 +167,8 @@ test.each(["prebuilt", "esbuild"])("%s bindings survive repeated beforeExit even
   const { put, compile, start } = await application(mode);
   await put(
     "src/main.ts",
-    `import { PID as left } from "./left/api.go";
-import { PID as right } from "./right/api.go";
+    `import { PID as left } from "./left/internal/api/api.go";
+import { PID as right } from "./right/internal/api/api.go";
 
 async function sample() {
   const calls = Array.from({ length: 32 }, (_, i) => i % 2 ? left() : right());

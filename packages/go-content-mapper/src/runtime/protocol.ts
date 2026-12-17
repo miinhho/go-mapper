@@ -1,4 +1,4 @@
-// Reverse channel contract shared with internal/protocol. The high byte of
+// Reverse channel contract shared with internal/runtime/protocol. The high byte of
 // the first little-endian word is the operation kind or reply status.
 export const Kind = {
   Invoke: 1,

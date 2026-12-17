@@ -5,7 +5,6 @@ import type { Metafile, Plugin, PluginBuild } from "esbuild";
 import { WorkerBuild, prebuiltSource } from "../build/workers.js";
 import { projectSettings } from "../build/settings.js";
 import { moduleSource } from "../compiler/module-source.js";
-import { buildWatchInputs } from "../compiler/sources.js";
 import { executable } from "../compiler/workspace.js";
 import { nativeDirectory } from "../platform/platform.js";
 import { digest } from "../prebuilt.js";
@@ -156,7 +155,7 @@ async function plan(plugin: PluginBuild) {
 function loadGo(path: string, workers: WorkerBuild) {
   const { revision, id, offset } = workers.binding(path);
   const { module } = revision;
-  const watched = buildWatchInputs(revision.file, module.dependencies);
+  const watched = { watchFiles: [...module.watchFiles], watchDirs: module.watchDirs };
   if (workers.settings.manifest) {
     watched.watchFiles.push(workers.settings.manifest);
   }

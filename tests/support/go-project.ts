@@ -1,11 +1,12 @@
 import { mkdir, mkdtemp, readFile, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import { onTestFinished } from "vitest";
 import { root } from "./process.js";
 
-export async function goProject({ lifecycle = false, sibling = false } = {}) {
+export { waitUntil } from "../fixtures/lifecycle/wait.js";
+
+export async function goProject({ lifecycle = false, reload = false, sibling = false } = {}) {
   // A shared go.mod can change mid-build when another fixture starts.
   const workspace = await mkdtemp(join(process.env.TEST_TMPDIR ?? tmpdir(), "mapper-project-"));
   const modules = join(workspace, "node_modules");
@@ -15,9 +16,11 @@ export async function goProject({ lifecycle = false, sibling = false } = {}) {
     await rm(workspace, { recursive: true, force: true, maxRetries: 4 });
   });
 
-  for (const file of ["package.json", "tsconfig.json", "go.mod", "go.sum"]) {
+  for (const file of ["package.json", "tsconfig.json"]) {
     await writeFile(join(workspace, file), await readFile(join(root, file)));
   }
+  const modulePath = "example.org/project";
+  await writeFile(join(workspace, "go.mod"), `module ${modulePath}\n\ngo 1.26.0\n`);
 
   await mkdir(join(workspace, "tests"));
   const directory = await mkdtemp(join(workspace, "tests", "fixture-"));
@@ -49,6 +52,9 @@ export async function goProject({ lifecycle = false, sibling = false } = {}) {
   await put(app + "entry.ts", entry);
   await put(go + "api.go", api);
   await put(go + "helper.go", helper());
+  if (lifecycle || reload) {
+    await put("wait.ts", await readFile(join(fixture, "wait.ts"), "utf8"));
+  }
   if (lifecycle) {
     await put("run.ts", await readFile(join(fixture, "run.ts"), "utf8"));
   }
@@ -59,24 +65,9 @@ export async function goProject({ lifecycle = false, sibling = false } = {}) {
     go,
     entry,
     alias,
-    importPath: "github.com/miinhho/go-mapper/tests/" + basename(directory),
+    importPath: modulePath + "/tests/" + basename(directory),
     put,
     api,
     helper,
   };
-}
-
-export async function waitUntil(
-  check: () => boolean | Promise<boolean>,
-  description: string,
-  timeout = 40_000,
-) {
-  const deadline = Date.now() + timeout;
-  while (Date.now() < deadline) {
-    if (await check()) {
-      return;
-    }
-    await delay(50);
-  }
-  throw new Error(`Timed out waiting for ${description}`);
 }

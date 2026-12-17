@@ -7,7 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/miinhho/go-mapper/internal/contract"
+	"github.com/miinhho/go-mapper/internal/runtime/contract"
 )
 
 func (w *typeWalk) structType(typ *types.Struct, qualify types.Qualifier) (mappedType, error) {

@@ -10,24 +10,26 @@ allow:
   deepScan: false
 
 vendors:
+  fsnotify: { in: "github.com/fsnotify/fsnotify" }
   tools: { in: ["golang.org/x/tools/**", "golang.org/x/mod/**"] }
   protobuf: { in: "google.golang.org/protobuf/**" }
   cgo: { in: "C" }
 
 components:
+  cgolink: { in: native/cgolink }
   starter: { in: template/basic }
   command: { in: cmd/analyze }
   mapper: { in: internal/mapper }
   workergen: { in: internal/workergen }
-  contract: { in: internal/contract }
+  contract: { in: internal/runtime/contract }
   analyzer: { in: internal/analyzer }
   typescript: { in: internal/typescript }
-  schema: { in: internal/protobuf }
-  codec: { in: internal/codec }
-  binding: { in: internal/binding }
-  protocol: { in: internal/protocol }
-  ipc: { in: internal/ipc }
-  worker: { in: internal/worker }
+  schema: { in: internal/runtime/protobuf }
+  codec: { in: internal/runtime/codec }
+  binding: { in: internal/runtime/binding }
+  protocol: { in: internal/runtime/protocol }
+  ipc: { in: internal/runtime/ipc }
+  worker: { in: internal/runtime/worker }
 
 deps:
   command:
@@ -39,7 +41,7 @@ deps:
     canUse: [tools]
   analyzer:
     mayDependOn: [contract]
-    canUse: [tools]
+    canUse: [tools, fsnotify]
   typescript:
     mayDependOn: [analyzer, contract]
   schema:

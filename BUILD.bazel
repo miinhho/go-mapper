@@ -21,30 +21,10 @@ exports_files([
     "go.sum",
 ])
 
-filegroup(
-    name = "go_sources",
-    srcs = [
-        "go.mod",
-        "go.sum",
-        "//cmd/analyze:sources",
-        "//internal/analyzer:sources",
-        "//internal/binding:sources",
-        "//internal/codec:sources",
-        "//internal/contract:sources",
-        "//internal/ipc:sources",
-        "//internal/mapper:sources",
-        "//internal/protobuf:sources",
-        "//internal/protocol:sources",
-        "//internal/typescript:sources",
-        "//internal/worker:sources",
-        "//internal/workergen:sources",
-    ],
-    visibility = ["//packages/go-content-mapper:__pkg__"],
-)
-
 js_library(
     name = "project_files",
     srcs = ["go.mod", "go.sum", "package.json", "tsconfig.json"],
+    deps = ["//internal/runtime:module_files"],
 )
 
 js_library(
@@ -99,7 +79,7 @@ _RUNTIME = [
     ":project_files",
     ":node_modules",
     "//packages/go-content-mapper:compile",
-    "//packages/go-content-mapper:go_sources",
+    "//packages/go-content-mapper:go_runtime",
     "//packages/go-content-mapper:runtime_files",
     "//packages/go-content-mapper:manifest",
     "//packages/go-content-mapper:node_modules",

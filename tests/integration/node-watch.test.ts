@@ -17,7 +17,7 @@ function stopped(pid: number) {
 }
 
 test("Node watch serves Go revisions and recovers from a broken sibling in an installed package", async () => {
-  const { directory, put, read, mod } = await consumer();
+  const { directory, put, read } = await consumer();
   const api = (value: string) => `package labels
 import ("os"; _ "embed")
 //go:embed message.txt
@@ -67,8 +67,14 @@ writeFileSync("done","");`,
     await waitUntil(() => existsSync(join(directory, name)), name);
     return JSON.parse(await read(name)) as { error?: string; value?: string; pid?: number };
   };
-  const value = async (expected: string) => {
-    const result = await request();
+  const value = async (expected: string, previous?: number) => {
+    let result = await request();
+    if (previous !== undefined && result.pid === previous) {
+      await waitUntil(async () => {
+        result = await request();
+        return result.pid !== previous;
+      }, "worker replacement for " + expected);
+    }
     expect(result.value, result.error).toBe(expected);
     if (typeof result.pid !== "number" || result.pid <= 0) {
       throw new Error("Missing worker PID");
@@ -76,7 +82,7 @@ writeFileSync("done","");`,
     return result.pid;
   };
   const restart = async (old: number, expected: string) => {
-    const next = await value(expected);
+    const next = await value(expected, old);
     expect(next).not.toBe(old);
     await waitUntil(() => stopped(old), "retired worker", 5000);
     return next;
@@ -85,7 +91,14 @@ writeFileSync("done","");`,
   try {
     pid = await value("A1x");
     await put("src/helper.go", "package labels\nfunc label(\n");
-    expect((await request()).error).toContain("helper.go");
+    await waitUntil(async () => {
+      const result = await request();
+      if (result.pid === pid) {
+        return false;
+      }
+      expect(result.error).toContain("helper.go");
+      return true;
+    }, "invalid sibling diagnostic");
     await put("src/helper.go", 'package labels\nfunc label() string {return "y"}\n');
     pid = await restart(pid, "A1y");
     await put("src/extra.go", 'package labels\nfunc init(){suffix="!"}\n');
@@ -93,8 +106,6 @@ writeFileSync("done","");`,
     await rm(join(directory, "src/extra.go"));
     pid = await restart(pid, "A1y");
     await put("src/message.txt", "2");
-    pid = await restart(pid, "A2y");
-    await put("go.mod", mod + "\n// edit\n");
     pid = await restart(pid, "A2y");
     await put("src/api.go", api("B"));
     pid = await restart(pid, "B2y");

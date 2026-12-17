@@ -11,8 +11,8 @@ go_library(
     visibility = ["//:__subpackages__"],
     deps = [
         "//internal/analyzer",
-        "//internal/contract",
-        "//internal/protobuf",
+        "//internal/runtime/contract",
+        "//internal/runtime/protobuf",
         "@org_golang_x_mod//modfile:go_default_library",
     ],
 )

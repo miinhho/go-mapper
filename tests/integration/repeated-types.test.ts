@@ -15,7 +15,7 @@ function repeated(levels: number) {
   return lines.join("\n");
 }
 
-test("reuses repeated structures in the generated worker and descriptor", async () => {
+test("reuses repeated structures in the runtime descriptor", async () => {
   const content = repeated(11);
   expect(analyze(file, { content }).text).toContain(
     'function Echo(x: import("./digest.go").T11): globalThis.Promise<T11>',
@@ -23,7 +23,6 @@ test("reuses repeated structures in the generated worker and descriptor", async 
   const smaller = analyze(file, { content: repeated(6), runtime: true });
   const runtime = analyze(file, { content, runtime: true });
   expect(runtime.names).toContain("Echo");
-  expect(runtime.worker.length).toBeLessThan(2 * smaller.worker.length);
   expect(runtime.schema.length).toBeLessThan(2 * smaller.schema.length);
   expect(Buffer.byteLength(JSON.stringify(runtime))).toBeLessThan(1024 * 1024);
 

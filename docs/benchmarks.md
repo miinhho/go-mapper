@@ -45,7 +45,7 @@ Replace `integration` in the command with the suite that fits your question.
 | ------------- | --------------------------------------------------------------------------------------------------- |
 | `integration` | Startup, calls with different payloads, concurrent calls, idle wakeups and client stages            |
 | `go`          | Go functions, bindings, codecs and Protobuf operations                                              |
-| `ts`          | TypeScript conversion, validation and file checks                                                   |
+| `ts`          | TypeScript encoding, decoding and validation                                                        |
 | `scheduling`  | A predecoded Go call with different dispatcher scheduling choices                                   |
 | `groups`      | Shared and isolated workers, including process count, startup, deployment size and Linux memory use |
 | `ipc`         | Node calls to C++ and Go workers with identical serialized inputs                                   |

@@ -16,8 +16,9 @@ console.log(message);
 
 ## Try it
 
-For local development, use Node.js 24.13.1 or later, Go 1.26 or later
-with cgo support, and a C compiler. Copy the contents of the
+Use Linux x64 (glibc), macOS arm64 or Windows x64. Local development
+requires Node.js 24.13.1 or later, Go 1.26 or later with cgo support,
+and a C compiler. Copy the contents of the
 [basic template](template/basic/) into a new directory. From that directory,
 install the dependencies, check the types and run the example.
 

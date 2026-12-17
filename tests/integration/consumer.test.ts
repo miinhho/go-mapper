@@ -1,5 +1,3 @@
-import { rename } from "node:fs/promises";
-import { join } from "node:path";
 import { expect, test } from "vitest";
 import { consumer } from "../support/consumer.js";
 
@@ -18,8 +16,8 @@ console.log(Object.keys(runtime).join(","));`,
   expect(run(["src/api.ts"])).toBe("bindPrebuilt");
 });
 
-test("the packed mapper uses the native analyzer and falls back on other hosts", async () => {
-  const { directory, put, tsc } = await consumer();
+test("the packed mapper type checks Go return values", async () => {
+  const { put, tsc } = await consumer();
   await put("src/api.go", "package api\nfunc Value() int32 { return 42 }\n");
   await put(
     "src/main.ts",
@@ -28,15 +26,7 @@ const n: number = await Value();
 // @ts-expect-error A missing return type must not silently become any.
 const invalid: string = await Value();`,
   );
-  const checkedFiles = () => tsc("--noEmit", "--listFiles").replaceAll("\\", "/");
-  const tools = join(directory, "node_modules/go-content-mapper/dist/go");
-  const source = join(tools, "cmd");
-  const host = join(tools, "bin");
-  await rename(source, source + "-hidden");
-  expect(checkedFiles()).toContain("/src/main.ts");
-  await rename(source + "-hidden", source);
-  await rename(host, host + "-hidden");
-  expect(checkedFiles()).toContain("/src/main.ts");
+  expect(tsc("--noEmit", "--listFiles").replaceAll("\\", "/")).toContain("/src/main.ts");
 });
 
 test("a packed mapper runs outside the checkout with replacements and a Go workspace", async () => {

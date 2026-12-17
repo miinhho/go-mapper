@@ -4,7 +4,6 @@ import { build as bundle } from "esbuild";
 import { goModulePlugin } from "go-content-mapper/esbuild";
 import { expect, test } from "vitest";
 import { consumer } from "../support/consumer.js";
-import { runNode } from "../support/process.js";
 
 test("a typed constant can identify a record in a streamed map", async () => {
   const { put, tsc, dev } = await consumer();
@@ -112,8 +111,8 @@ const Unknown = 1i
   }
 });
 
-test("a single worker rejects constants changed by its own module requirements", async () => {
-  const { directory, mod, put } = await consumer();
+test("analyzer dependencies do not change the consumer’s selected module version", async () => {
+  const { dev, mod, put } = await consumer();
   await put(
     "go.mod",
     mod +
@@ -139,9 +138,7 @@ func Read() string { return Version }
     `import assert from "node:assert/strict";
 import { Version, Read } from "./api.go";
 assert.equal(Version, "original");
-await Read();`,
+console.log(await Read());`,
   );
-  const result = runNode(["--import", "go-content-mapper/register", "src/main.ts"], { cwd: directory });
-  expect(result.status).not.toBe(0);
-  expect(result.stderr).toContain("constant exports changed for example.org/service/src");
+  expect(dev()).toBe("original");
 });

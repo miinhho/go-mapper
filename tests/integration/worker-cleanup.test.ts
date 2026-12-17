@@ -130,73 +130,58 @@ assert.notEqual(await PID(), Number(pid));
   expect(result.status, result.stdout + result.stderr).toBe(0);
 });
 
-test("a corrupt schema in the generated worker reports a binding failure", async () => {
-  const { directory } = await goProject();
-  const revision = analyzeRevision(join(directory, "api.go"));
-  const { module } = revision;
-  module.worker = module.worker.replace(module.schema, "invalid-schema");
-  const artifact = await buildWorker(revision);
-  const worker = createWorker(() => artifact.binary, module);
-  try {
-    await expect(worker.call("PID", [])).rejects.toMatchObject({
-      code: "GM_BINDINGS",
-      stage: "bindings",
-      message: expect.stringMatching(/rebuild/i),
-    });
-  } finally {
-    await worker.stop();
-    await artifact.remove();
-  }
-});
-
 test.each([
-  { code: "GM_IPC_OPEN", message: /shared memory permissions/i },
-  { code: "GM_SHM_FULL", message: /shared memory.*capacity/i },
-])("concurrent callers share $code during startup and retry after cleanup", async ({ code, message }) => {
-  const { directory } = await goProject();
-  const revision = analyzeRevision(join(directory, "api.go"));
-  const artifact = await buildWorker(revision);
-  onTestFinished(() => artifact.remove());
+  { code: "GM_BINDINGS", stage: "bindings", message: /rebuild/i },
+  { code: "GM_IPC_OPEN", stage: "ipc.open", message: /shared memory permissions/i },
+  { code: "GM_SHM_FULL", stage: "ipc.open", message: /shared memory.*capacity/i },
+])(
+  "concurrent callers share $code during startup and retry after cleanup",
+  async ({ code, stage, message }) => {
+    const { directory } = await goProject();
+    const revision = analyzeRevision(join(directory, "api.go"));
+    const artifact = await buildWorker(revision);
+    onTestFinished(() => artifact.remove());
 
-  const worker = createWorker(() => artifact.binary, revision.module);
-  onTestFinished(() => worker.stop());
+    const worker = createWorker(() => artifact.binary, revision.module);
+    onTestFinished(() => worker.stop());
 
-  const open = control.openControl;
-  using channel = vi
-    .spyOn(control, "openControl")
-    .mockImplementationOnce((child, service, concurrency, controller) => {
-      if (code === "GM_IPC_OPEN") {
-        // Corrupt only the child's copy after Node has opened a valid service.
-        return open(child, "\0" + service.slice(1), concurrency, controller);
-      }
+    const open = control.openControl;
+    using channel = vi
+      .spyOn(control, "openControl")
+      .mockImplementationOnce((child, service, concurrency, controller) => {
+        if (code === "GM_IPC_OPEN") {
+          // Corrupt only the child's copy after Node has opened a valid service.
+          return open(child, "\0" + service.slice(1), concurrency, controller);
+        }
 
-      // Inject the worker's sharedMemoryFull status without filling /dev/shm.
-      const pipe = open(child, service, concurrency, controller);
-      pipe?.emit("data", Buffer.of(3));
-      return pipe;
+        // Exercise startup status handling without corrupting packaged code or filling /dev/shm.
+        const pipe = open(child, service, concurrency, controller);
+        pipe?.emit("data", Buffer.of(code === "GM_BINDINGS" ? 1 : 3));
+        return pipe;
+      });
+
+    const calls = () => [worker.call("PID", []), worker.call("PID", [])];
+    const results = await Promise.allSettled(calls());
+    const failures = results.filter((result) => result.status === "rejected");
+    expect(failures).toHaveLength(2);
+    expect(failures[0].reason).toBe(failures[1].reason);
+    expect(failures[0].reason).toMatchObject({
+      code,
+      stage,
+      message: expect.stringMatching(message),
     });
 
-  const calls = () => [worker.call("PID", []), worker.call("PID", [])];
-  const results = await Promise.allSettled(calls());
-  const failures = results.filter((result) => result.status === "rejected");
-  expect(failures).toHaveLength(2);
-  expect(failures[0].reason).toBe(failures[1].reason);
-  expect(failures[0].reason).toMatchObject({
-    code,
-    stage: "ipc.open",
-    message: expect.stringMatching(message),
-  });
+    const [child, service] = channel.mock.calls[0];
+    const pid = Number(child.pid);
+    expect(pid).toBeGreaterThan(0);
+    expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: "ESRCH" }));
 
-  const [child, service] = channel.mock.calls[0];
-  const pid = Number(child.pid);
-  expect(pid).toBeGreaterThan(0);
-  expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: "ESRCH" }));
-
-  const [first, second] = await Promise.all(calls());
-  expect(first).toBe(second);
-  expect(channel).toHaveBeenCalledTimes(2);
-  expect(channel.mock.calls[1][1]).not.toBe(service);
-});
+    const [first, second] = await Promise.all(calls());
+    expect(first).toBe(second);
+    expect(channel).toHaveBeenCalledTimes(2);
+    expect(channel.mock.calls[1][1]).not.toBe(service);
+  },
+);
 
 test("Go initializers see stdin EOF and no mapper arguments or environment overrides", async () => {
   const { directory, put } = await goProject();

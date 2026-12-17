@@ -13,9 +13,8 @@ func ServeEditor(input io.Reader, output io.Writer) error {
 	var session analyzer.Loader
 	for {
 		var req struct {
-			File     string
-			Content  *string
-			Revision string
+			File    string
+			Content *string
 		}
 		if err := decoder.Decode(&req); err != nil {
 			if errors.Is(err, io.EOF) {
@@ -23,7 +22,7 @@ func ServeEditor(input io.Reader, output io.Writer) error {
 			}
 			return err
 		}
-		result, err := analyze(&session, request{File: req.File, Content: req.Content}, req.Revision)
+		result, err := declarations(&session, req.File, req.Content)
 		if err != nil {
 			result = map[string]string{"error": err.Error()}
 		}

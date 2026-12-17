@@ -35,14 +35,26 @@ ts_project(
 )
 
 copy_to_directory(
-    name = "go_sources",
+    name = "go_runtime",
     srcs = [
-        "//:go_sources",
         "//cmd/analyze",
+        "//internal/runtime:sources",
+        "//native:worker_files",
     ],
+    include_external_repositories = ["llvm*"],
     out = "dist/go",
-    replace_prefixes = {"cmd/analyze/analyze_/analyze": "bin/analyzer"},
-    root_paths = [""],
+    replace_prefixes = {
+        "cmd/analyze/analyze_/analyze": "bin/analyzer",
+        "include": "runtime/ipc/include",
+        "lib": "runtime/ipc/lib",
+    },
+    root_paths = [
+        "",
+        "internal",
+        "native",
+        "libcxx",
+        "libcxxabi",
+    ],
     visibility = ["//visibility:public"],
 )
 
@@ -51,7 +63,7 @@ npm_package(
     srcs = [
         "package.json",
         ":compile",
-        ":go_sources",
+        ":go_runtime",
         ":runtime_files",
     ],
     visibility = ["//visibility:public"],
@@ -73,24 +85,8 @@ exports_files(["package.json"])
 
 copy_to_directory(
     name = "runtime_files",
-    srcs = [
-        "//native:gomapper_ipc",
-        "//native:iceoryx_archive",
-        "//native:worker_linkopts",
-        "//native:include/go_mapper/ipc.h",
-        "//native/bindings/node:mapper",
-    ] + select({
-        # Linux users link with gcc, which does not supply Bazel's libc++ ABI.
-        "@platforms//os:linux": ["@llvm//runtimes/cxxstdlib:static_stdlib_runtime_lib"],
-        "//conditions:default": [],
-    }),
-    include_external_repositories = ["llvm*"],
+    srcs = ["//native/bindings/node:mapper"],
     out = "dist/native",
-    root_paths = [
-        "native",
-        "native/bindings/node",
-        "libcxx",
-        "libcxxabi",
-    ],
+    root_paths = ["native/bindings/node"],
     visibility = ["//visibility:public"],
 )

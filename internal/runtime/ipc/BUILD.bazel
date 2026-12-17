@@ -1,0 +1,26 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+_SOURCES = glob(["*.go"], exclude = ["*_test.go"])
+
+go_library(
+    name = "ipc",
+    srcs = _SOURCES,
+    cdeps = ["//native:ipc"],
+    cgo = True,
+    importpath = "github.com/miinhho/go-mapper/internal/runtime/ipc",
+    visibility = ["//:__subpackages__"],
+    deps = ["//internal/runtime/protocol"],
+)
+
+go_test(
+    name = "ipc_test",
+    srcs = ["bus_test.go"],
+    embed = [":ipc"],
+    deps = ["//internal/runtime/protocol"],
+)
+
+filegroup(
+    name = "sources",
+    srcs = _SOURCES,
+    visibility = ["//visibility:public"],
+)

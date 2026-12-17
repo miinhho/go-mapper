@@ -12,8 +12,8 @@ import (
 	"text/template"
 
 	"github.com/miinhho/go-mapper/internal/analyzer"
-	"github.com/miinhho/go-mapper/internal/contract"
-	"github.com/miinhho/go-mapper/internal/protobuf"
+	"github.com/miinhho/go-mapper/internal/runtime/contract"
+	"github.com/miinhho/go-mapper/internal/runtime/protobuf"
 )
 
 //go:embed worker.go.tmpl
@@ -29,8 +29,6 @@ type Module struct {
 	Unsupported    []analyzer.Unsupported `json:"unsupported,omitempty"`
 	Signatures     []contract.Signature   `json:"signatures"`
 	Package        string                 `json:"package"`
-	Workspace      string                 `json:"workspace"`
-	Worker         string                 `json:"worker"`
 	Schema         string                 `json:"schema"`
 	Dependencies   analyzer.Dependencies  `json:"dependencies"`
 }
@@ -91,19 +89,20 @@ func analyze(pkg *analyzer.Package, file *ast.File) (Module, []contract.Value, e
 }
 
 type target struct {
+	Import    string
 	Package   string
 	Functions []contract.Signature
 	Structs   []contract.Value
 	Schema    string
 }
 
-func render(prefix string, targets []target) (string, error) {
+func render(runtimeModule string, targets []target) (string, error) {
 	var worker bytes.Buffer
 	data := struct {
-		Prefix       string
+		Runtime      string
 		Targets      []target
 		HasFunctions bool
-	}{prefix, targets, slices.ContainsFunc(targets, func(t target) bool { return len(t.Functions) > 0 })}
+	}{runtimeModule, targets, slices.ContainsFunc(targets, func(t target) bool { return len(t.Functions) > 0 })}
 	if err := workerTemplate.Execute(&worker, data); err != nil {
 		return "", err
 	}
@@ -111,18 +110,7 @@ func render(prefix string, targets []target) (string, error) {
 }
 
 func Build(pkg *analyzer.Package, file *ast.File, dependencies analyzer.Dependencies) (Module, error) {
-	result, structs, err := analyze(pkg, file)
-	if err != nil {
-		return Module{}, err
-	}
+	result, _, err := analyze(pkg, file)
 	result.Dependencies = dependencies
-	result.Worker, err = render(pkg.PkgPath, []target{{pkg.PkgPath, result.Signatures, structs, result.Schema}})
-	if err != nil {
-		return Module{}, err
-	}
-	result.Workspace, err = workerWorkspace(pkg.Dir)
-	if err != nil {
-		return Module{}, err
-	}
-	return result, nil
+	return result, err
 }

@@ -1,14 +1,18 @@
 import { join } from "node:path";
 import { context } from "esbuild";
 import { goModulePlugin } from "go-content-mapper/esbuild";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
+import { bind, closeWorkers } from "../../packages/go-content-mapper/dist/adapters/node/binding.js";
+import * as watcher from "../../packages/go-content-mapper/dist/adapters/node/watch.js";
 import { projectSettings } from "../../packages/go-content-mapper/dist/build/settings.js";
 import { WorkerBuild } from "../../packages/go-content-mapper/dist/build/workers.js";
+import { analyzeRevision } from "../../packages/go-content-mapper/dist/compiler/analyze.js";
+import * as compiler from "../../packages/go-content-mapper/dist/compiler/worker-build.js";
 import { goProject } from "../support/go-project.js";
 import { runNode } from "../support/process.js";
 
 test.each([false, true])("rejects stale imported constants after a Go edit (sibling %s)", async (sibling) => {
-  const { directory, put } = await goProject();
+  const { directory, put } = await goProject({ reload: true });
   const source = "package fixture\nconst Version = 1\n";
   await put("helper.go", "package fixture\n");
   const reader = "func Current() int32 { return Version }\n";
@@ -23,12 +27,21 @@ test.each([false, true])("rejects stale imported constants after a Go edit (sibl
 import { readFileSync, writeFileSync } from "node:fs";
 import { Version } from "${file}";
 import { Current } from "./api.go";
+import { waitUntil } from "./wait.ts";
 
 assert.equal(await Current(), Version);
 const path = new URL("${file}", import.meta.url);
 const old = readFileSync(path, "utf8");
 writeFileSync(path, old.replace("Version = 1", "Version = 2"));
-await assert.rejects(Current(), /Go constants changed.*Restart Node/);
+await waitUntil(async () => {
+  try {
+    assert.equal(await Current(), Version);
+    return false;
+  } catch (error) {
+    assert.match(String(error), /Go constants changed.*Restart Node/);
+    return true;
+  }
+}, "changed Go constants");
 writeFileSync(path, old + "\\n");
 assert.equal(await Current(), Version);
 `,
@@ -37,7 +50,7 @@ assert.equal(await Current(), Version);
   expect(result.status, result.stdout + result.stderr).toBe(0);
 });
 
-test("rejects a cold worker built from changed Go sources and recovers on the next call", async () => {
+test("a cold call retries against the latest signature after an edit", async () => {
   const { directory, put } = await goProject();
   await put("api.go", "package fixture\nfunc Value() int32 { return 42 }\n");
   await put("helper.go", "package fixture\n");
@@ -50,12 +63,66 @@ import { Value } from "./api.go";
 const pending = Value();
 writeFileSync(new URL("./api.go", import.meta.url),
   "package fixture\\nfunc Value() int64 { return 4294967297 }\\n");
-await assert.rejects(pending.then((value) => assert.fail("unexpected value " + value)), /Go sources changed/);
+assert.equal(await pending, 4294967297n);
 assert.equal(await Value(), 4294967297n);
 `,
   );
   const result = runNode(["--import", "go-content-mapper/register", join(directory, "entry.ts")]);
   expect(result.status, result.stdout + result.stderr).toBe(0);
+});
+
+test("an edit retires in-flight calls gracefully and concurrent callers share one lazy build", async () => {
+  const { directory, put, helper } = await goProject();
+  const path = join(directory, "hold.go");
+  await put(
+    "hold.go",
+    `package fixture
+
+func Hold(entered func()) int32 {
+  entered()
+  return Value()
+}
+
+func Current() int32 { return Value() }
+`,
+  );
+
+  // Observe real invalidation before submitting any replacement calls.
+  const invalidated = Promise.withResolvers<void>();
+  const watch = watcher.watchRevision;
+  using registration = vi.spyOn(watcher, "watchRevision").mockImplementationOnce((revision, notify) =>
+    watch(revision, () => {
+      notify();
+      invalidated.resolve();
+    }),
+  );
+  using build = vi.spyOn(compiler, "buildWorker");
+  const { module, stamp } = analyzeRevision(path);
+  const call = bind({ path, module, stamp });
+  onTestFinished(closeWorkers);
+
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  onTestFinished(() => release.resolve());
+  const pending = call("Hold", [
+    () => {
+      entered.resolve();
+      return release.promise;
+    },
+  ]);
+  await Promise.race([entered.promise, pending]);
+  expect(registration).toHaveBeenCalledOnce();
+
+  await put("helper.go", helper().replace("return 30", "return 42"));
+  await invalidated.promise;
+  expect(build).toHaveBeenCalledOnce();
+
+  const updated = await Promise.all([call("Current", []), call("Current", [])]);
+  expect(updated).toEqual([42, 42]);
+  expect(build).toHaveBeenCalledTimes(2);
+
+  release.resolve();
+  await expect(pending).resolves.toBe(30);
 });
 
 test("a new Go source invalidates both pending bindings and worker compilation", async () => {
@@ -67,7 +134,7 @@ test("a new Go source invalidates both pending bindings and worker compilation",
 
   await put("extra.go", "package fixture\nfunc Extra() int32 { return 1 }\n");
   expect(() => build.binding(file)).toThrow("Go sources changed between imports");
-  await expect(build.compile(id)).rejects.toThrow("Go sources changed while building");
+  await expect(build.compile(id)).rejects.toThrow("sources changed while building");
 
   const fresh = new WorkerBuild(settings, [file]);
   expect(fresh.binding(file).revision.module.signatures.map(({ name }) => name)).toContain("Extra");
@@ -112,7 +179,7 @@ test("rejects mixed sibling revisions and shares one worker on a stable rebuild"
   });
   try {
     await expect(builder.rebuild().then(() => undefined)).rejects.toThrow(
-      /Go sources changed between imports/,
+      /Go sources changed (between imports|while building)/,
     );
     const result = await builder.rebuild();
     expect(result.outputFiles.filter((file) => /[/\\]worker-/.test(file.path))).toHaveLength(1);

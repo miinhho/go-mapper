@@ -52,7 +52,7 @@ jobs:
             ${{ steps.paths.outputs.pnpm }}
             ${{ steps.paths.outputs.build }}
             ${{ steps.paths.outputs.modules }}
-          key: lint-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum', 'go.mod', 'package.json', 'pnpm-lock.yaml') }}
+          key: lint-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum', 'go.mod', 'internal/runtime/go.sum', 'internal/runtime/go.mod', 'package.json', 'pnpm-lock.yaml') }}
       - name: Install locked workspace dependencies
         run: pnpm install --frozen-lockfile
       - name: Check TypeScript formatting
@@ -62,7 +62,9 @@ jobs:
       - name: Check type-aware rules in the TypeScript library
         run: pnpm exec oxlint --type-aware -c .oxlintrc.typed.json --deny-warnings packages/go-content-mapper/src
       - name: Lint Go
-        run: golangci-lint run
+        run: |
+          golangci-lint run
+          (cd internal/runtime && golangci-lint run)
       - name: Check Go architecture
         run: go run github.com/fe3dback/go-arch-lint@v1.19.3 check
       - name: Save lint dependencies on main
@@ -92,7 +94,7 @@ jobs:
               --test_env=npm_config_cache="$RUNNER_TEMP/worker-cache/npm"
               //:e2e //tools/release:verify
           - name: Go race detector
-            targets: --@rules_go//go/config:race //internal/binding:binding_test //internal/codec:codec_test //internal/worker:worker_test
+            targets: --@rules_go//go/config:race //internal/runtime/binding:binding_test //internal/runtime/codec:codec_test //internal/runtimecheck:codec_test //internal/runtime/worker:worker_test
     steps:
       - name: Check out sources
         uses: actions/checkout@v6
@@ -128,7 +130,7 @@ jobs:
             ${{ runner.temp }}/worker-cache/build
             ${{ runner.temp }}/worker-cache/modules
             ${{ runner.temp }}/worker-cache/npm/_cacache
-          key: worker-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum', 'pnpm-lock.yaml', 'packages/go-content-mapper/package.json') }}
+          key: worker-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum', 'internal/runtime/go.mod', 'internal/runtime/go.sum', 'pnpm-lock.yaml', 'packages/go-content-mapper/package.json') }}
       - name: Run ${{ matrix.name }} with Bazel
         run: |
           export GOROOT="$(go env GOROOT)"

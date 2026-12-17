@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
-import { setTimeout as delay } from "node:timers/promises";
+import { waitUntil } from "./wait.ts";
 import { Crash, PID, Value, Wait, Waiting } from "./api.go";
 import { SiblingPID } from "./helper.go";
 
@@ -21,9 +21,7 @@ const first = await Promise.all([PID(), PID(), SiblingPID(), Value()]);
 assert.deepEqual(first, [first[0], first[0], first[0], 30]);
 
 const pending = Promise.allSettled([Wait()]);
-while (!(await Waiting())) {
-  await delay(10);
-}
+await waitUntil(Waiting, "blocked Go call");
 const stopped = /Go worker stopped \(17\)/;
 await assert.rejects(Crash(), stopped);
 const [outcome] = await pending;
@@ -35,7 +33,7 @@ assert.equal(await SiblingPID(), restarted);
 
 const helper = new URL("./helper.go", import.meta.url);
 writeFileSync(helper, readFileSync(helper, "utf8").replace("return 30", "return 42"));
-assert.equal(await Value(), 42);
+await waitUntil(async () => (await Value()) === 42, "edited helper");
 const edited = await PID();
 assert.notEqual(edited, restarted);
 console.log(JSON.stringify({ first: first[0], restarted, edited }));

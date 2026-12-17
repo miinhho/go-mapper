@@ -9,7 +9,7 @@ go_library(
     visibility = ["//:__subpackages__"],
     deps = [
         "//internal/analyzer",
-        "//internal/contract",
+        "//internal/runtime/contract",
     ],
 )
 

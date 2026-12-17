@@ -12,7 +12,7 @@ import (
 	"strings"
 
 	"github.com/miinhho/go-mapper/internal/analyzer"
-	"github.com/miinhho/go-mapper/internal/contract"
+	"github.com/miinhho/go-mapper/internal/runtime/contract"
 )
 
 const (

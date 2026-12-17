@@ -28,6 +28,8 @@ test("runtime analysis returns export metadata without editor declarations", () 
   expect(runtime.signatures.map(({ name }) => name)).toContain("Double");
   expect(runtime).not.toHaveProperty("mappings");
   expect(runtime).not.toHaveProperty("text");
+  expect(runtime).not.toHaveProperty("worker");
+  expect(runtime).not.toHaveProperty("workspace");
 });
 
 test("runtime codecs apply numeric rules from the analyzer", () => {

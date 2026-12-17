@@ -17,7 +17,15 @@ registerHooks({
     const {
       file: sourceFile,
       stamp,
-      module: { names, constants, unsupported, ...module },
+      module: {
+        names,
+        constants,
+        unsupported,
+        stamp: _stamp,
+        watchDirs: _watchDirs,
+        watchFiles: _watchFiles,
+        ...module
+      },
     } = analyzeRevision(path);
     if (constants?.length && module.constantDigest) {
       pinConstants(sourceFile, module.constantDigest);

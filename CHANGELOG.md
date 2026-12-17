@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.1.0]
+
+### Upgrading from the beta
+
+Run `npm install go-content-mapper@0.1.0` to switch from the `beta` tag.
+If you ship prebuilt workers, rebuild the application and deploy the
+workers and generated bindings together. The worker protocol has changed.
+
+### Added
+
+- Pass TypeScript async iterables to Go `iter.Seq[T]` and `iter.Seq2[T, error]` parameters.
+- Return values, tuples or promises from TypeScript callbacks. Go can handle rejections when the callback declares a trailing `error`.
+- Keep callbacks active after registration returns with `createListener`.
+- Cancel individual calls with an `AbortSignal` and set call or stream timeouts with `withOptions`.
+- Set concurrency from 1 to 128 calls per worker with `go-content-mapper.concurrency` or `GO_MAPPER_CONCURRENCY`. The default is 32.
+
+### Changed
+
+- In development, the next call after a detected Go edit rebuilds the affected worker. Calls in progress finish on the old worker.
+- Compatible Go packages under different `internal` directories can share a worker.
+
+### Fixed
+
+- The worker runtime no longer overrides the application's selected Go protobuf version.
+
 ## [0.1.0-beta.2] - 2026-12-16
 
 ### Added
@@ -25,5 +50,6 @@
 
 Initial beta with typed Go imports and native execution in Node.js.
 
+[0.1.0]: https://github.com/miinhho/go-mapper/compare/v0.1.0-beta.2...v0.1.0
 [0.1.0-beta.2]: https://github.com/miinhho/go-mapper/compare/v0.1.0-beta.1...v0.1.0-beta.2
 [0.1.0-beta.1]: https://github.com/miinhho/go-mapper/releases/tag/v0.1.0-beta.1

@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { dirname } from "node:path";
-import type { AnalyzedModule, MappedModule, RuntimeMetadata } from "../contract.js";
+import type { AnalyzedModule, MappedModule, RuntimeMetadata, SourceDependencies } from "../contract.js";
 import { analyzer, staleRevisionExitCode, goEnvironment } from "./workspace.js";
 
 interface AnalysisOptions {
@@ -16,7 +16,7 @@ export function analyze(file: string, options: AnalysisOptions = {}): MappedModu
   return invokeAnalyzer(realpathSync(file), options) as MappedModule | AnalyzedModule;
 }
 
-function invokeAnalyzer(file: string, options: AnalysisOptions) {
+function invokeAnalyzer(file: string, options: AnalysisOptions & { watch?: boolean }) {
   const maxBuffer = 8 * 1024 * 1024;
   let output: string;
 
@@ -51,6 +51,26 @@ export function analyzeRevision(path: string) {
 
 export type AnalyzedRevision = ReturnType<typeof analyzeRevision>;
 export type RuntimeRevision = Omit<AnalyzedRevision, "module"> & { module: RuntimeMetadata };
+
+export interface WatchInput {
+  file: string;
+  stamp: string;
+  dependencies?: SourceDependencies;
+}
+
+export interface FailedAnalysis extends WatchInput {
+  diagnostic: string;
+}
+
+export function analyzeForWatch(file: string): AnalyzedRevision | FailedAnalysis {
+  const result = invokeAnalyzer(file, { runtime: true, watch: true }) as
+    | AnalyzedModule
+    | Omit<FailedAnalysis, "file">;
+  if ("diagnostic" in result) {
+    return { file, ...result };
+  }
+  return { file, module: result, stamp: result.stamp };
+}
 
 // Bundlers can load siblings long after scanning imports, including files
 // that export only constants and never trigger worker compilation.

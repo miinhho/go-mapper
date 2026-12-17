@@ -1,5 +1,10 @@
 import { dirname, resolve } from "node:path";
-import { analyzeRevision, type AnalyzedRevision, type RuntimeRevision } from "../compiler/analyze.js";
+import {
+  analyzeForWatch,
+  analyzeRevision,
+  type FailedAnalysis,
+  type RuntimeRevision,
+} from "../compiler/analyze.js";
 import { createWatcher } from "./watch.js";
 import { StaleRevisionError, buildWorker, type WorkerArtifact } from "../compiler/worker-build.js";
 import type { WorkerDefaults } from "../settings.js";
@@ -50,18 +55,24 @@ export function createDevelopmentSession(options: SessionOptions) {
     }
   }
 
-  // A package may only export constants. Keep its subscription independent
-  // of whether any call has needed an executable yet.
+  // Constants and failed imports need invalidation even without an executable.
   class WatchedPackage {
     readonly directory: string;
     private readonly watch: ReturnType<typeof watcher.watchRevision>;
     ready?: Promise<void | Error>;
     revision?: Revision;
 
-    constructor(readonly analysis: RuntimeRevision) {
-      this.directory = dirname(analysis.file);
-      options.checkConstants?.(analysis.file, analysis.module.constantDigest);
-      this.watch = watcher.watchRevision(analysis, () => this.invalidate());
+    constructor(readonly analysis: RuntimeRevision | FailedAnalysis) {
+      const { file, stamp } = analysis;
+      this.directory = dirname(file);
+      let dependencies;
+      if ("module" in analysis) {
+        options.checkConstants?.(file, analysis.module.constantDigest);
+        dependencies = analysis.module.dependencies;
+      } else {
+        dependencies = analysis.dependencies;
+      }
+      this.watch = watcher.watchRevision({ file, stamp, dependencies }, () => this.invalidate());
       this.ready = this.watch.ready.then((error) => {
         if (error) {
           return error;
@@ -91,8 +102,8 @@ export function createDevelopmentSession(options: SessionOptions) {
     private retired = false;
     private closing?: Promise<void>;
 
-    constructor(owner: WatchedPackage) {
-      const { analysis, directory } = owner;
+    constructor(owner: WatchedPackage, analysis: RuntimeRevision) {
+      const { directory } = owner;
       const { module } = analysis;
       this.exports = new Map(
         module.signatures.map((item) => [
@@ -201,7 +212,10 @@ export function createDevelopmentSession(options: SessionOptions) {
           continue;
         }
       }
-      const revision = (current.revision ??= new Revision(current));
+      if ("diagnostic" in current.analysis) {
+        throw new Error(current.analysis.diagnostic);
+      }
+      const revision = (current.revision ??= new Revision(current, current.analysis));
       try {
         return await run(revision);
       } catch (error) {
@@ -221,13 +235,18 @@ export function createDevelopmentSession(options: SessionOptions) {
     await Promise.all([...Array.from(revisions, (revision) => revision.close()), watcher.closeWatcher()]);
   }
 
-  function register(analysis: RuntimeRevision) {
+  function register(analysis: RuntimeRevision | FailedAnalysis) {
     if (closed) {
       throw new Error("Go worker has been closed");
     }
     const directory = dirname(analysis.file);
     const previous = packages.get(directory);
-    if (previous?.analysis.stamp === analysis.stamp) {
+    // An excluded sibling can fail to load without changing the active package.
+    // Keep a usable revision for that stamp, but replace a failed one on success.
+    if (
+      previous?.analysis.stamp === analysis.stamp &&
+      ("module" in previous.analysis || "diagnostic" in analysis)
+    ) {
       return previous;
     }
     previous?.invalidate();
@@ -256,18 +275,29 @@ export function createDevelopmentSession(options: SessionOptions) {
     return calls(analysis);
   }
 
-  // SSR must watch even a constants-only package before caching its exports.
-  async function prepare(analysis: AnalyzedRevision) {
-    const current = register(analysis);
-    const error = await current.ready;
-    if (error) {
-      current.invalidate();
-      throw error;
+  async function prepare(file: string) {
+    const epoch = generation;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const analysis = analyzeForWatch(file);
+      const current = register(analysis);
+      const error = await current.ready;
+      if (epoch !== generation) {
+        throw new Error("Go worker has been closed");
+      }
+      if (error) {
+        current.invalidate();
+        throw "diagnostic" in analysis ? new Error(analysis.diagnostic, { cause: error }) : error;
+      }
+      // A fix saved before the watch was installed must not become a cached error.
+      if (packages.get(current.directory) !== current) {
+        continue;
+      }
+      if ("diagnostic" in analysis) {
+        throw new Error(analysis.diagnostic);
+      }
+      return { module: analysis.module, call: analysis.module.names.length ? calls(analysis) : undefined };
     }
-    if (packages.get(current.directory) !== current) {
-      throw new Error("Go sources changed while preparing " + analysis.file);
-    }
-    return analysis.module.names.length ? calls(analysis) : undefined;
+    throw new Error("Go sources changed while preparing " + file);
   }
 
   function close() {

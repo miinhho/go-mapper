@@ -14,6 +14,53 @@ import (
 	"github.com/miinhho/go-mapper/internal/mapper"
 )
 
+func TestFailedAnalysisRetainsWatchInputsOnlyOnRequest(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	root := t.TempDir()
+	file := filepath.Join(root, "api.go")
+	for name, content := range map[string]string{
+		"go.mod":    "module example.org/broken\ngo 1.26.0\n",
+		"api.go":    "package api\nconst Label = prefix\n",
+		"helper.go": "package api\nconst prefix =\n",
+	} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func(watch bool) ([]byte, error) {
+		t.Helper()
+		var input, output bytes.Buffer
+		if err := json.NewEncoder(&input).Encode(map[string]any{"file": file, "runtime": true, "watch": watch}); err != nil {
+			t.Fatal(err)
+		}
+		err := mapper.Run(&input, &output)
+		return output.Bytes(), err
+	}
+	plain, diagnostic := run(false)
+	if diagnostic == nil || len(plain) != 0 {
+		t.Fatalf("ordinary analysis should fail without output, got %s, %v", plain, diagnostic)
+	}
+	data, err := run(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var failure struct {
+		Diagnostic   string
+		Stamp        string
+		Dependencies analyzer.Dependencies
+	}
+	if err := json.Unmarshal(data, &failure); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := analyzer.Snapshot(file, failure.Dependencies)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if failure.Diagnostic != diagnostic.Error() || failure.Stamp != snapshot.Stamp {
+		t.Fatalf("unexpected failure response %s", data)
+	}
+}
+
 func TestBuildCheckTracksRuntimeEmbeddedInputs(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	root := t.TempDir()

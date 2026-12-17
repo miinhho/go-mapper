@@ -111,6 +111,31 @@ test("Vite recovers after an initial or subsequent error in a Go sibling", async
   }
 });
 
+test("Vite retries a failed import when only a local Go dependency changes", async () => {
+  const { directory, put, importPath } = await goProject();
+  await put("lib/dep.go", "package lib\nfunc (\n");
+  await put("api/label.go", `package api\nimport "${importPath}/lib"\nconst Label = lib.Prefix\n`);
+  await put("server.ts", 'export { Label } from "./api/label.go";');
+  const server = await create(directory, ["**/lib/**"]);
+  const load = () => server.ssrLoadModule("/server.ts");
+  try {
+    await expect(load()).rejects.toThrow(/Prefix/);
+    await put("lib/dep.go", 'package lib\nconst Prefix = "fixed"\n');
+    await waitUntil(async () => {
+      try {
+        return (await load()).Label === "fixed";
+      } catch (error) {
+        if (!String(error).includes("Prefix")) {
+          throw error;
+        }
+        return false;
+      }
+    }, "SSR recovery after editing a local dependency");
+  } finally {
+    await server.close();
+  }
+});
+
 test("closing one Vite server stops only its own worker", async () => {
   const { directory, put } = await goProject();
   await put("a/api.go", 'package a\nimport "os"\nfunc PID() int32 { return int32(os.Getpid()) }\n');

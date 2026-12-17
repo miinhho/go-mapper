@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { Socket } from "node:net";
 import { createInterface } from "node:readline";
-import type { RuntimeRevision } from "../compiler/analyze.js";
+import type { WatchInput } from "../compiler/analyze.js";
 import { analyzer, goEnvironment } from "../compiler/workspace.js";
 
 interface Subscription {
@@ -102,7 +102,7 @@ export function createWatcher() {
       settle(entry);
     });
 
-    function watch({ file, module, stamp }: RuntimeRevision, invalidate: () => void) {
+    function watch({ file, stamp, dependencies }: WatchInput, invalidate: () => void) {
       const id = ++next;
       const ready = Promise.withResolvers<void | Error>();
       const entry: Subscription = { invalidate, ready: ready.resolve };
@@ -110,7 +110,7 @@ export function createWatcher() {
       if (pending++ === 0 && stdout instanceof Socket) {
         stdout.ref();
       }
-      stdin.write(JSON.stringify({ id, file, dependencies: module.dependencies, stamp }) + "\n");
+      stdin.write(JSON.stringify({ id, file, dependencies, stamp }) + "\n");
       return {
         ready: ready.promise,
         cancel() {
@@ -125,7 +125,7 @@ export function createWatcher() {
     return { watch, stop };
   }
 
-  function watchRevision(revision: RuntimeRevision, invalidate: () => void) {
+  function watchRevision(revision: WatchInput, invalidate: () => void) {
     watcher ??= launch();
     return watcher.watch(revision, invalidate);
   }

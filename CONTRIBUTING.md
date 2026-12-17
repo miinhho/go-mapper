@@ -167,6 +167,41 @@ Open the HTML report and check whether a surviving mutation changes observable
 behavior. Add a regression case if it does. Run `//:check` and `//:types`
 separately to catch type errors.
 
+### Run Go mutation tests
+
+Use `//:gremlins` for a local mutation run. Bazel supplies Gremlins and the
+worker's native libraries. Put Go 1.27 and a working C compiler on your
+`PATH` for the tests. Run from the repository root and select packages
+from one Go module per invocation.
+
+Start with a dry run to check the tests and list mutants without running
+each mutation. The analyzer belongs to the root module. IPC and worker
+belong to the module under `internal/runtime`.
+
+```sh
+bazel run -c opt //:gremlins -- unleash ./internal/analyzer --dry-run
+bazel run -c opt //:gremlins -- unleash ./internal/runtime/ipc ./internal/runtime/worker --dry-run
+```
+
+To test one package, save its report in the checkout. Use the module name
+and the path in each mutant ID to locate the source. For example,
+`ipc/bus.go` in the runtime module means `internal/runtime/ipc/bus.go`.
+
+```sh
+mkdir -p .go-mapper
+bazel run -c opt //:gremlins -- unleash ./internal/runtime/ipc --workers 2 --output .go-mapper/ipc.json
+```
+
+Replay an ID from the report after changing a test. With `--test-selection`,
+the JSON report lists the tests that detected the mutation in `killed_by`.
+Refresh the ID if the source changes.
+
+```sh
+bazel run -c opt //:gremlins -- unleash ./internal/runtime/ipc \
+  --mutant 'ipc/bus.go:Bus.Exchange:CONDITIONALS_NEGATION#6' \
+  --test-selection --output .go-mapper/replay.json
+```
+
 ## Before opening a pull request
 
 - Link the issue and describe how a caller can observe the change.

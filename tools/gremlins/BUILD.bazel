@@ -1,0 +1,16 @@
+load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
+
+sh_binary(
+    name = "gremlins",
+    srcs = ["run.sh"],
+    args = [
+        "$(rootpath @gremlins//:bin)",
+        "$(rootpath //packages/go-content-mapper:go_runtime)",
+    ],
+    data = [
+        "//packages/go-content-mapper:go_runtime",
+        "@gremlins//:bin",
+    ],
+    tags = ["manual"],
+    visibility = ["//:__pkg__"],
+)

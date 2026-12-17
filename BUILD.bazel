@@ -62,6 +62,12 @@ alias(
 )
 
 alias(
+    name = "gremlins",
+    actual = "//tools/gremlins",
+    tags = ["manual"],
+)
+
+alias(
     name = "property",
     actual = "//tests:property",
     tags = ["manual"],

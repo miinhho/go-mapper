@@ -7,9 +7,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"google.golang.org/protobuf/reflect/protoreflect"
-
 	"github.com/miinhho/go-mapper/internal/runtime/protobuf"
+	"github.com/miinhho/go-mapper/internal/runtime/third_party/google.golang.org/protobuf/reflect/protoreflect"
 )
 
 func compileScalar(kind string, target reflect.Type, wire protoreflect.Kind) (conversion, error) {

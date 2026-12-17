@@ -20,8 +20,8 @@ mapper_go_library(
         "//internal/runtime/ipc",
         "//internal/runtime/protobuf",
         "//internal/runtime/protocol",
-        "@org_golang_google_protobuf//proto:go_default_library",
-        "@org_golang_google_protobuf//types/dynamicpb:go_default_library",
+        "//internal/runtime/third_party/google.golang.org/protobuf/proto",
+        "//internal/runtime/third_party/google.golang.org/protobuf/types/dynamicpb",
     ],
 )
 
@@ -35,7 +35,7 @@ go_test(
         "//internal/runtime/ipc",
         "//internal/runtime/protobuf",
         "//internal/runtime/protocol",
-        "@org_golang_google_protobuf//proto:go_default_library",
-        "@org_golang_google_protobuf//types/descriptorpb:go_default_library",
+        "//internal/runtime/third_party/google.golang.org/protobuf/proto",
+        "//internal/runtime/third_party/google.golang.org/protobuf/types/descriptorpb",
     ],
 )

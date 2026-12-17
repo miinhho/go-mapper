@@ -6,13 +6,12 @@ import (
 	"reflect"
 	"testing"
 
-	"google.golang.org/protobuf/reflect/protoreflect"
-	"google.golang.org/protobuf/types/dynamicpb"
-
 	"github.com/miinhho/go-mapper/internal/runtime/binding"
 	"github.com/miinhho/go-mapper/internal/runtime/codec"
 	"github.com/miinhho/go-mapper/internal/runtime/contract"
 	"github.com/miinhho/go-mapper/internal/runtime/protobuf"
+	"github.com/miinhho/go-mapper/internal/runtime/third_party/google.golang.org/protobuf/reflect/protoreflect"
+	"github.com/miinhho/go-mapper/internal/runtime/third_party/google.golang.org/protobuf/types/dynamicpb"
 )
 
 type payload struct {

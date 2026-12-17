@@ -1,0 +1,32 @@
+load("//:go.bzl", "mapper_go_library")
+
+mapper_go_library(
+    name = "protodesc",
+    srcs = [
+        "desc.go",
+        "desc_init.go",
+        "desc_resolve.go",
+        "desc_validate.go",
+        "editions.go",
+        "proto.go",
+    ],
+    importpath = "github.com/miinhho/go-mapper/internal/runtime/third_party/google.golang.org/protobuf/reflect/protodesc",
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//internal/runtime/third_party/google.golang.org/protobuf/encoding/protowire",
+        "//internal/runtime/third_party/google.golang.org/protobuf/internal/editiondefaults",
+        "//internal/runtime/third_party/google.golang.org/protobuf/internal/editionssupport",
+        "//internal/runtime/third_party/google.golang.org/protobuf/internal/encoding/defval",
+        "//internal/runtime/third_party/google.golang.org/protobuf/internal/errors",
+        "//internal/runtime/third_party/google.golang.org/protobuf/internal/filedesc",
+        "//internal/runtime/third_party/google.golang.org/protobuf/internal/flags",
+        "//internal/runtime/third_party/google.golang.org/protobuf/internal/genid",
+        "//internal/runtime/third_party/google.golang.org/protobuf/internal/pragma",
+        "//internal/runtime/third_party/google.golang.org/protobuf/internal/strs",
+        "//internal/runtime/third_party/google.golang.org/protobuf/proto",
+        "//internal/runtime/third_party/google.golang.org/protobuf/reflect/protoreflect",
+        "//internal/runtime/third_party/google.golang.org/protobuf/reflect/protoregistry",
+        "//internal/runtime/third_party/google.golang.org/protobuf/types/descriptorpb",
+        "//internal/runtime/third_party/google.golang.org/protobuf/types/gofeaturespb",
+    ],
+)

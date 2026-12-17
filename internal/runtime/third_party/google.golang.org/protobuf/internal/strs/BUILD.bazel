@@ -1,0 +1,15 @@
+load("//:go.bzl", "mapper_go_library")
+
+mapper_go_library(
+    name = "strs",
+    srcs = [
+        "strings.go",
+        "strings_unsafe.go",
+    ],
+    importpath = "github.com/miinhho/go-mapper/internal/runtime/third_party/google.golang.org/protobuf/internal/strs",
+    visibility = ["//internal/runtime/third_party/google.golang.org/protobuf:__subpackages__"],
+    deps = [
+        "//internal/runtime/third_party/google.golang.org/protobuf/internal/flags",
+        "//internal/runtime/third_party/google.golang.org/protobuf/reflect/protoreflect",
+    ],
+)

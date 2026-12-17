@@ -1,0 +1,8 @@
+load("//:go.bzl", "mapper_go_library")
+
+mapper_go_library(
+    name = "detrand",
+    srcs = ["rand.go"],
+    importpath = "github.com/miinhho/go-mapper/internal/runtime/third_party/google.golang.org/protobuf/internal/detrand",
+    visibility = ["//internal/runtime/third_party/google.golang.org/protobuf:__subpackages__"],
+)

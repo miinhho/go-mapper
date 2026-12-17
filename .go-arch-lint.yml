@@ -12,10 +12,11 @@ allow:
 vendors:
   fsnotify: { in: "github.com/fsnotify/fsnotify" }
   tools: { in: ["golang.org/x/tools/**", "golang.org/x/mod/**"] }
-  protobuf: { in: "google.golang.org/protobuf/**" }
   cgo: { in: "C" }
 
 components:
+  runtime_deps: { in: tools/runtime_deps }
+  third_party: { in: internal/runtime/third_party/** }
   cgolink: { in: native/cgolink }
   starter: { in: template/basic }
   command: { in: cmd/analyze }
@@ -32,6 +33,10 @@ components:
   worker: { in: internal/runtime/worker }
 
 deps:
+  third_party:
+    mayDependOn: [third_party]
+  runtime_deps:
+    canUse: [tools]
   command:
     mayDependOn: [mapper]
   mapper:
@@ -45,19 +50,16 @@ deps:
   typescript:
     mayDependOn: [analyzer, contract]
   schema:
-    mayDependOn: [contract]
-    canUse: [protobuf]
+    mayDependOn: [contract, third_party]
   codec:
-    mayDependOn: [contract, schema]
-    canUse: [protobuf]
+    mayDependOn: [contract, schema, third_party]
   binding:
-    mayDependOn: [contract, codec, protocol]
-    canUse: [protobuf]
+    mayDependOn: [contract, codec, protocol, third_party]
   protocol:
-    canUse: [protobuf]
+    mayDependOn: [third_party]
   ipc:
     mayDependOn: [protocol]
     canUse: [cgo]
   worker:
-    mayDependOn: [binding, schema, ipc, protocol]
-    canUse: [protobuf, cgo]
+    mayDependOn: [binding, schema, ipc, protocol, third_party]
+    canUse: [cgo]

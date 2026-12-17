@@ -5,9 +5,8 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"google.golang.org/protobuf/types/dynamicpb"
-
 	"github.com/miinhho/go-mapper/internal/runtime/contract"
+	"github.com/miinhho/go-mapper/internal/runtime/third_party/google.golang.org/protobuf/types/dynamicpb"
 )
 
 func FuzzStringEncoding(f *testing.F) {

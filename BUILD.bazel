@@ -28,6 +28,7 @@ test_suite(
     tests = [
         "//native/tests:unit",
         "//tests:unit",
+        "//tools/runtime_deps:runtime_deps_test",
     ],
 )
 
@@ -80,10 +81,17 @@ alias(
 
 # Go BUILD files
 
-_GO_DIRS = ["cmd", "internal", "native/cgolink"]
+alias(
+    name = "update_runtime_deps",
+    actual = "//tools/runtime_deps",
+    tags = ["manual"],
+)
+
+_GO_DIRS = ["cmd", "internal", "native/cgolink", "tools/runtime_deps"]
 
 gazelle(
     name = "gazelle",
+    visibility = ["//tools/runtime_deps:__pkg__"],
     extra_args = _GO_DIRS,
 )
 

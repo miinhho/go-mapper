@@ -13,10 +13,10 @@ mapper_go_library(
         "//internal/runtime/codec",
         "//internal/runtime/contract",
         "//internal/runtime/protocol",
-        "@org_golang_google_protobuf//proto:go_default_library",
-        "@org_golang_google_protobuf//reflect/protoreflect:go_default_library",
-        "@org_golang_google_protobuf//types/dynamicpb:go_default_library",
-        "@org_golang_google_protobuf//types/known/wrapperspb:go_default_library",
+        "//internal/runtime/third_party/google.golang.org/protobuf/proto",
+        "//internal/runtime/third_party/google.golang.org/protobuf/reflect/protoreflect",
+        "//internal/runtime/third_party/google.golang.org/protobuf/types/dynamicpb",
+        "//internal/runtime/third_party/google.golang.org/protobuf/types/known/wrapperspb",
     ],
 )
 
@@ -28,8 +28,8 @@ go_test(
         "//internal/runtime/contract",
         "//internal/runtime/protobuf",
         "//internal/runtime/protocol",
-        "@org_golang_google_protobuf//proto:go_default_library",
-        "@org_golang_google_protobuf//reflect/protoreflect:go_default_library",
-        "@org_golang_google_protobuf//types/dynamicpb:go_default_library",
+        "//internal/runtime/third_party/google.golang.org/protobuf/proto",
+        "//internal/runtime/third_party/google.golang.org/protobuf/reflect/protoreflect",
+        "//internal/runtime/third_party/google.golang.org/protobuf/types/dynamicpb",
     ],
 )

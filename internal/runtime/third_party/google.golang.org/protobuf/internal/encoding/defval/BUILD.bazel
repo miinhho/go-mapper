@@ -1,0 +1,13 @@
+load("//:go.bzl", "mapper_go_library")
+
+mapper_go_library(
+    name = "defval",
+    srcs = ["default.go"],
+    importpath = "github.com/miinhho/go-mapper/internal/runtime/third_party/google.golang.org/protobuf/internal/encoding/defval",
+    visibility = ["//internal/runtime/third_party/google.golang.org/protobuf:__subpackages__"],
+    deps = [
+        "//internal/runtime/third_party/google.golang.org/protobuf/internal/encoding/text",
+        "//internal/runtime/third_party/google.golang.org/protobuf/internal/errors",
+        "//internal/runtime/third_party/google.golang.org/protobuf/reflect/protoreflect",
+    ],
+)

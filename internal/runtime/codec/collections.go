@@ -4,10 +4,9 @@ import (
 	"fmt"
 	"reflect"
 
-	"google.golang.org/protobuf/reflect/protoreflect"
-	"google.golang.org/protobuf/types/dynamicpb"
-
 	"github.com/miinhho/go-mapper/internal/runtime/contract"
+	"github.com/miinhho/go-mapper/internal/runtime/third_party/google.golang.org/protobuf/reflect/protoreflect"
+	"github.com/miinhho/go-mapper/internal/runtime/third_party/google.golang.org/protobuf/types/dynamicpb"
 )
 
 func (p compiler) compileCollection(typ contract.Value, target reflect.Type, desc protoreflect.MessageDescriptor) (conversion, error) {

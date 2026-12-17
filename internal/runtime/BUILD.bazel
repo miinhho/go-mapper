@@ -4,23 +4,14 @@ load("//:go.bzl", "runtime_inputs")
 # The repository's go.mod resolves its local runtime replacement from runfiles.
 js_library(
     name = "module_files",
-    srcs = [
-        "go.mod",
-        "go.sum",
-    ],
+    srcs = ["go.mod"],
     visibility = ["//:__pkg__"],
 )
 
-exports_files([
-    "go.mod",
-    "go.sum",
-])
+exports_files(["go.mod"])
 
 filegroup(
     name = "sources",
-    srcs = [
-        "go.mod",
-        "go.sum",
-    ] + runtime_inputs(),
+    srcs = ["go.mod"] + runtime_inputs(),
     visibility = ["//packages/go-content-mapper:__pkg__"],
 )

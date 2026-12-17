@@ -63,3 +63,43 @@ console.log(JSON.stringify([path, version, local.Version]));
   expect(await read("go.sum")).toBe("");
   expect(await read("go.work.sum")).toBe("");
 });
+
+test("the worker keeps the application's protobuf version", async () => {
+  const { put, mod, read, dev, build, run, tsc } = await consumer();
+  const version = "v1.34.2";
+  const manifest = `${mod}\nrequire google.golang.org/protobuf ${version}\n`;
+  const checksums = `google.golang.org/protobuf ${version} h1:6xV6lTsCfpGD21XK49h7MhtcApnLqkfYgPcdHftf6hg=
+google.golang.org/protobuf ${version}/go.mod h1:qYOHts0dSfpeUzUFpOMr/WGzszTmLH+DiWniOlNbLDw=
+`;
+  await put("go.mod", manifest);
+  await put("go.sum", checksums);
+  await put(
+    "src/version.go",
+    `package version
+
+import (
+    "runtime/debug"
+
+    _ "google.golang.org/protobuf/types/known/wrapperspb"
+)
+
+func Version() string {
+    info, _ := debug.ReadBuildInfo()
+    for _, dep := range info.Deps {
+        if dep.Path == "google.golang.org/protobuf" {
+            return dep.Version
+        }
+    }
+    return ""
+}
+`,
+  );
+  await put("src/main.ts", 'import { Version } from "./version.go";\nconsole.log(await Version());\n');
+
+  tsc();
+  expect(dev()).toBe(version);
+  build();
+  expect(run(["--import", "go-content-mapper/prebuilt", "dist/main.js"])).toBe(version);
+  expect(await read("go.mod")).toBe(manifest);
+  expect(await read("go.sum")).toBe(checksums);
+});

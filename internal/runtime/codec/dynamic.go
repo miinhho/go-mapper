@@ -6,10 +6,9 @@ import (
 	"reflect"
 	"unicode/utf8"
 
-	"google.golang.org/protobuf/reflect/protoreflect"
-	"google.golang.org/protobuf/types/known/structpb"
-
 	"github.com/miinhho/go-mapper/internal/runtime/contract"
+	"github.com/miinhho/go-mapper/internal/runtime/third_party/google.golang.org/protobuf/reflect/protoreflect"
+	"github.com/miinhho/go-mapper/internal/runtime/third_party/google.golang.org/protobuf/types/known/structpb"
 )
 
 func compileDynamic(target reflect.Type, field protoreflect.FieldDescriptor) (conversion, error) {

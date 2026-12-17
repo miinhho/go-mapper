@@ -7,7 +7,7 @@ import (
 	"encoding/binary"
 	"errors"
 
-	"google.golang.org/protobuf/proto"
+	"github.com/miinhho/go-mapper/internal/runtime/third_party/google.golang.org/protobuf/proto"
 )
 
 type Kind byte

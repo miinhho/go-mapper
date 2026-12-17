@@ -1,0 +1,9 @@
+load("//:go.bzl", "mapper_go_library")
+
+mapper_go_library(
+    name = "errors",
+    srcs = ["errors.go"],
+    importpath = "github.com/miinhho/go-mapper/internal/runtime/third_party/google.golang.org/protobuf/internal/errors",
+    visibility = ["//internal/runtime/third_party/google.golang.org/protobuf:__subpackages__"],
+    deps = ["//internal/runtime/third_party/google.golang.org/protobuf/internal/detrand"],
+)

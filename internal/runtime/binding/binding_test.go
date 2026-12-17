@@ -4,10 +4,9 @@ import (
 	"errors"
 	"testing"
 
-	"google.golang.org/protobuf/reflect/protoreflect"
-
 	"github.com/miinhho/go-mapper/internal/runtime/contract"
 	"github.com/miinhho/go-mapper/internal/runtime/protobuf"
+	"github.com/miinhho/go-mapper/internal/runtime/third_party/google.golang.org/protobuf/reflect/protoreflect"
 )
 
 func method(t *testing.T, s contract.Signature) protoreflect.MethodDescriptor {

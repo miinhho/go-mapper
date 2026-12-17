@@ -7,10 +7,9 @@ import (
 	"slices"
 	"testing"
 
-	"google.golang.org/protobuf/reflect/protoreflect"
-
 	"github.com/miinhho/go-mapper/internal/runtime/contract"
 	"github.com/miinhho/go-mapper/internal/runtime/protocol"
+	"github.com/miinhho/go-mapper/internal/runtime/third_party/google.golang.org/protobuf/reflect/protoreflect"
 )
 
 func runRemote(t *testing.T, param contract.Value, target any, id protocol.Target, exchange protocol.Exchange) error {

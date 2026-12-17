@@ -5,7 +5,7 @@ import (
 	"regexp"
 	"time"
 
-	"google.golang.org/protobuf/reflect/protoreflect"
+	"github.com/miinhho/go-mapper/internal/runtime/third_party/google.golang.org/protobuf/reflect/protoreflect"
 )
 
 // time.Parse also accepts comma fractions, excess precision (truncating it)

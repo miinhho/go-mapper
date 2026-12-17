@@ -8,12 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/types/descriptorpb"
-
 	"github.com/miinhho/go-mapper/internal/runtime/binding"
 	"github.com/miinhho/go-mapper/internal/runtime/contract"
 	"github.com/miinhho/go-mapper/internal/runtime/protobuf"
+	"github.com/miinhho/go-mapper/internal/runtime/third_party/google.golang.org/protobuf/proto"
+	"github.com/miinhho/go-mapper/internal/runtime/third_party/google.golang.org/protobuf/types/descriptorpb"
 )
 
 func fixture(t *testing.T, target func(context.Context, []byte) ([]byte, error)) *dispatcher {

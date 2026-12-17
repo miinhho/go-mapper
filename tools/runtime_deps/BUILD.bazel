@@ -1,0 +1,35 @@
+load("@rules_go//go:def.bzl", "go_binary", "go_test")
+load("//:go.bzl", "mapper_go_library")
+
+go_binary(
+    name = "runtime_deps",
+    args = [
+        "$(rootpath @rules_go//go)",
+        "$(rootpath //:gazelle)",
+    ],
+    data = [
+        "//:gazelle",
+        "@rules_go//go",
+    ],
+    embed = [":runtime_deps_lib"],
+    tags = ["manual"],
+    visibility = ["//:__pkg__"],
+)
+
+go_test(
+    name = "runtime_deps_test",
+    srcs = ["imports_test.go"],
+    embed = [":runtime_deps_lib"],
+    visibility = ["//:__pkg__"],
+)
+
+mapper_go_library(
+    name = "runtime_deps_lib",
+    srcs = [
+        "imports.go",
+        "main.go",
+    ],
+    importpath = "github.com/miinhho/go-mapper/tools/runtime_deps",
+    visibility = ["//visibility:private"],
+    deps = ["@org_golang_x_mod//modfile:go_default_library"],
+)

@@ -9,7 +9,7 @@ mapper_go_library(
     ),  # keep
     importpath = "github.com/miinhho/go-mapper/internal/runtime/protocol",
     visibility = ["//:__subpackages__"],
-    deps = ["@org_golang_google_protobuf//proto:go_default_library"],
+    deps = ["//internal/runtime/third_party/google.golang.org/protobuf/proto"],
 )
 
 go_test(

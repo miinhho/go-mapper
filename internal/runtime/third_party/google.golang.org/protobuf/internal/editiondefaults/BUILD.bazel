@@ -1,0 +1,9 @@
+load("//:go.bzl", "mapper_go_library")
+
+mapper_go_library(
+    name = "editiondefaults",
+    srcs = ["defaults.go"],
+    embedsrcs = ["editions_defaults.binpb"],
+    importpath = "github.com/miinhho/go-mapper/internal/runtime/third_party/google.golang.org/protobuf/internal/editiondefaults",
+    visibility = ["//internal/runtime/third_party/google.golang.org/protobuf:__subpackages__"],
+)

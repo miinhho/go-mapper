@@ -1,11 +1,28 @@
 load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library")
 load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
-
-# gazelle:prefix github.com/miinhho/go-mapper
+load("@gazelle//:def.bzl", "gazelle", "gazelle_test")
 load("@npm//:defs.bzl", "npm_link_all_packages")
 load("@npm//:@stryker-mutator/core/package_json.bzl", stryker = "bin")
 load("@npm//:typescript/package_json.bzl", typescript = "bin")
 load("@npm//:vitest/package_json.bzl", vitest = "bin")
+
+# gazelle:prefix github.com/miinhho/go-mapper
+# gazelle:map_kind go_library mapper_go_library //:go.bzl
+# gazelle:go_naming_convention_external go_default_library
+
+_GO_DIRS = ["cmd", "internal", "native/cgolink"]
+
+gazelle(
+    name = "gazelle",
+    extra_args = _GO_DIRS,
+)
+
+gazelle_test(
+    name = "gazelle_test",
+    extra_args = _GO_DIRS,
+    tags = ["manual"],
+    workspace = "MODULE.bazel",
+)
 
 npm_link_all_packages(name = "node_modules")
 

@@ -1,10 +1,12 @@
-load("@rules_go//go:def.bzl", "go_library", "go_test")
+load("@rules_go//go:def.bzl", "go_test")
+load("//:go.bzl", "mapper_go_library")
 
-_SOURCES = glob(["*.go"], exclude = ["*_test.go"])
-
-go_library(
+mapper_go_library(
     name = "typescript",
-    srcs = _SOURCES,
+    srcs = glob(
+        ["*.go"],
+        exclude = ["*_test.go"],
+    ),  # keep
     importpath = "github.com/miinhho/go-mapper/internal/typescript",
     visibility = ["//:__subpackages__"],
     deps = [
@@ -15,16 +17,10 @@ go_library(
 
 go_test(
     name = "typescript_test",
-    srcs = glob(["*_test.go"]),
+    srcs = glob(["*_test.go"]),  # keep
     embed = [":typescript"],
     deps = [
         "//internal/analyzer",
         "@org_golang_x_tools//go/packages:go_default_library",
     ],
-)
-
-filegroup(
-    name = "sources",
-    srcs = _SOURCES,
-    visibility = ["//visibility:public"],
 )

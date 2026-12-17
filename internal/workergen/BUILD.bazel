@@ -1,12 +1,13 @@
-load("@rules_go//go:def.bzl", "go_library", "go_test")
+load("@rules_go//go:def.bzl", "go_test")
+load("//:go.bzl", "mapper_go_library")
 
-_SOURCES = glob(["*.go"], exclude = ["*_test.go"])
-_TEMPLATES = glob(["*.go.tmpl"])
-
-go_library(
+mapper_go_library(
     name = "workergen",
-    srcs = _SOURCES,
-    embedsrcs = _TEMPLATES,
+    srcs = glob(
+        ["*.go"],
+        exclude = ["*_test.go"],
+    ),  # keep
+    embedsrcs = ["worker.go.tmpl"],
     importpath = "github.com/miinhho/go-mapper/internal/workergen",
     visibility = ["//:__subpackages__"],
     deps = [
@@ -19,16 +20,10 @@ go_library(
 
 go_test(
     name = "workergen_test",
-    srcs = glob(["*_test.go"]),
+    srcs = glob(["*_test.go"]),  # keep
     embed = [":workergen"],
     deps = [
         "//internal/analyzer",
         "@org_golang_x_mod//modfile:go_default_library",
     ],
-)
-
-filegroup(
-    name = "sources",
-    srcs = _SOURCES + _TEMPLATES,
-    visibility = ["//visibility:public"],
 )

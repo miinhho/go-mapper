@@ -1,7 +1,15 @@
 load("@rules_go//go:def.bzl", "go_binary")
+load("//:go.bzl", "mapper_go_library")
 
 go_binary(
     name = "cgolink",
-    srcs = ["main.go"],
+    embed = [":cgolink_lib"],
     visibility = ["//native:__pkg__"],
+)
+
+mapper_go_library(
+    name = "cgolink_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/miinhho/go-mapper/native/cgolink",
+    visibility = ["//visibility:private"],
 )

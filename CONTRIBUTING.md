@@ -43,6 +43,28 @@ In the other project, run `npm install --install-links /absolute/path/to/pkg`
 with the path you just printed. This replaces the
 `npm install go-content-mapper` step in the [Node setup guide](docs/node.md).
 
+## Update Go build files
+
+After adding or removing Go packages, changing imports or editing
+`//go:embed` directives, run the following from the repository root.
+
+```sh
+bazel run //:gazelle
+bazel test //:gazelle_test
+```
+
+The first command updates BUILD files under `cmd`, `internal` and
+`native/cgolink`. The second checks for pending changes without writing
+files. Commit the generated BUILD changes with your Go changes.
+
+The `# keep` comments preserve source globs so existing targets pick up
+new files automatically. For packages with explicit file lists, rerun
+Gazelle when adding, renaming or removing files. Keep native dependencies
+and test settings in the package's BUILD file.
+
+Go libraries under `internal/runtime` contribute their non-test Go files,
+embedded assets and licenses to the worker bundle automatically.
+
 ## Check your changes
 
 Start with the smallest check that exercises your change. For example, if

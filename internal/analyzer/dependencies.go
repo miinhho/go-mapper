@@ -63,10 +63,6 @@ func LoadDependencies(path string, content *string) (Dependencies, error) {
 			embedErr = fmt.Errorf("watch embedded inputs in %s: %w", pkg.PkgPath, err)
 			return false
 		}
-		if module != nil && module.GoMod != "" {
-			files[module.GoMod] = struct{}{}
-			files[filepath.Join(filepath.Dir(module.GoMod), "go.sum")] = struct{}{}
-		}
 		return true
 	}, nil)
 

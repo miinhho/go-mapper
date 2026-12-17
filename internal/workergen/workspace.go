@@ -4,12 +4,52 @@ import (
 	"fmt"
 	"go/version"
 	"os"
+	"os/exec"
 	"path/filepath"
 
 	"golang.org/x/mod/modfile"
 
 	"github.com/miinhho/go-mapper/internal/analyzer"
 )
+
+type buildWorkspace struct {
+	dir string
+}
+
+func newBuildWorkspace(parent string) (buildWorkspace, error) {
+	// Go compares its physical working directory with the paths in go.work.
+	// Resolve the temporary root before creating the worker and its adapters.
+	root, err := filepath.Abs(parent)
+	if err != nil {
+		return buildWorkspace{}, err
+	}
+	root, err = filepath.EvalSymlinks(root)
+	if err != nil {
+		return buildWorkspace{}, err
+	}
+
+	dir, err := os.MkdirTemp(root, "go-mapper-build-")
+	return buildWorkspace{dir: dir}, err
+}
+
+func (b buildWorkspace) close() error {
+	return os.RemoveAll(b.dir)
+}
+
+func (b buildWorkspace) workFile() string {
+	return filepath.Join(b.dir, "go.work")
+}
+
+func (b buildWorkspace) compile(flags ...string) error {
+	args := append([]string{"build"}, flags...)
+	cmd := exec.Command("go", append(args, ".")...)
+	cmd.Dir = b.dir
+	cmd.Env = append(os.Environ(), "GOWORK="+b.workFile())
+	if log, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("build Go worker: %w\n%s", err, log)
+	}
+	return nil
+}
 
 // A worker has exactly one Go module graph. Retain its go.work directives
 // and add any standalone modules selected by the application.

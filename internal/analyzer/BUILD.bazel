@@ -22,6 +22,7 @@ go_test(
     env = {"RAPID_SEED": "167"},
     deps = [
         "//internal/runtime/contract",
+        "@com_github_fsnotify_fsnotify//:go_default_library",
         "@net_pgregory_rapid//:go_default_library",
         "@org_golang_x_tools//go/packages:go_default_library",
     ],

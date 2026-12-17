@@ -46,7 +46,7 @@ async function compile(directory: string, analysis: RuntimeRevision, revision: R
 class Revision {
   private readonly worker: ReturnType<typeof createWorker>;
   private readonly watch: ReturnType<typeof watchRevision>;
-  ready?: Promise<void>;
+  ready?: Promise<void | Error>;
   staleBuild?: StaleRevisionError;
   private readonly exports: Map<string, { file: string; iterator: boolean }>;
   private artifact?: Promise<WorkerArtifact>;
@@ -80,7 +80,11 @@ class Revision {
       () => this.acquire(),
     );
     this.watch = watchRevision(analysis, () => this.retire(directory));
-    this.ready = this.watch.ready.then(() => {
+    // Registration can fail before the first call. Surface it to that caller.
+    this.ready = this.watch.ready.then((error) => {
+      if (error) {
+        return error;
+      }
       this.ready = undefined;
     });
     revisions.add(this);
@@ -119,7 +123,7 @@ class Revision {
     };
   }
 
-  private retire(directory: string) {
+  retire(directory: string) {
     if (packages.get(directory) === this) {
       packages.delete(directory);
     }
@@ -163,10 +167,10 @@ async function withRevision<T>(
     if (revision.ready) {
       const ready = revision.ready;
       const signal = callSignal(observer);
-      if (signal) {
-        await withAbort(signal, () => ready);
-      } else {
-        await ready;
+      const error = signal ? await withAbort(signal, () => ready) : await ready;
+      if (error) {
+        revision.retire(directory);
+        throw error;
       }
       if (epoch !== generation) {
         throw new Error("Go worker has been closed");
@@ -200,7 +204,6 @@ process.on("beforeExit", () => {
 
 export function bind({ path, stamp, module }: { path: string; stamp: string; module: RuntimeMetadata }) {
   const file = realpathSync(path);
-  // One active Go package per physical directory, even when go.mod changes its import path.
   const directory = dirname(file);
   if (!packages.has(directory)) {
     packages.set(directory, new Revision({ file, module, stamp }));

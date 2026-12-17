@@ -86,6 +86,9 @@ register new ones after the old worker exits.
 
 - Restart Node to refresh imported Go constants or pick up changes to the
   exports of an already loaded module.
+- After creating, editing or removing `go.mod`, `go.sum`, `go.work` or
+  `go.work.sum`, restart Node and any running build watchers to pick up
+  the new dependency graph.
 - Set Go build options such as `GOFLAGS=-tags=fast` before starting your
   tools. If you change these settings in the environment or with `go env -w`,
   restart Node, build and type-checking watchers, and your editor so they

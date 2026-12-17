@@ -17,7 +17,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-async function fixture(iterator = false, initial = Promise.resolve()) {
+async function fixture(iterator = false, initial: Promise<void | Error> = Promise.resolve()) {
   const { directory, put: write } = await goProject();
   let version = 0;
   let notify: (() => void) | undefined;
@@ -140,12 +140,11 @@ test("a failed shared build can be retried on the same revision", async () => {
   expect(build).toHaveBeenCalledTimes(2);
 });
 
-test("renaming a module keeps existing and new imports on one package worker", async () => {
+test("existing and new imports share one worker after a source edit", async () => {
   const { call, put, revision, analyze, build } = await fixture();
   await call("Run", []);
-  await put("go.mod", "module new.example/fixture\ngo 1.26.0\n");
+  await put("api.go", "package fixture\nfunc Run() {}\n");
   const updated = revision();
-  updated.module.package = "new.example/fixture";
   analyze.mockReturnValue(updated);
 
   await call("Run", []);
@@ -219,6 +218,16 @@ test.each([true, false])("reload preserves the imported call shape (iterator %s)
     "Go export changed: Run",
   );
   expect(build).not.toHaveBeenCalled();
+});
+
+test("a failed watch reports the registration error and allows the next call to retry", async () => {
+  const { call, build, watch } = await fixture(false, Promise.resolve(new Error("cannot watch sources")));
+  await expect(call("Run", [])).rejects.toThrow("cannot watch sources");
+  expect(build).not.toHaveBeenCalled();
+
+  watch.mockReturnValueOnce({ ready: Promise.resolve(), cancel() {} });
+  await call("Run", []);
+  expect(build).toHaveBeenCalledOnce();
 });
 
 test("a stale initial scan discards unstarted work and concurrent callers share the next build", async () => {
@@ -318,7 +327,7 @@ test("watcher loss retires all affected revisions and the next registration star
         `
      require("node:readline").createInterface({input:process.stdin}).on("line",line=>{
        const {id,file}=JSON.parse(line);
-       if(file) console.log(JSON.stringify({id,ready:true}));
+       if(file) console.log(JSON.stringify(file==="broken" ? {id,error:"cannot watch"} : {id,ready:true}));
      });
    `,
       ],
@@ -331,6 +340,9 @@ test("watcher loss retires all affected revisions and the next registration star
     const invalidate = vi.fn<() => void>();
     const a = watcher.watchRevision(revision(), invalidate);
     const b = watcher.watchRevision(revision(), invalidate);
+    const broken = watcher.watchRevision({ ...revision(), file: "broken" }, invalidate);
+    await expect(broken.ready).resolves.toEqual(new Error("cannot watch"));
+    expect(invalidate).not.toHaveBeenCalled();
     const canceled = watcher.watchRevision(revision(), invalidate);
     canceled.cancel();
     await Promise.all([a.ready, b.ready]);

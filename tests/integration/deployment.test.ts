@@ -314,7 +314,7 @@ test("the esbuild plugin writes runnable Go worker assets directly", async () =>
   expect(await readFile(addon, "utf8")).toBe("user data");
 });
 
-test("esbuild watch rebuilds for newly embedded files and edits to go.work", async () => {
+test("esbuild watch rebuilds for newly embedded files in a Go workspace", async () => {
   const { directory, put } = await goProject();
   await put(
     "assets.go",
@@ -330,8 +330,7 @@ func Count() (int32, error) {
   );
   await put("data/first.txt", "first");
   await put("entry.ts", 'import { Count } from "./assets.go";\nconsole.log(await Count());\n');
-  const workspace = "go 1.26.0\nuse ../..\n";
-  await put("go.work", workspace);
+  await put("go.work", "go 1.26.0\nuse ../..\n");
   const revisions: BuildResult[] = [];
   const watcher = await context({
     absWorkingDir: directory,
@@ -373,8 +372,6 @@ func Count() (int32, error) {
     await put("data/second.txt", "second");
     const secondWorker = await revision(1);
     expect(secondWorker).not.toBe(firstWorker);
-    await put("go.work", workspace + "// workspace edited\n");
-    expect(await revision(2)).toBe(secondWorker);
   } finally {
     await watcher.dispose();
   }

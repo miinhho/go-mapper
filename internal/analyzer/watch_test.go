@@ -9,6 +9,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/fsnotify/fsnotify"
 )
 
 func serveWatch(t *testing.T) (func(watchRequest), func(watchNotice)) {
@@ -51,6 +53,65 @@ func serveWatch(t *testing.T) (func(watchRequest), func(watchNotice)) {
 	}
 
 	return send, expect
+}
+
+func newTestWatcher(t *testing.T) (*sourceWatcher, *bytes.Buffer) {
+	t.Helper()
+	var output bytes.Buffer
+	watches := &sourceWatcher{output: json.NewEncoder(&output)}
+	if err := watches.reset(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(watches.close)
+	return watches, &output
+}
+
+func TestWatchRegistrationErrorIsLocal(t *testing.T) {
+	file := writeInput(t, t.TempDir(), "api.go", "package api")
+	watches, output := newTestWatcher(t)
+
+	valid := watchRequest{ID: 1, File: file, Stamp: snapshot(t, file, Dependencies{}).Stamp}
+	if err := watches.register(valid, false); err != nil {
+		t.Fatal(err)
+	}
+	invalid := watchRequest{ID: 2, File: filepath.Join(filepath.Dir(file), "invalid\x00", "api.go")}
+	if err := watches.register(invalid, true); err != nil {
+		t.Fatal(err)
+	}
+	var notice watchNotice
+	if err := json.Unmarshal(output.Bytes(), &notice); err != nil || notice.ID != 2 || notice.Ready || notice.Error == "" {
+		t.Fatalf("expected registration error, got %q: %v", output.String(), err)
+	}
+	if watches.active[1] == nil || watches.active[2] != nil {
+		t.Fatal("registration error should remove only the failed subscription")
+	}
+}
+
+func TestWatchRescanErrorIsLocal(t *testing.T) {
+	// The backend reports events under the physical path it watches.
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := writeInput(t, root, "api.go", "package api")
+	watches, output := newTestWatcher(t)
+
+	stamp := snapshot(t, file, Dependencies{}).Stamp
+	for _, id := range []int{1, 2} {
+		if err := watches.register(watchRequest{ID: id, File: file, Stamp: stamp}, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Simulate a dependency directory replaced by a regular file.
+	watches.active[1].Dependencies.Directories = []string{file}
+	if err := watches.change(fsnotify.Event{Name: file, Op: fsnotify.Write}); err != nil {
+		t.Fatal(err)
+	}
+	var notice watchNotice
+	if err := json.Unmarshal(output.Bytes(), &notice); err != nil || notice != (watchNotice{ID: 1}) || watches.active[2] == nil {
+		t.Fatalf("expected only the unreadable subscription to be invalidated, got %q: %v", output.String(), err)
+	}
 }
 
 func TestServeWatch(t *testing.T) {
@@ -130,12 +191,7 @@ func TestWatchSymlinkTargets(t *testing.T) {
 func TestOverflowRescansAndRestoresUnchangedSubscriptions(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	root := t.TempDir()
-	var output bytes.Buffer
-	watches := sourceWatcher{output: json.NewEncoder(&output)}
-	if err := watches.reset(); err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = watches.watcher.Close() }()
+	watches, output := newTestWatcher(t)
 
 	for i, name := range []string{"first/api.go", "second/api.go"} {
 		file := writeInput(t, root, name, "package api")
@@ -147,7 +203,7 @@ func TestOverflowRescansAndRestoresUnchangedSubscriptions(t *testing.T) {
 
 	// Drop pending events exactly as the overflow recovery path does.
 	writeInput(t, root, "first/api.go", "package changed")
-	if err := watches.reset(); err != nil {
+	if err := watches.apply(watchBatch{err: fsnotify.ErrEventOverflow}); err != nil {
 		t.Fatal(err)
 	}
 	var notice watchNotice
@@ -160,8 +216,11 @@ func TestOverflowRescansAndRestoresUnchangedSubscriptions(t *testing.T) {
 	timeout := time.After(5 * time.Second)
 	for output.Len() == 0 {
 		select {
-		case event := <-watches.watcher.Events:
-			if err := watches.change(event); err != nil {
+		case batch, ok := <-watches.batches:
+			if !ok {
+				t.Fatal("watcher closed unexpectedly")
+			}
+			if err := watches.apply(batch); err != nil {
 				t.Fatal(err)
 			}
 		case <-timeout:

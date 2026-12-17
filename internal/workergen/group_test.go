@@ -6,7 +6,6 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -53,6 +52,20 @@ func testRuntime(t *testing.T) string {
 	return dir
 }
 
+func testBuild(t *testing.T) buildWorkspace {
+	t.Helper()
+	build, err := newBuildWorkspace(os.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := build.close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return build
+}
+
 func TestGroupWorkspace(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("GOWORK", "off")
@@ -77,8 +90,9 @@ func Parse(x Summary) Summary { return x }
 
 	check := func(t *testing.T) *modfile.WorkFile {
 		t.Helper()
-		dir := t.TempDir()
-		if err := prepare(dir, entries, testRuntime(t)); err != nil {
+		build := testBuild(t)
+		dir := build.dir
+		if err := build.prepare(entries, testRuntime(t)); err != nil {
 			t.Fatal(err)
 		}
 		main := filepath.Join(dir, "main.go")
@@ -130,7 +144,7 @@ func Parse(x Summary) Summary { return x }
 		for _, module := range []string{"a", "z"} {
 			write(t, root, module+"/go.work", "go 1.26.0\nuse .\n")
 		}
-		if err := prepare(t.TempDir(), entries, testRuntime(t)); err == nil || !strings.Contains(err.Error(), "shared go.work") || !strings.Contains(err.Error(), "isolate") {
+		if err := testBuild(t).prepare(entries, testRuntime(t)); err == nil || !strings.Contains(err.Error(), "shared go.work") || !strings.Contains(err.Error(), "isolate") {
 			t.Fatalf("expected conflicting workspaces with isolation hint, got %v", err)
 		}
 	})
@@ -138,7 +152,7 @@ func Parse(x Summary) Summary { return x }
 		for _, module := range []string{"a", "z"} {
 			write(t, root, module+"/go.mod", "module "+module+".test/parser\ngo 1.26.0\nreplace dep.test/lib => ./local\n")
 		}
-		if err := prepare(t.TempDir(), entries, testRuntime(t)); err == nil || !strings.Contains(err.Error(), "isolate") || !strings.Contains(err.Error(), "dep.test/lib") {
+		if err := testBuild(t).prepare(entries, testRuntime(t)); err == nil || !strings.Contains(err.Error(), "isolate") || !strings.Contains(err.Error(), "dep.test/lib") {
 			t.Fatalf("expected replacement conflict with isolation hint, got %v", err)
 		}
 	})
@@ -157,8 +171,9 @@ func TestGroupImportsPrivatePackagesAcrossModules(t *testing.T) {
 		}
 	}
 
-	dir := t.TempDir()
-	if err := prepare(dir, entries, testRuntime(t)); err != nil {
+	build := testBuild(t)
+	dir := build.dir
+	if err := build.prepare(entries, testRuntime(t)); err != nil {
 		t.Fatal(err)
 	}
 	main, err := parser.ParseFile(token.NewFileSet(), filepath.Join(dir, "main.go"), nil, parser.ImportsOnly)
@@ -188,11 +203,8 @@ func TestGroupImportsPrivatePackagesAcrossModules(t *testing.T) {
 		fmt.Fprintf(&probe, "var _ = target%d.Read\n", i)
 	}
 	write(t, dir, "main.go", probe.String())
-	cmd := exec.Command("go", "build", ".")
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GOWORK="+filepath.Join(dir, "go.work"))
-	if log, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("build target imports: %v\n%s", err, log)
+	if err := build.compile(); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -201,7 +213,7 @@ func TestGroupRejectsRuntimeModuleCollision(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	write(t, root, "go.mod", "module "+testRuntimeModule+"\ngo 1.26.0\n")
 	entry := analyzeEntry(t, write(t, root, "app.go", "package app\nfunc Read() int32 { return 7 }\n"))
-	err := prepare(t.TempDir(), []Entry{entry}, testRuntime(t))
+	err := testBuild(t).prepare([]Entry{entry}, testRuntime(t))
 	if err == nil || !strings.Contains(err.Error(), testRuntimeModule) {
 		t.Fatalf("expected conflicting runtime module, got %v", err)
 	}
@@ -234,11 +246,11 @@ func Read() []ID { return nil }
 	if err := json.Unmarshal(payload, &decoded); err != nil {
 		t.Fatal(err)
 	}
-	if err := prepare(t.TempDir(), []Entry{decoded}, testRuntime(t)); err != nil {
+	if err := testBuild(t).prepare([]Entry{decoded}, testRuntime(t)); err != nil {
 		t.Fatalf("round-trip changed a matching entry: %v", err)
 	}
 	write(t, root, "lib.go", strings.Replace(src, "= UserID", "= ProductID", 1))
-	if err := prepare(t.TempDir(), []Entry{decoded}, testRuntime(t)); err == nil || !strings.Contains(err.Error(), "contract changed") {
+	if err := testBuild(t).prepare([]Entry{decoded}, testRuntime(t)); err == nil || !strings.Contains(err.Error(), "contract changed") {
 		t.Fatalf("expected stale scalar identity error, got %v", err)
 	}
 }
@@ -249,7 +261,7 @@ func TestGroupRejectsChangedSignature(t *testing.T) {
 	write(t, root, "go.mod", "module changed.test/lib\ngo 1.26.0\n")
 	entry := analyzeEntry(t, write(t, root, "lib.go", "package lib\nfunc Read() int32 {return 1}"))
 	write(t, root, "lib.go", "package lib\nfunc Read() int8 {return 1}")
-	if err := prepare(t.TempDir(), []Entry{entry}, testRuntime(t)); err == nil || !strings.Contains(err.Error(), "contract changed") {
+	if err := testBuild(t).prepare([]Entry{entry}, testRuntime(t)); err == nil || !strings.Contains(err.Error(), "contract changed") {
 		t.Fatalf("expected stale entry error, got %v", err)
 	}
 }
@@ -272,7 +284,7 @@ func TestGroupRejectsChangedSiblingConstant(t *testing.T) {
 	second := module("second", "v1.1.0")
 	// The combined workspace selects v1.1.0 for both packages. Read's
 	// signature and the app sources stay unchanged.
-	if err := prepare(t.TempDir(), []Entry{first, second}, testRuntime(t)); err == nil || !strings.Contains(err.Error(), "constant exports changed for app.test/first") {
+	if err := testBuild(t).prepare([]Entry{first, second}, testRuntime(t)); err == nil || !strings.Contains(err.Error(), "constant exports changed for app.test/first") {
 		t.Fatalf("expected stale sibling constant error, got %v", err)
 	}
 
@@ -282,7 +294,7 @@ func TestGroupRejectsChangedSiblingConstant(t *testing.T) {
 	write(t, root, "other/go.mod", "module app.test/other\ngo 1.26.0\n")
 	other := analyzeEntry(t, write(t, root, "other/api.go", "package other\nfunc Answer() int32 { return 42 }\n"))
 	for _, entries := range [][]Entry{{first}, {first, other}} {
-		if err := prepare(t.TempDir(), entries, tools); err == nil || !strings.Contains(err.Error(), "constant exports changed for app.test/first") {
+		if err := testBuild(t).prepare(entries, tools); err == nil || !strings.Contains(err.Error(), "constant exports changed for app.test/first") {
 			t.Fatalf("expected worker dependency drift with %d packages, got %v", len(entries), err)
 		}
 	}

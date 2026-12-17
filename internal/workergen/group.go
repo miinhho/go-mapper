@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -28,39 +27,29 @@ type Entry struct {
 // Compile uses one module graph for contract validation and compilation.
 // Only the executable outlives this workspace. The caller owns its directory.
 func Compile(entries []Entry, runtimeDir, output string, trimpath bool) (err error) {
-	dir, err := os.MkdirTemp("", "go-mapper-build-")
+	build, err := newBuildWorkspace(os.TempDir())
 	if err != nil {
 		return err
 	}
 	defer func() {
-		if cleanup := os.RemoveAll(dir); cleanup != nil {
+		if cleanup := build.close(); cleanup != nil {
 			err = errors.Join(err, cleanup)
 		}
 	}()
 
-	// Go compares its physical working directory with the paths in go.work.
-	buildDir, err := filepath.EvalSymlinks(dir)
-	if err != nil {
-		return err
-	}
-	if err := prepare(buildDir, entries, runtimeDir); err != nil {
+	if err := build.prepare(entries, runtimeDir); err != nil {
 		return err
 	}
 
-	args := []string{"build"}
+	var args []string
 	if trimpath {
 		args = append(args, "-trimpath")
 	}
-	cmd := exec.Command("go", append(args, "-o", output, ".")...)
-	cmd.Dir = buildDir
-	cmd.Env = append(os.Environ(), "GOWORK="+filepath.Join(buildDir, "go.work"))
-	if log, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("build Go worker: %w\n%s", err, log)
-	}
-	return nil
+	return build.compile(append(args, "-o", output)...)
 }
 
-func prepare(dir string, entries []Entry, runtimeDir string) error {
+func (b buildWorkspace) prepare(entries []Entry, runtimeDir string) error {
+	dir := b.dir
 	if len(entries) == 0 {
 		return errors.New("missing Go worker packages")
 	}
@@ -95,7 +84,7 @@ func prepare(dir string, entries []Entry, runtimeDir string) error {
 		targets[i].Import = path
 	}
 
-	path := filepath.Join(dir, "go.work")
+	path := b.workFile()
 	if err := os.WriteFile(path, modfile.Format(work.Syntax), 0600); err != nil {
 		return err
 	}

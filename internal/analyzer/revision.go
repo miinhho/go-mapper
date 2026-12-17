@@ -23,12 +23,29 @@ type Revision struct {
 
 // EditorRevision is used only for packages that Loader can safely reuse.
 func EditorRevision(file string) (string, error) {
-	revision, err := Snapshot(file, Dependencies{})
+	// Editor sessions can outlive configuration changes. Development workers
+	// instead pick up module and workspace settings on process restart.
+	entry := filepath.Dir(file)
+	files := make(map[string]struct{})
+	if err := addConfig(files, entry, "go.mod", "go.sum"); err != nil {
+		return "", err
+	}
+	switch work := os.Getenv("GOWORK"); work {
+	case "", "auto":
+		if err := addConfig(files, entry, "go.work", "go.work.sum"); err != nil {
+			return "", err
+		}
+	case "off":
+	default:
+		files[work] = struct{}{}
+		files[work+".sum"] = struct{}{}
+	}
+
+	revision, err := Snapshot(file, Dependencies{Files: sortedPaths(files)})
 	return revision.Stamp, err
 }
 
-// Snapshot includes potential module boundaries so creating a nearer go.mod
-// or go.work invalidates an existing build even before the next packages.Load.
+// Snapshot tracks local sources and embedded inputs for a worker build.
 func Snapshot(file string, deps Dependencies) (Revision, error) {
 	revision, err := revisionInputs(file, deps)
 	if err != nil {
@@ -63,9 +80,6 @@ func revisionInputs(file string, deps Dependencies) (Revision, error) {
 		dirs[dir] = struct{}{}
 	}
 	for dir := range dirs {
-		if err := addConfig(files, dir, "go.mod", "go.sum"); err != nil {
-			return Revision{}, err
-		}
 		entries, err := os.ReadDir(dir)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return Revision{}, err
@@ -78,17 +92,6 @@ func revisionInputs(file string, deps Dependencies) (Revision, error) {
 			}
 		}
 	}
-	switch work := os.Getenv("GOWORK"); work {
-	case "", "auto":
-		if err := addConfig(files, entry, "go.work", "go.work.sum"); err != nil {
-			return Revision{}, err
-		}
-	case "off":
-	default:
-		files[work] = struct{}{}
-		files[work+".sum"] = struct{}{}
-	}
-
 	for _, dir := range deps.EmbedDirectories {
 		dirs[dir] = struct{}{}
 	}
@@ -127,8 +130,13 @@ func resolveInputs(files, dirs map[string]struct{}, links map[string]bool) (Revi
 			if _, tracked := dirs[dir]; tracked {
 				dirs[real] = struct{}{}
 			}
-			// A parent symlink can be switched without touching its target.
-			for path := dir; path != filepath.Dir(path); path = filepath.Dir(path) {
+			// Watch replaceable project links, but don't watch the filesystem
+			// root for system aliases such as /var on macOS.
+			for path := dir; ; path = filepath.Dir(path) {
+				parent := filepath.Dir(path)
+				if parent == filepath.Dir(parent) {
+					break
+				}
 				if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
 					targets[path] = struct{}{}
 				}

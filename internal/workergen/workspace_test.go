@@ -1,9 +1,41 @@
 package workergen
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestBuildWorkspaceThroughSymlink(t *testing.T) {
+	root := t.TempDir()
+	alias := filepath.Join(t.TempDir(), "temporary")
+	if err := os.Symlink(root, alias); err != nil {
+		t.Skipf("cannot create symlink: %v", err)
+	}
+
+	build, err := newBuildWorkspace(alias)
+	if err != nil {
+		t.Fatal(err)
+	}
+	physical, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Dir(build.dir) != physical {
+		t.Errorf("workspace %q must be under physical root %q", build.dir, physical)
+	}
+
+	if err := os.Remove(alias); err != nil {
+		t.Fatal(err)
+	}
+	if err := build.close(); err != nil {
+		t.Fatal(err)
+	}
+	if entries, err := os.ReadDir(root); err != nil || len(entries) != 0 {
+		t.Fatalf("workspace cleanup left %v, err %v", entries, err)
+	}
+}
 
 func TestWorkspaceGoVersion(t *testing.T) {
 	t.Setenv("GOWORK", "off")

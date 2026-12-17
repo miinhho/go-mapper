@@ -17,7 +17,7 @@ function stopped(pid: number) {
 }
 
 test("Node watch serves Go revisions and recovers from a broken sibling in an installed package", async () => {
-  const { directory, put, read, mod } = await consumer();
+  const { directory, put, read } = await consumer();
   const api = (value: string) => `package labels
 import ("os"; _ "embed")
 //go:embed message.txt
@@ -106,8 +106,6 @@ writeFileSync("done","");`,
     await rm(join(directory, "src/extra.go"));
     pid = await restart(pid, "A1y");
     await put("src/message.txt", "2");
-    pid = await restart(pid, "A2y");
-    await put("go.mod", mod + "\n// edit\n");
     pid = await restart(pid, "A2y");
     await put("src/api.go", api("B"));
     pid = await restart(pid, "B2y");

@@ -6,7 +6,7 @@ import { analyzer, goEnvironment } from "../../compiler/workspace.js";
 
 interface Subscription {
   invalidate(): void;
-  ready?: () => void;
+  ready?: (error?: Error) => void;
 }
 
 let watcher: ReturnType<typeof launch> | undefined;
@@ -38,9 +38,9 @@ function launch() {
     });
   });
 
-  function settle(entry: Subscription) {
+  function settle(entry: Subscription, error?: Error) {
     if (entry.ready) {
-      entry.ready();
+      entry.ready(error);
       entry.ready = undefined;
       if (--pending === 0 && stdout instanceof Socket) {
         stdout.unref();
@@ -92,6 +92,10 @@ function launch() {
     }
     if (!message.ready) {
       subscriptions.delete(message.id);
+      if (entry.ready && typeof message.error === "string") {
+        settle(entry, new Error(message.error));
+        return;
+      }
       entry.invalidate();
     }
     settle(entry);
@@ -99,7 +103,7 @@ function launch() {
 
   function watch({ file, module, stamp }: RuntimeRevision, invalidate: () => void) {
     const id = ++next;
-    const ready = Promise.withResolvers<void>();
+    const ready = Promise.withResolvers<void | Error>();
     const entry: Subscription = { invalidate, ready: ready.resolve };
     subscriptions.set(id, entry);
     if (pending++ === 0 && stdout instanceof Socket) {

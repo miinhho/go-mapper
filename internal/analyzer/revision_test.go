@@ -37,18 +37,13 @@ func TestSnapshotLocalDependencies(t *testing.T) {
 	deps := Dependencies{Directories: []string{root, filepath.Dir(dep)}, Files: []string{file, dep}}
 	initial := snapshot(t, file, deps)
 
-	for _, name := range []string{"lib/go.mod", "lib/sub/go.mod", "go.sum"} {
-		if !slices.Contains(initial.WatchFiles, filepath.Join(root, name)) {
-			t.Errorf("not watching %s", name)
-		}
-	}
 	for _, name := range []string{"lib/sub/_draft.go", "lib/sub/.preview.go", "api_test.go", "notes.txt"} {
 		writeInput(t, root, name, "ignored")
 	}
 	if snapshot(t, file, deps).Stamp != initial.Stamp {
 		t.Fatal("unrelated inputs invalidated package")
 	}
-	for _, name := range []string{"lib/go.mod", "lib/sub/go.mod", "lib/sub/new.go", "lib/sub/algo.sx", "go.sum"} {
+	for _, name := range []string{"lib/sub/new.go", "lib/sub/algo.sx"} {
 		added := writeInput(t, root, name, "new")
 		if snapshot(t, file, deps).Stamp == initial.Stamp {
 			t.Errorf("missed addition of %s", name)
@@ -59,6 +54,32 @@ func TestSnapshotLocalDependencies(t *testing.T) {
 		if snapshot(t, file, deps).Stamp != initial.Stamp {
 			t.Errorf("unexpected revision after removal of %s", name)
 		}
+	}
+}
+
+func TestWorkerIgnoresModuleAndWorkspaceChanges(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GOWORK", "off")
+	writeInput(t, root, "go.mod", "module example.org/app\ngo 1.26.0\n")
+	file := writeInput(t, root, "api/api.go", "package api")
+	deps, err := LoadDependencies(file, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial := snapshot(t, file, deps)
+	if !slices.Equal(initial.WatchFiles, []string{file}) || !slices.Equal(initial.WatchDirs, []string{filepath.Dir(file)}) {
+		t.Fatalf("unexpected worker watch inputs: %+v", initial)
+	}
+
+	t.Setenv("GOWORK", filepath.Join(root, "go.work"))
+	for _, name := range []string{"go.mod", "go.sum", "go.work", "go.work.sum", "api/go.mod"} {
+		writeInput(t, root, name, "changed")
+	}
+	if snapshot(t, file, deps).Stamp != initial.Stamp {
+		t.Fatal("configuration change invalidated running worker")
 	}
 }
 
@@ -126,12 +147,14 @@ func TestEditorRevisionUsesNearestModuleAndWorkspace(t *testing.T) {
 
 	work := writeInput(t, root, "external/go.work", "explicit")
 	t.Setenv("GOWORK", work)
-	explicit := snapshot(t, file, Dependencies{})
-	if !slices.Contains(explicit.WatchFiles, work) || !slices.Contains(explicit.WatchFiles, work+".sum") {
-		t.Fatal("explicit workspace or checksums missing from build inputs")
+	explicit := read()
+	writeInput(t, root, "external/go.work", "changed")
+	if read() == explicit {
+		t.Fatal("missed explicit workspace")
 	}
+	explicit = read()
 	writeInput(t, root, "external/go.work.sum", "edited")
-	if read() == explicit.Stamp {
+	if read() == explicit {
 		t.Fatal("missed explicit workspace checksum")
 	}
 }

@@ -3,8 +3,10 @@ package analyzer
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 
@@ -19,8 +21,9 @@ type watchRequest struct {
 }
 
 type watchNotice struct {
-	ID    int  `json:"id"`
-	Ready bool `json:"ready,omitempty"`
+	ID    int    `json:"id"`
+	Ready bool   `json:"ready,omitempty"`
+	Error string `json:"error,omitempty"`
 }
 
 type subscription struct {
@@ -33,6 +36,7 @@ type subscription struct {
 // The last subscription releases the underlying OS watch.
 type sourceWatcher struct {
 	watcher *fsnotify.Watcher
+	batches <-chan watchBatch
 	output  *json.Encoder
 	active  map[int]*subscription
 	byDir   map[string]map[int]*subscription
@@ -45,6 +49,9 @@ func (s *sourceWatcher) remove(id int) {
 	}
 	delete(s.active, id)
 	for dir := range sub.dirs {
+		if s.byDir[dir] == nil {
+			continue
+		}
 		delete(s.byDir[dir], id)
 		if len(s.byDir[dir]) == 0 {
 			delete(s.byDir, dir)
@@ -65,9 +72,26 @@ func (s *sourceWatcher) register(req watchRequest, acknowledge bool) error {
 		return nil
 	}
 
+	stale, err := s.install(req)
+	if err != nil {
+		s.remove(req.ID)
+		return s.output.Encode(watchNotice{ID: req.ID, Error: err.Error()})
+	}
+	if stale {
+		return s.invalidate(req.ID)
+	}
+	if acknowledge {
+		return s.output.Encode(watchNotice{ID: req.ID, Ready: true})
+	}
+	return nil
+}
+
+// install reports whether the source revision changed during registration.
+// A failed subscription must not interrupt other users of the same watcher.
+func (s *sourceWatcher) install(req watchRequest) (bool, error) {
 	inputs, err := revisionInputs(req.File, req.Dependencies)
 	if err != nil {
-		return s.invalidate(req.ID)
+		return false, fmt.Errorf("inspect watch inputs for %s: %w", req.File, err)
 	}
 	sub := &subscription{watchRequest: req, inputs: inputs, dirs: make(map[string]struct{})}
 	s.active[req.ID] = sub
@@ -87,10 +111,14 @@ func (s *sourceWatcher) register(req watchRequest, acknowledge bool) error {
 	for dir := range sub.dirs {
 		if s.byDir[dir] == nil {
 			if err := s.watcher.Add(dir); err != nil {
+				// A backend may also report a missing child while adding an
+				// existing directory. Only a missing input is a stale revision.
 				if errors.Is(err, fs.ErrNotExist) {
-					return s.invalidate(req.ID)
+					if _, statErr := os.Stat(dir); errors.Is(statErr, fs.ErrNotExist) {
+						return true, nil
+					}
 				}
-				return err
+				return false, fmt.Errorf("watch directory %s: %w", dir, err)
 			}
 			s.byDir[dir] = make(map[int]*subscription)
 		}
@@ -99,19 +127,16 @@ func (s *sourceWatcher) register(req watchRequest, acknowledge bool) error {
 
 	// Install all watches before comparing with the analyzer's snapshot.
 	// Writes during registration are either visible here or queued as events.
-	if sub.stale() {
-		return s.invalidate(req.ID)
-	}
-	if acknowledge {
-		return s.output.Encode(watchNotice{ID: req.ID, Ready: true})
-	}
-	return nil
+	return sub.stale()
 }
 
-func (sub *subscription) stale() bool {
+func (sub *subscription) stale() (bool, error) {
 	current, err := Snapshot(sub.File, sub.Dependencies)
-	return err != nil || current.Stamp != sub.Stamp ||
-		!slices.Equal(current.WatchFiles, sub.inputs.WatchFiles) || !slices.Equal(current.WatchDirs, sub.inputs.WatchDirs)
+	if err != nil {
+		return false, fmt.Errorf("check watched sources for %s: %w", sub.File, err)
+	}
+	return current.Stamp != sub.Stamp ||
+		!slices.Equal(current.WatchFiles, sub.inputs.WatchFiles) || !slices.Equal(current.WatchDirs, sub.inputs.WatchDirs), nil
 }
 
 func (s *sourceWatcher) change(event fsnotify.Event) error {
@@ -126,7 +151,6 @@ func (s *sourceWatcher) change(event fsnotify.Event) error {
 
 	dir := filepath.Dir(event.Name)
 	for id, sub := range s.byDir[dir] {
-		// Ancestor directories are watched solely for module/workspace files.
 		if _, found := slices.BinarySearch(sub.inputs.WatchFiles, event.Name); !found {
 			if _, watched := slices.BinarySearch(sub.inputs.WatchDirs, dir); !watched {
 				continue
@@ -135,13 +159,37 @@ func (s *sourceWatcher) change(event fsnotify.Event) error {
 				continue
 			}
 		}
-		if sub.stale() {
+		// A failed rescan invalidates only this worker. A new registration
+		// will report the underlying error if the input is still unreadable.
+		if stale, err := sub.stale(); err != nil || stale {
 			if err := s.invalidate(id); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
+}
+
+func (s *sourceWatcher) apply(batch watchBatch) error {
+	if errors.Is(batch.err, fsnotify.ErrEventOverflow) {
+		return s.reset()
+	}
+	if batch.err != nil {
+		return batch.err
+	}
+	for path, op := range batch.paths {
+		if err := s.change(fsnotify.Event{Name: path, Op: op}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *sourceWatcher) close() {
+	_ = s.watcher.Close()
+	// Join the event reader before switching to a new backend.
+	for range s.batches {
+	}
 }
 
 // Overflow may have lost a rename, including the removal of an OS watch.
@@ -152,10 +200,11 @@ func (s *sourceWatcher) reset() error {
 		return err
 	}
 	if s.watcher != nil {
-		_ = s.watcher.Close()
+		s.close()
 	}
 	previous := s.active
 	s.watcher = watcher
+	s.batches = watchEvents(watcher.Events, watcher.Errors)
 	s.active = make(map[int]*subscription)
 	s.byDir = make(map[string]map[int]*subscription)
 	for _, sub := range previous {
@@ -173,7 +222,7 @@ func ServeWatch(input io.Reader, output io.Writer) error {
 	if err := s.reset(); err != nil {
 		return err
 	}
-	defer func() { _ = s.watcher.Close() }()
+	defer s.close()
 
 	done := make(chan struct{})
 	defer close(done)
@@ -206,21 +255,11 @@ func ServeWatch(input io.Reader, output io.Writer) error {
 			if err := s.register(req, true); err != nil {
 				return err
 			}
-		case event, ok := <-s.watcher.Events:
+		case batch, ok := <-s.batches:
 			if !ok {
 				return io.ErrUnexpectedEOF
 			}
-			if err := s.change(event); err != nil {
-				return err
-			}
-		case err, ok := <-s.watcher.Errors:
-			if !ok {
-				return io.ErrUnexpectedEOF
-			}
-			if !errors.Is(err, fsnotify.ErrEventOverflow) {
-				return err
-			}
-			if err := s.reset(); err != nil {
+			if err := s.apply(batch); err != nil {
 				return err
 			}
 		}

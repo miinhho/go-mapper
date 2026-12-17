@@ -1,4 +1,3 @@
-load("@bazel_lib//lib:copy_file.bzl", "copy_file")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:cc_static_library.bzl", "cc_static_library")
 
@@ -28,10 +27,14 @@ cc_library(
             "-luserenv",
             "-lws2_32",
             "-lwsock32",
-            # cgo links the static IPC archive with gcc, not the C++ driver.
-            "-l:libstdc++.a",
-            "-l:libgcc_eh.a",
-            "-l:libwinpthread.a",
+            # MinGW prefers import libraries by default. Select the static
+            # runtimes locally since cgo rejects GNU ld's -l:filename syntax.
+            "-Wl,--push-state",
+            "-Wl,-Bstatic",
+            "-lstdc++",
+            "-lgcc_eh",
+            "-lwinpthread",
+            "-Wl,--pop-state",
         ],
         "//conditions:default": [],
     }),
@@ -52,12 +55,22 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
-# cc_static_library collects C++ objects, but the Rust staticlib is already
-# an archive. Give it a stable name for the consumer's cgo linker.
-copy_file(
+# The Rust staticlib includes precompiled standard library objects. Remove
+# embedded bitcode from Mach-O and COFF objects before cgo validates them.
+genrule(
     name = "iceoryx_archive",
-    src = "@iceoryx2//iceoryx2-ffi/c:iceoryx2-ffi-c-static-rust",
-    out = "libgomapper_iox.a",
+    srcs = ["@iceoryx2//iceoryx2-ffi/c:iceoryx2-ffi-c-static-rust"],
+    outs = ["libgomapper_iox.a"],
+    cmd = select({
+        "@platforms//os:macos": "$(execpath @llvm//tools:llvm-objcopy) '--remove-section=__LLVM,*' $< $@",
+        "@platforms//os:windows": "$(execpath @llvm//tools:llvm-objcopy) --remove-section=.llvmbc --remove-section=.llvmcmd $< $@",
+        "//conditions:default": "cp $< $@",
+    }),
+    tools = select({
+        "@platforms//os:macos": ["@llvm//tools:llvm-objcopy"],
+        "@platforms//os:windows": ["@llvm//tools:llvm-objcopy"],
+        "//conditions:default": [],
+    }),
     visibility = ["//visibility:public"],
 )
 

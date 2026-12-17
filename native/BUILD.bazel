@@ -68,8 +68,20 @@ genrule(
         "@platforms//os:macos": "'--remove-section=__LLVM,*'",
         "@platforms//os:windows": _BITCODE_FLAGS + " --remove-section=.drectve",
         "//conditions:default": _BITCODE_FLAGS,
-    }) + " $< $@",
-    tools = ["@llvm//tools:llvm-objcopy"],
+    }) + " $< $@" + select({
+        # Rust ships split debug objects, including empty COFF members that
+        # Go rejects. Use a response file for the long list of member names.
+        "@platforms//os:windows": """
+            $(execpath @llvm//tools:llvm-ar) t $@ | sed -n '/[.]dwo[[:space:]]*$$/p' > $@.debug-members
+            $(execpath @llvm//tools:llvm-ar) d $@ @$@.debug-members
+            rm $@.debug-members
+        """,
+        "//conditions:default": "",
+    }),
+    tools = ["@llvm//tools:llvm-objcopy"] + select({
+        "@platforms//os:windows": ["@llvm//tools:llvm-ar"],
+        "//conditions:default": [],
+    }),
     visibility = ["//visibility:public"],
 )
 

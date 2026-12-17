@@ -94,6 +94,81 @@ register new ones after the old worker exits.
   restart Node, build and type-checking watchers, and your editor so they
   use the same settings.
 
+## Vite Node SSR
+
+Use the Vite plugin for server modules that run in Node. Keep Go imports
+out of the client graph, including shared modules imported by the browser.
+Run `npm install -D vite@^8.4.2` and add the plugin to `vite.config.ts`.
+
+```ts
+import { defineConfig } from "vite";
+import { goModulePlugin } from "go-content-mapper/vite";
+
+export default defineConfig({ plugins: [goModulePlugin()] });
+```
+
+With the [project setup](#set-up-a-project) above, save this server entry
+as `src/entry-server.ts`. Keep the `contentMappers` setting in `tsconfig.json`
+so TypeScript can check the Go imports.
+
+```ts
+import { Greet } from "./main.go";
+
+export async function render(): Promise<string> {
+  return await Greet();
+}
+```
+
+For a standalone example, save this as `server.mjs`. Load the server
+entry on each development request so Vite can pick up edits to the Go
+file and its siblings. Closing Vite releases the development workers.
+
+```js
+import { createServer } from "node:http";
+
+let vite;
+if (!process.argv.includes("--production")) {
+  const { createServer: createViteServer } = await import("vite");
+  vite = await createViteServer({
+    server: { middlewareMode: true, ws: false },
+    appType: "custom",
+  });
+}
+
+const server = createServer(async (_request, response) => {
+  try {
+    const { render } = vite
+      ? await vite.ssrLoadModule("/src/entry-server.ts")
+      : await import("./dist/server/entry-server.js");
+    response.end(await render());
+  } catch (error) {
+    console.error(error);
+    response.writeHead(500).end();
+  }
+});
+server.on("close", () => vite?.close());
+server.listen(3000);
+```
+
+```sh
+npx tsc --noEmit --runExternalCode
+node server.mjs
+```
+
+Visit `http://localhost:3000`. Edit the greeting in `src/main.go` and
+refresh the page. Stop the dev server before running the production build.
+
+```sh
+npx vite build --ssr src/entry-server.ts --outDir dist/server
+node server.mjs --production
+```
+
+Build ESM output on the same OS and CPU architecture as the target.
+Deploy `server.mjs`, your package manifest and lockfile, and all of
+`dist/server/` including `go/mapper.node` and the worker executables.
+Preserve executable permissions and install production dependencies with
+`npm ci --omit=dev`. The deployed server runs without Vite or a Go toolchain.
+
 ## Build for production
 
 Build on the same OS and CPU architecture as your deployment target.

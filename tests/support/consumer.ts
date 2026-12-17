@@ -44,14 +44,20 @@ export async function consumer() {
   );
   const mod = "module example.org/service\n\ngo 1.26.0\n";
   await put("go.mod", mod);
+  const require = createRequire(join(directory, "package.json"));
   return {
     directory,
     put,
     npm,
     async goModulePlugin() {
-      const require = createRequire(join(directory, "package.json"));
       const plugin: typeof import("go-content-mapper/esbuild") = await import(
         pathToFileURL(require.resolve("go-content-mapper/esbuild")).href
+      );
+      return plugin.goModulePlugin();
+    },
+    async vitePlugin() {
+      const plugin: typeof import("go-content-mapper/vite") = await import(
+        pathToFileURL(require.resolve("go-content-mapper/vite")).href
       );
       return plugin.goModulePlugin();
     },

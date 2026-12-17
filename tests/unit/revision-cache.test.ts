@@ -1,12 +1,12 @@
+import { createDevelopmentSession } from "../../packages/go-content-mapper/src/development/session.js";
 import { withOptions } from "../../packages/go-content-mapper/src/runtime/options.js";
 import { spawn } from "node:child_process";
 import * as workspace from "../../packages/go-content-mapper/src/compiler/workspace.js";
 import { dirname, join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
-import { bind, closeWorkers } from "../../packages/go-content-mapper/src/adapters/node/binding.js";
+import { bind, closeWorkers, watcher } from "../../packages/go-content-mapper/src/adapters/node/binding.js";
 import * as analyzer from "../../packages/go-content-mapper/src/compiler/analyze.js";
 import * as builder from "../../packages/go-content-mapper/src/compiler/worker-build.js";
-import * as watcher from "../../packages/go-content-mapper/src/adapters/node/watch.js";
 import * as processManager from "../../packages/go-content-mapper/src/runtime/worker-process.js";
 import { realpathSync } from "node:fs";
 
@@ -302,6 +302,27 @@ test("closing during an invalidated build cleans the artifact without restarting
   expect(remove).toHaveBeenCalledOnce();
   expect(analyze).not.toHaveBeenCalled();
   expect(start).not.toHaveBeenCalled();
+});
+
+test("a stale compiler result invalidates the host once even before the watch event", async () => {
+  const { build, revision } = fixture();
+  const invalidate = vi.fn<(directory: string) => void>();
+  const session = createDevelopmentSession({ defaults: () => ({}), invalidate });
+  const watch = vi.spyOn(session.watcher, "watchRevision").mockImplementation(() => ({
+    ready: Promise.resolve(),
+    cancel() {},
+  }));
+  try {
+    const input = revision();
+    const call = session.bind(input);
+    build.mockRejectedValueOnce(new builder.StaleRevisionError("changed"));
+    await call("Run", []);
+    expect(invalidate).toHaveBeenCalledExactlyOnceWith(dirname(input.file));
+    watch.mock.calls[0][1]();
+    expect(invalidate).toHaveBeenCalledTimes(1);
+  } finally {
+    await session.close();
+  }
 });
 
 test("a stale build also invalidates the revision before the watch event arrives", async () => {

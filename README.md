@@ -68,6 +68,7 @@ project root. For a project with source files under `src/`, see the
 
 - [Add the mapper to an existing Node.js project](docs/node.md#set-up-a-project)
 - [Pass values and handle Go errors](docs/types.md)
+- [Import Go in Vite Node SSR](docs/node.md#vite-node-ssr)
 - [Build and deploy with TypeScript, SWC or esbuild](docs/node.md#build-for-production)
 - [Choose which packages share state and set call deadlines](docs/workers.md)
 - [Build and test the mapper from source](CONTRIBUTING.md)

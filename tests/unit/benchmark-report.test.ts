@@ -33,6 +33,8 @@ test("rejects empty, invalid or incomparable benchmark reports", () => {
 
 test("reports p99 only for sufficiently sampled request latencies", () => {
   const values = Array.from({ length: 100 }, (_, i) => i + 1);
+  const short = summarize({ ...baseline, samples: { "prebuilt.add.ns": values.slice(1) } });
+  expect(short[0].p99).toBeUndefined();
   const stats = summarize({
     ...baseline,
     samples: { "prebuilt.add.ns": values, "go.example.ns/op": values, "dev.build.ns": [1] },

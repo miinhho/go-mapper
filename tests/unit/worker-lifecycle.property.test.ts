@@ -1,5 +1,3 @@
-import { createRequire } from "node:module";
-import { dirname } from "node:path";
 import fc from "fast-check";
 import { expect, test, vi } from "vitest";
 import * as binding from "../../packages/go-content-mapper/src/platform/binding.js";
@@ -8,38 +6,48 @@ import * as processManager from "../../packages/go-content-mapper/src/runtime/wo
 import { createWorkerGroup } from "../../packages/go-content-mapper/src/runtime/worker-session.js";
 import { sampling } from "../support/property.ts";
 
+function nativeClient() {
+  return {
+    close: vi.fn<() => void>(),
+    connect: vi.fn<() => Promise<void>>(),
+    keepAlive: vi.fn<() => void>(),
+    onOperation: vi.fn<() => void>(),
+    publish: vi.fn<() => boolean>(),
+    receive: vi.fn<() => undefined>(),
+    send: vi.fn<binding.NativeClient["send"]>(),
+    cancel: vi.fn<binding.NativeClient["cancel"]>(),
+  };
+}
+
 test("closing while opening the native client releases it without a handshake", async () => {
   const worker = createWorkerGroup(() => "worker", "native");
-  const close = vi.fn<() => void>();
-  const connect = vi.fn<() => Promise<void>>();
+  const client = nativeClient();
   using open = vi.spyOn(binding, "openClient").mockImplementation(() => {
     void worker.stop();
-    return {
-      close,
-      connect,
-      keepAlive: vi.fn<() => void>(),
-      onOperation: vi.fn<() => void>(),
-      publish: vi.fn<() => boolean>(),
-      receive: vi.fn<() => undefined>(),
-      send: vi.fn<binding.NativeClient["send"]>(),
-      cancel: vi.fn<binding.NativeClient["cancel"]>(),
-    };
+    return client;
   });
   await expect(worker.start()).rejects.toThrow("closed");
   await worker.stop();
   expect(open).toHaveBeenCalledOnce();
-  expect(connect).not.toHaveBeenCalled();
-  expect(close).toHaveBeenCalledOnce();
+  expect(client.connect).not.toHaveBeenCalled();
+  expect(client.close).toHaveBeenCalledOnce();
 });
 
 test("synchronous spawn failures release the client and preserve the shared failure", async () => {
-  const native = dirname(createRequire(import.meta.url).resolve("../../native/bindings/node/mapper.node"));
-  const worker = createWorkerGroup(() => "invalid\0binary", native);
-  for (let attempt = 0; attempt < 2; attempt++) {
+  using open = vi.spyOn(binding, "openClient");
+  const worker = createWorkerGroup(() => "invalid\0binary", "native");
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const client = nativeClient();
+    open.mockReturnValueOnce(client);
     const opening = worker.start();
     expect(worker.start()).toBe(opening);
     await expect(opening).rejects.toMatchObject({ code: "ERR_INVALID_ARG_VALUE" });
+    expect(open).toHaveBeenCalledTimes(attempt);
+    // The Go bootstrap reads a fixed-width service name for each launch.
+    expect(open.mock.calls[attempt - 1][1]).toMatch(/^gomapper-[a-f0-9]{48}$/);
+    expect(client.close).toHaveBeenCalledOnce();
   }
+  expect(open.mock.calls[0][1]).not.toBe(open.mock.calls[1][1]);
   await worker.stop();
 });
 

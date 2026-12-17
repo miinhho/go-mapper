@@ -101,6 +101,14 @@ test("project stream and worker limits can be overridden independently", async (
   await configure({ timeout: { stream: false }, concurrency: 1 });
   const settings = projectSettings(root).worker;
   expect(settings).toEqual({ stream: false, concurrency: 1 });
+  expect(resolveWorkerSettings(settings, { GO_MAPPER_CONCURRENCY: "128" })).toMatchObject({
+    stream: false,
+    concurrency: 128,
+  });
+  expect(resolveWorkerSettings(settings, { GO_MAPPER_STREAM_TIMEOUT_MS: "15" })).toMatchObject({
+    stream: 15,
+    concurrency: 1,
+  });
   expect(
     resolveWorkerSettings(settings, { GO_MAPPER_CONCURRENCY: "128", GO_MAPPER_STREAM_TIMEOUT_MS: "15" }),
   ).toMatchObject({ stream: 15, concurrency: 128 });

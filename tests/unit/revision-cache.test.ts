@@ -8,7 +8,7 @@ import * as analyzer from "../../packages/go-content-mapper/src/compiler/analyze
 import * as builder from "../../packages/go-content-mapper/src/compiler/worker-build.js";
 import * as watcher from "../../packages/go-content-mapper/src/adapters/node/watch.js";
 import * as processManager from "../../packages/go-content-mapper/src/runtime/worker-process.js";
-import { goProject } from "../support/go-project.js";
+import { realpathSync } from "node:fs";
 
 vi.mock("node:child_process", { spy: true });
 
@@ -17,8 +17,10 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-async function fixture(iterator = false, initial: Promise<void | Error> = Promise.resolve()) {
-  const { directory, put: write } = await goProject();
+function fixture(iterator = false, initial: Promise<void | Error> = Promise.resolve()) {
+  // bind resolves real paths. The mocked watcher supplies all revision changes.
+  const path = realpathSync(join(import.meta.dirname, "../fixtures/lifecycle/api.go"));
+  const directory = dirname(path);
   let version = 0;
   let notify: (() => void) | undefined;
   const watch = vi.spyOn(watcher, "watchRevision").mockImplementation((_, invalidate) => {
@@ -36,11 +38,6 @@ async function fixture(iterator = false, initial: Promise<void | Error> = Promis
     version++;
     notify?.();
   };
-  async function put(name: string, content: string) {
-    await write(name, content);
-    change();
-  }
-  const path = join(directory, "api.go");
   const dependencies = { directories: [directory], files: [path], embedDirectories: [] };
   const module: analyzer.RuntimeRevision["module"] = {
     package: "fixture",
@@ -78,11 +75,11 @@ async function fixture(iterator = false, initial: Promise<void | Error> = Promis
     stop: async () => {},
   }));
 
-  return { change, watch, put, analyze, build, start, remove, revision, call: bind({ path, ...revision() }) };
+  return { change, watch, analyze, build, start, remove, revision, call: bind({ path, ...revision() }) };
 }
 
 test("concurrent closes wait for the same worker artifact cleanup", async () => {
-  const { call, remove } = await fixture();
+  const { call, remove } = fixture();
   await call("Run", []);
   const cleanup = Promise.withResolvers<void>();
   remove.mockReturnValueOnce(cleanup.promise);
@@ -101,7 +98,9 @@ test("concurrent closes wait for the same worker artifact cleanup", async () => 
 });
 
 test("replaced workers are retained until their last call completes", async () => {
-  const { call, put, analyze, build, start, remove } = await fixture();
+  const { call, change, analyze, build, start, remove } = fixture();
+  const removeOld = vi.fn<() => Promise<void>>(async () => {});
+  build.mockResolvedValueOnce({ remove: removeOld, binary: "old", buildMs: 1, binaryBytes: 2 });
   const response = Promise.withResolvers<void>();
   const sent = Promise.withResolvers<void>();
   start.mockResolvedValueOnce({
@@ -117,19 +116,21 @@ test("replaced workers are retained until their last call completes", async () =
 
   const pending = call("Run", []);
   await sent.promise;
-  await put("new.go", "package fixture\n");
+  change();
   await Promise.all([call("Run", []), call("Run", [])]);
   expect(analyze).toHaveBeenCalledOnce();
   expect(build).toHaveBeenCalledTimes(2);
+  expect(removeOld).not.toHaveBeenCalled();
   expect(remove).not.toHaveBeenCalled();
 
   response.resolve();
   await pending;
-  await vi.waitFor(() => expect(remove).toHaveBeenCalledOnce());
+  await vi.waitFor(() => expect(removeOld).toHaveBeenCalledOnce());
+  expect(remove).not.toHaveBeenCalled();
 });
 
 test("a failed shared build can be retried on the same revision", async () => {
-  const { call, build } = await fixture();
+  const { call, build } = fixture();
   build.mockRejectedValueOnce(new Error("build failed"));
 
   const attempts = await Promise.allSettled([call("Run", []), call("Run", [])]);
@@ -141,9 +142,9 @@ test("a failed shared build can be retried on the same revision", async () => {
 });
 
 test("existing and new imports share one worker after a source edit", async () => {
-  const { call, put, revision, analyze, build } = await fixture();
+  const { call, change, revision, analyze, build } = fixture();
   await call("Run", []);
-  await put("api.go", "package fixture\nfunc Run() {}\n");
+  change();
   const updated = revision();
   analyze.mockReturnValue(updated);
 
@@ -156,10 +157,10 @@ test("existing and new imports share one worker after a source edit", async () =
 });
 
 test("moving an export to a sibling file invalidates only the old import", async () => {
-  const { call, put, revision, analyze, build } = await fixture();
-  await put("moved.go", "package fixture\nfunc Run() {}\n");
+  const { call, change, revision, analyze, build } = fixture();
+  change();
   const updated = revision();
-  const moved = join(dirname(updated.file), "moved.go");
+  const moved = realpathSync(join(import.meta.dirname, "../fixtures/lifecycle/helper.go"));
   updated.module.signatures[0].file = moved;
   analyze.mockReturnValue(updated);
 
@@ -171,10 +172,10 @@ test("moving an export to a sibling file invalidates only the old import", async
 });
 
 test("an iterator selects its revision on first read after a reload", async () => {
-  const { call, put, analyze, build, remove } = await fixture(true);
+  const { call, change, analyze, build, remove } = fixture(true);
   const events = () => call("Run", []) as AsyncIterableIterator<unknown>;
   const dormant = events();
-  await put("new.go", "package fixture\n");
+  change();
   await events().next();
   await expect(dormant.next()).resolves.toEqual({ done: true, value: undefined });
   expect(analyze).toHaveBeenCalledOnce();
@@ -183,8 +184,8 @@ test("an iterator selects its revision on first read after a reload", async () =
 });
 
 test("an iterator import reports the original analysis error on reload", async () => {
-  const { call, put, analyze, build } = await fixture(true);
-  await put("new.go", "package fixture\n");
+  const { call, change, analyze, build } = fixture(true);
+  change();
   analyze.mockImplementationOnce(() => {
     throw new Error("invalid Go source");
   });
@@ -195,8 +196,8 @@ test("an iterator import reports the original analysis error on reload", async (
 });
 
 test("a deleted iterator fails before starting a worker", async () => {
-  const { call, put, analyze, revision, build } = await fixture(true);
-  await put("new.go", "package fixture\n");
+  const { call, change, analyze, revision, build } = fixture(true);
+  change();
   const updated = revision();
   updated.module.signatures = [];
   analyze.mockReturnValue(updated);
@@ -207,21 +208,21 @@ test("a deleted iterator fails before starting a worker", async () => {
 });
 
 test.each([true, false])("reload preserves the imported call shape (iterator %s)", async (iterator) => {
-  const { call, put, analyze, revision, build } = await fixture(iterator);
-  await put("new.go", "package fixture\n");
+  const { call, change, analyze, revision, build } = fixture(iterator);
+  change();
   const updated = revision();
   updated.module.rules.scalars = { string: { family: "string" } };
   updated.module.signatures[0].iterator = iterator ? undefined : { kind: "string" };
   analyze.mockReturnValue(updated);
   const invocation = call("Run", []);
-  await expect("next" in invocation ? invocation.next() : invocation).rejects.toThrow(
-    "Go export changed: Run",
-  );
+  expect("next" in invocation).toBe(iterator);
+  const result = iterator ? (invocation as AsyncIterableIterator<unknown>).next() : invocation;
+  await expect(result).rejects.toThrow("Go export changed: Run");
   expect(build).not.toHaveBeenCalled();
 });
 
 test("a failed watch reports the registration error and allows the next call to retry", async () => {
-  const { call, build, watch } = await fixture(false, Promise.resolve(new Error("cannot watch sources")));
+  const { call, build, watch } = fixture(false, Promise.resolve(new Error("cannot watch sources")));
   await expect(call("Run", [])).rejects.toThrow("cannot watch sources");
   expect(build).not.toHaveBeenCalled();
 
@@ -232,7 +233,7 @@ test("a failed watch reports the registration error and allows the next call to 
 
 test("a stale initial scan discards unstarted work and concurrent callers share the next build", async () => {
   const scan = Promise.withResolvers<void>();
-  const { call, build, change, watch, analyze } = await fixture(false, scan.promise);
+  const { call, build, change, watch, analyze } = fixture(false, scan.promise);
   const pending = call("Run", []);
   expect(build).not.toHaveBeenCalled();
   change();
@@ -247,7 +248,7 @@ test("a stale initial scan discards unstarted work and concurrent callers share 
 });
 
 test("a stale compiler result retries once per revision without overlapping builds", async () => {
-  const { call, build, change, start, analyze } = await fixture();
+  const { call, build, change, start, analyze } = fixture();
   const first = Promise.withResolvers<builder.WorkerArtifact>();
   build.mockReturnValueOnce(first.promise);
   const pending = call("Run", []);
@@ -266,7 +267,7 @@ test("a stale compiler result retries once per revision without overlapping buil
 });
 
 test("an edit followed by a revert discards a successful build before any caller can use it", async () => {
-  const { call, build, change, start, analyze, revision } = await fixture();
+  const { call, build, change, start, analyze, revision } = fixture();
   // The source stamp has returned to its original value by the next analysis.
   analyze.mockReturnValue(revision());
   const first = Promise.withResolvers<builder.WorkerArtifact>();
@@ -287,7 +288,7 @@ test("an edit followed by a revert discards a successful build before any caller
 });
 
 test("closing during an invalidated build cleans the artifact without restarting", async () => {
-  const { call, build, change, start, analyze } = await fixture();
+  const { call, build, change, start, analyze } = fixture();
   const first = Promise.withResolvers<builder.WorkerArtifact>();
   const remove = vi.fn<() => Promise<void>>(async () => {});
   build.mockReturnValueOnce(first.promise);
@@ -304,7 +305,7 @@ test("closing during an invalidated build cleans the artifact without restarting
 });
 
 test("a stale build also invalidates the revision before the watch event arrives", async () => {
-  const { call, build, analyze, start } = await fixture();
+  const { call, build, analyze, start } = fixture();
   build.mockRejectedValueOnce(new builder.StaleRevisionError("changed"));
   await Promise.all([call("Run", []), call("Run", [])]);
   expect(analyze).toHaveBeenCalledOnce();
@@ -313,7 +314,7 @@ test("a stale build also invalidates the revision before the watch event arrives
 });
 
 test("watcher loss retires all affected revisions and the next registration starts a new watcher", async () => {
-  const { revision, watch } = await fixture();
+  const { revision, watch } = fixture();
   watch.mockRestore();
   vi.spyOn(workspace, "analyzer").mockReturnValue("analyzer");
   vi.spyOn(workspace, "goEnvironment").mockReturnValue(process.env);
@@ -326,8 +327,10 @@ test("watcher loss retires all affected revisions and the next registration star
         "-e",
         `
      require("node:readline").createInterface({input:process.stdin}).on("line",line=>{
-       const {id,file}=JSON.parse(line);
-       if(file) console.log(JSON.stringify(file==="broken" ? {id,error:"cannot watch"} : {id,ready:true}));
+       const {id,file,dependencies,stamp}=JSON.parse(line);
+       if (!file) return;
+       const valid = stamp === "0" && dependencies?.files?.[0] === file;
+       console.log(JSON.stringify(valid ? {id,ready:true} : {id,error:"cannot watch"}));
      });
    `,
       ],
@@ -345,12 +348,16 @@ test("watcher loss retires all affected revisions and the next registration star
     expect(invalidate).not.toHaveBeenCalled();
     const canceled = watcher.watchRevision(revision(), invalidate);
     canceled.cancel();
-    await Promise.all([a.ready, b.ready]);
+    await expect(Promise.all([a.ready, b.ready, canceled.ready])).resolves.toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
     expect(children).toHaveLength(1);
     children[0].kill();
     await vi.waitFor(() => expect(invalidate).toHaveBeenCalledTimes(2));
     const replacement = watcher.watchRevision(revision(), invalidate);
-    await replacement.ready;
+    await expect(replacement.ready).resolves.toBeUndefined();
     expect(children).toHaveLength(2);
     replacement.cancel();
     await watcher.closeWatcher();
@@ -368,7 +375,7 @@ test("watcher loss retires all affected revisions and the next registration star
 
 test("aborting a call during the first scan leaves the shared registration usable", async () => {
   const scan = Promise.withResolvers<void>();
-  const { call, build, watch } = await fixture(false, scan.promise);
+  const { call, build, watch } = fixture(false, scan.promise);
   const canceled = new AbortController();
   const result = withOptions(call, { signal: canceled.signal })("Run", []);
   const reason = new Error("skip");
@@ -382,7 +389,7 @@ test("aborting a call during the first scan leaves the shared registration usabl
 });
 
 test("repeated stale compiler results stop retrying and preserve the last diagnostic", async () => {
-  const { call, build } = await fixture();
+  const { call, build } = fixture();
   const failure = new builder.StaleRevisionError("input changed during build");
   build.mockRejectedValue(failure);
   await expect(call("Run", [])).rejects.toBe(failure);

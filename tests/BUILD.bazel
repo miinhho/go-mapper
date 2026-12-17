@@ -79,7 +79,7 @@ _ADDON = "//native/bindings/node:mapper"
     (
         "unit",
         ["tests/unit"],
-        _UNIT + [_ADDON],
+        _UNIT,
     ),
     (
         "types",
@@ -97,7 +97,6 @@ stryker.stryker_binary(
     name = "mutation",
     args = ["run"],
     data = _UNIT + [
-        _ADDON,
         "//:node_modules",
         "//:project_files",
         ":test_support",

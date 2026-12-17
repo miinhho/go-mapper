@@ -83,7 +83,7 @@ jobs:
       matrix:
         include:
           - name: Unit and type tests
-            targets: //:unit //native/tests:unit //internal/... //:check //:types
+            targets: //:unit //internal/... //:check //:types
           - name: E2E and package verification
             workers: true
             targets: >-
@@ -92,7 +92,7 @@ jobs:
               --test_env=GOCACHE="$RUNNER_TEMP/worker-cache/build"
               --test_env=GOMODCACHE="$RUNNER_TEMP/worker-cache/modules"
               --test_env=npm_config_cache="$RUNNER_TEMP/worker-cache/npm"
-              //:e2e //tools/release:verify
+              //:integration //:verify
           - name: Go race detector
             targets: --@rules_go//go/config:race //internal/runtime/binding:binding_test //internal/runtime/codec:codec_test //internal/runtimecheck:codec_test //internal/runtime/worker:worker_test
     steps:

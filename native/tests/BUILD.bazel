@@ -7,6 +7,7 @@ cc_test(
         "*.hpp",
         "*_test.cpp",
     ]) + ["//native:src/capacity.hpp"],
+    visibility = ["//:__pkg__"],
     deps = [
         "//native:ipc",
         "@googletest//:gtest_main",

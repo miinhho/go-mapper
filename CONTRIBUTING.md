@@ -34,7 +34,7 @@ one you support.
 ```sh
 pnpm install --frozen-lockfile
 export GOROOT="$(go env GOROOT)"
-bazel build //packages/go-content-mapper:pkg
+bazel build //:pkg
 ```
 
 To try the local build in another project, run
@@ -43,29 +43,54 @@ In the other project, run `npm install --install-links /absolute/path/to/pkg`
 with the path you just printed. This replaces the
 `npm install go-content-mapper` step in the [Node setup guide](docs/node.md).
 
+## Update Go build files
+
+After adding or removing Go packages, changing imports or editing
+`//go:embed` directives, run the following from the repository root.
+
+```sh
+bazel run //:gazelle
+bazel test //:gazelle_test
+```
+
+The first command updates BUILD files under `cmd`, `internal` and
+`native/cgolink`. The second checks for pending changes without writing
+files. Commit the generated BUILD changes with your Go changes.
+
+The `# keep` comments preserve source globs so existing targets pick up
+new files automatically. For packages with explicit file lists, rerun
+Gazelle when adding, renaming or removing files. Keep native dependencies
+and test settings in the package's BUILD file.
+
+Go libraries under `internal/runtime` contribute their non-test Go files,
+embedded assets and licenses to the worker bundle automatically.
+
 ## Check your changes
 
 Start with the smallest check that exercises your change. For example, if
 you change a Go type mapping, run `//:types` to check the TypeScript type
-and `//:e2e` to check the value that reaches Node.
+and `//:integration` to check the value that reaches Node.
 
 | What to check                                                    | Command                                            |
 | ---------------------------------------------------------------- | -------------------------------------------------- |
-| TypeScript implementation and unit tests                         | `bazel test //:check //:unit`                      |
+| TypeScript implementation                                        | `bazel test //:check`                              |
+| TypeScript and native unit tests                                 | `bazel test //:unit`                               |
 | Types inferred from Go signatures                                | `bazel test //:types`                              |
 | Go worker dispatch                                               | `bazel test //internal/runtime/worker:worker_test` |
-| All internal Go packages and native IPC                          | `bazel test //internal/... //native/tests:unit`    |
-| Importing, building and calling Go from Node                     | `bazel test -c opt //:e2e`                         |
-| Installing the packed mapper and calling Go outside the checkout | `bazel test -c opt //tools/release:verify`         |
+| Importing, building and calling Go from Node                     | `bazel test -c opt //:integration`                 |
+| Installing the packed mapper and calling Go outside the checkout | `bazel test -c opt //:verify`                      |
 
-The Go worker and its dependencies live in a separate module under
-`internal/runtime`. Bazel's `//internal/...` includes both modules.
+Run `bazel test //:unit //internal/...` for all unit tests. The recursive
+pattern picks up new Go test packages in both the root module and the
+worker module under `internal/runtime`.
+
 For changes to shared state, also run the Go race detector.
 
 ```sh
 bazel test --@rules_go//go/config:race \
   //internal/runtime/binding:binding_test \
   //internal/runtime/codec:codec_test \
+  //internal/runtimecheck:codec_test \
   //internal/runtime/worker:worker_test
 ```
 
@@ -89,7 +114,7 @@ go run github.com/fe3dback/go-arch-lint@v1.19.3 check
 ## Check a release candidate
 
 To test an unpublished version locally, run
-`bazel build -c opt //tools/release:packages`. Install both archives from
+`bazel build -c opt //:packages`. Install both archives from
 `bazel-bin/tools/release/` in a separate project. Use `mapper.tgz` and
 `platform.tgz` from the same build.
 

@@ -1,162 +1,120 @@
-load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library")
+load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
+load("@gazelle//:def.bzl", "gazelle", "gazelle_test")
+load("@npm//:defs.bzl", "npm_link_all_packages")
+load("@npm//:typescript/package_json.bzl", typescript = "bin")
 
 # gazelle:prefix github.com/miinhho/go-mapper
-load("@npm//:defs.bzl", "npm_link_all_packages")
-load("@npm//:@stryker-mutator/core/package_json.bzl", stryker = "bin")
-load("@npm//:typescript/package_json.bzl", typescript = "bin")
-load("@npm//:vitest/package_json.bzl", vitest = "bin")
+# gazelle:map_kind go_library mapper_go_library //:go.bzl
+# gazelle:go_naming_convention_external go_default_library
+
+# Build
+
+alias(
+    name = "pkg",
+    actual = "//packages/go-content-mapper:pkg",
+)
+
+alias(
+    name = "packages",
+    actual = "//tools/release:packages",
+    tags = ["manual"],
+)
+
+# Tests
+
+test_suite(
+    name = "unit",
+    tests = [
+        "//native/tests:unit",
+        "//tests:unit",
+    ],
+)
+
+test_suite(
+    name = "check",
+    tests = ["//tests:check"],
+)
+
+test_suite(
+    name = "types",
+    tests = ["//tests:types"],
+)
+
+test_suite(
+    name = "integration",
+    tests = ["//tests:integration"],
+)
+
+test_suite(
+    name = "verify",
+    tags = ["manual"],
+    tests = ["//tools/release:verify"],
+)
+
+# Local tools
+
+alias(
+    name = "mutation",
+    actual = "//tests:mutation",
+    tags = ["manual"],
+)
+
+alias(
+    name = "property",
+    actual = "//tests:property",
+    tags = ["manual"],
+)
+
+alias(
+    name = "bench",
+    actual = "//bench:run",
+    tags = ["manual"],
+)
+
+alias(
+    name = "bench-pair",
+    actual = "//bench:pair",
+    tags = ["manual"],
+)
+
+# Go BUILD files
+
+_GO_DIRS = ["cmd", "internal", "native/cgolink"]
+
+gazelle(
+    name = "gazelle",
+    extra_args = _GO_DIRS,
+)
+
+gazelle_test(
+    name = "gazelle_test",
+    extra_args = _GO_DIRS,
+    tags = ["manual"],
+    workspace = "MODULE.bazel",
+)
+
+# Shared workspace files
 
 npm_link_all_packages(name = "node_modules")
 
-exports_files(["tsconfig.json"])
+exports_files([
+    "LICENSE",
+    "README.md",
+    "go.mod",
+    "go.sum",
+    "tsconfig.json",
+])
+
+js_library(
+    name = "stryker_config",
+    srcs = ["stryker.config.json"],
+    visibility = ["//tests:__pkg__"],
+)
 
 typescript.tsc_binary(
     name = "tsc",
     visibility = ["//visibility:public"],
-)
-
-exports_files([
-    "go.mod",
-    "go.sum",
-])
-
-js_library(
-    name = "project_files",
-    srcs = ["go.mod", "go.sum", "package.json", "tsconfig.json"],
-    deps = ["//internal/runtime:module_files"],
-)
-
-js_library(
-    name = "test_support",
-    srcs = glob(["tests/fixtures/**", "tests/support/**", "vitest*.config.ts"]),
-)
-
-js_library(
-    name = "unit_sources",
-    srcs = glob(["tests/unit/**"]),
-)
-
-js_library(
-    name = "type_sources",
-    srcs = glob(["tests/types/**"], exclude = ["tests/types/*.go"]) + ["tools/typecheck.ts"],
-)
-
-# The compiler integration suite analyzes the same Go package as the type tests.
-js_library(
-    name = "type_fixtures",
-    srcs = glob(["tests/types/*.go"]),
-)
-
-js_library(
-    name = "integration_sources",
-    srcs = glob(["tests/integration/**"]),
-)
-
-js_library(
-    name = "release_sources",
-    srcs = glob(["tests/release/**/*.ts"]),
-    visibility = ["//tools/release:__pkg__"],
-)
-
-filegroup(
-    name = "release_test_data",
-    srcs = [
-        ":node_modules",
-        ":project_files",
-        ":release_sources",
-        ":test_support",
-    ],
-    visibility = ["//tools/release:__pkg__"],
-)
-
-js_library(
-    name = "bench_sources",
-    srcs = glob(["bench/**/*.ts"]),
-)
-
-_RUNTIME = [
-    ":project_files",
-    ":node_modules",
-    "//packages/go-content-mapper:compile",
-    "//packages/go-content-mapper:go_runtime",
-    "//packages/go-content-mapper:runtime_files",
-    "//packages/go-content-mapper:manifest",
-    "//packages/go-content-mapper:node_modules",
-]
-
-_TEST_DATA = _RUNTIME + [":test_support"]
-
-# Unit tests exercise benchmark reporting and suite selection.
-_UNIT = [
-    ":unit_sources",
-    ":bench_sources",
-    "//packages/go-content-mapper:test_sources",
-]
-
-_ADDON = "//native/bindings/node:mapper"
-
-[vitest.vitest_test(
-    name = name,
-    size = "large",
-    timeout = "long",
-    args = ["run"] + args,
-    data = _TEST_DATA + sources,
-    include_npm = name == "e2e",
-    include_types = True,
-    tags = ["requires-network"],
-) for name, args, sources in [
-    (
-        "unit",
-        ["tests/unit"],
-        _UNIT + [_ADDON],
-    ),
-    (
-        "types",
-        ["--typecheck.only"],
-        [":type_sources", ":type_fixtures"],
-    ),
-    (
-        "e2e",
-        ["--config", "vitest.e2e.config.ts", "tests/integration/"],
-        [":integration_sources", ":type_fixtures", _ADDON],
-    ),
-]]
-
-stryker.stryker_binary(
-    name = "mutation",
-    args = ["run"],
-    data = _UNIT + [
-        _ADDON,
-        ":node_modules",
-        ":project_files",
-        ":test_support",
-        "stryker.config.json",
-        "//packages/go-content-mapper:node_modules",
-        "//packages/go-content-mapper:manifest",
-    ],
-    tags = ["manual"],
-)
-
-vitest.vitest_binary(
-    name = "property",
-    args = ["run", "property.test.ts"],
-    data = _TEST_DATA + _UNIT + [":integration_sources", _ADDON],
-    tags = ["manual"],
-)
-
-typescript.tsc_test(
-    name = "check",
-    args = [
-        "--noEmit",
-        "--runExternalCode",
-    ],
-    data = _TEST_DATA + _UNIT + [
-        ":integration_sources",
-        "tools/typecheck.ts",
-        ":release_sources",
-    ],
-    include_types = True,
 )
 
 ts_config(
@@ -165,20 +123,29 @@ ts_config(
     visibility = ["//visibility:public"],
 )
 
-exports_files([
-    "LICENSE",
-    "README.md",
-])
+js_library(
+    name = "project_files",
+    srcs = ["go.mod", "go.sum", "package.json", "tsconfig.json"],
+    visibility = ["//tests:__pkg__"],
+    deps = ["//internal/runtime:module_files"],
+)
 
-_BENCH = [":bench_sources"] + glob(["bench/fixture/**", "tests/fixtures/arithmetic/**"])
+js_library(
+    name = "test_configs",
+    srcs = glob(["vitest*.config.ts"]) + ["tools/typecheck.ts"],
+    visibility = ["//tests:__pkg__"],
+)
 
-[js_binary(
-    name = name,
-    data = _RUNTIME + sources,
-    entry_point = entry,
-    env = {"GO_MAPPER_BAZEL_MODE": "$(COMPILATION_MODE)"},
-    tags = ["manual"],
-) for name, entry, sources in [
-    ("bench", "bench/run.ts", _BENCH + ["//bench/native:echo"]),
-    ("bench-pair", "bench/pair.ts", _BENCH),
-]]
+js_library(
+    name = "runtime",
+    srcs = [
+        ":project_files",
+        ":node_modules",
+        "//packages/go-content-mapper:go_runtime",
+        "//packages/go-content-mapper:runtime_files",
+        "//packages/go-content-mapper:manifest",
+        "//packages/go-content-mapper:node_modules",
+    ],
+    visibility = ["//bench:__pkg__", "//tests:__pkg__"],
+    deps = ["//packages/go-content-mapper:compile"],
+)

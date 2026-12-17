@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { moduleSource } from "../../packages/go-content-mapper/src/compiler/module-source.js";
+import { moduleSource } from "../../packages/go-content-mapper/src/binding/module-source.js";
 
 function loadModule(source: string) {
   return import("data:text/javascript," + encodeURIComponent(source));

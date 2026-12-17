@@ -1,15 +1,11 @@
 import { chmod, readFile, writeFile } from "node:fs/promises";
 import { dirname, extname, join, posix, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import type { Metafile, Plugin, PluginBuild } from "esbuild";
-import { WorkerBuild, prebuiltSource } from "../build/workers.js";
-import { projectSettings } from "../build/settings.js";
-import { moduleSource } from "../compiler/module-source.js";
-import { executable } from "../compiler/workspace.js";
+import { WorkerBuild } from "../worker-build/index.js";
+import { projectSettings } from "../project/settings.js";
 import { nativeDirectory } from "../platform/platform.js";
-import { digest } from "../prebuilt.js";
+import { digest } from "../digest.js";
 
-const runtimeDirectory = fileURLToPath(new URL("../runtime/", import.meta.url));
 const workerNamespace = "go-mapper-worker";
 
 function workerAssets({ outputs }: Metafile) {
@@ -149,34 +145,11 @@ async function plan(plugin: PluginBuild) {
       },
     ],
   });
-  return new WorkerBuild(settings, paths);
-}
-
-function loadGo(path: string, workers: WorkerBuild) {
-  const { revision, id, offset } = workers.binding(path);
-  const { module } = revision;
-  const watched = { watchFiles: [...module.watchFiles], watchDirs: module.watchDirs };
-  if (workers.settings.manifest) {
-    watched.watchFiles.push(workers.settings.manifest);
-  }
-  if (revision.file !== path) {
-    watched.watchFiles.push(path);
-  }
-
-  if (!module.names.length) {
-    return { contents: moduleSource(module), ...watched };
-  }
-
-  const specifier = JSON.stringify(workerNamespace + ":" + id + "/worker" + executable);
-  const contents = prebuiltSource(
-    revision,
-    `import { bindBundled as bindPrebuilt } from "./prebuilt.js";\nimport binary from ${specifier};`,
-    "binary",
-    offset,
-    workers.settings.worker,
-  );
-
-  return { contents, resolveDir: runtimeDirectory, ...watched };
+  return {
+    build: new WorkerBuild(settings, paths),
+    manifest: settings.manifest,
+    workerIds: new Map<string, string>(),
+  };
 }
 
 /** Bundle Go calls and emit the associated native executables as esbuild file assets. */
@@ -186,15 +159,24 @@ export function goModulePlugin(): Plugin {
     setup(plugin) {
       configureExecutableAssets(plugin);
 
-      let pending: Promise<WorkerBuild> | undefined;
+      let pending: ReturnType<typeof plan> | undefined;
       const workers = () => (pending ??= plan(plugin));
       plugin.onStart(() => {
         pending = undefined;
       });
 
-      plugin.onLoad({ filter: /\.go$/, namespace: "file" }, async ({ path }) =>
-        loadGo(path, await workers()),
-      );
+      plugin.onLoad({ filter: /\.go$/, namespace: "file" }, async ({ path }) => {
+        const { build, manifest, workerIds } = await workers();
+        const source = await build.module(path, ({ id, extension }) => {
+          const asset = encodeURIComponent(id) + "/worker" + extension;
+          workerIds.set(asset, id);
+          return { kind: "asset", specifier: workerNamespace + ":" + asset };
+        });
+        if (manifest) {
+          source.watchFiles.push(manifest);
+        }
+        return { ...source, resolveDir: import.meta.dirname };
+      });
 
       plugin.onResolve({ filter: /^go-mapper-worker:/ }, ({ path }) => ({
         path: path.slice(workerNamespace.length + 1),
@@ -202,8 +184,12 @@ export function goModulePlugin(): Plugin {
       }));
 
       plugin.onLoad({ filter: /.*/, namespace: workerNamespace }, async ({ path }) => {
-        const [id] = path.split("/");
-        return { contents: await (await workers()).compile(id), loader: "file" };
+        const { build, workerIds } = await workers();
+        const id = workerIds.get(path);
+        if (id === undefined) {
+          throw new Error("Unknown Go worker asset " + path);
+        }
+        return { contents: await build.compile(id), loader: "file" };
       });
     },
   };

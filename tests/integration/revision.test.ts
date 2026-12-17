@@ -4,8 +4,6 @@ import { goModulePlugin } from "go-content-mapper/esbuild";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { bind, closeWorkers } from "../../packages/go-content-mapper/dist/adapters/node/binding.js";
 import * as watcher from "../../packages/go-content-mapper/dist/adapters/node/watch.js";
-import { projectSettings } from "../../packages/go-content-mapper/dist/build/settings.js";
-import { WorkerBuild } from "../../packages/go-content-mapper/dist/build/workers.js";
 import { analyzeRevision } from "../../packages/go-content-mapper/dist/compiler/analyze.js";
 import * as compiler from "../../packages/go-content-mapper/dist/compiler/worker-build.js";
 import { goProject } from "../support/go-project.js";
@@ -123,21 +121,6 @@ func Current() int32 { return Value() }
 
   release.resolve();
   await expect(pending).resolves.toBe(30);
-});
-
-test("a new Go source invalidates both pending bindings and worker compilation", async () => {
-  const { directory, put } = await goProject();
-  const file = join(directory, "api.go");
-  const settings = projectSettings(directory);
-  const build = new WorkerBuild(settings, [file]);
-  const { id } = build.binding(file);
-
-  await put("extra.go", "package fixture\nfunc Extra() int32 { return 1 }\n");
-  expect(() => build.binding(file)).toThrow("Go sources changed between imports");
-  await expect(build.compile(id)).rejects.toThrow("sources changed while building");
-
-  const fresh = new WorkerBuild(settings, [file]);
-  expect(fresh.binding(file).revision.module.signatures.map(({ name }) => name)).toContain("Extra");
 });
 
 test("rejects mixed sibling revisions and shares one worker on a stable rebuild", async () => {

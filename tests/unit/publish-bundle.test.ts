@@ -4,7 +4,8 @@ import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, rmdir, writeFi
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, onTestFinished, test, vi } from "vitest";
-import { publishBundle } from "../../packages/go-content-mapper/src/build/publish-bundle.js";
+import { publishBundle } from "../../packages/go-content-mapper/src/bundle/publish-bundle.js";
+import { publishAssets } from "../../packages/go-content-mapper/src/publication/assets.js";
 import { publishProject } from "../../packages/go-content-mapper/src/build/output.js";
 
 vi.mock("node:fs/promises", async (importOriginal) => {
@@ -57,12 +58,36 @@ async function publication(kind: "standalone" | "bundle") {
   const entry = standalone ? "register.mjs" : "app.mjs";
   const publish = (text: string) =>
     standalone
-      ? publishProject(root, new Map([[entry, Buffer.from(text)]]))
+      ? publishProject(root, new Map([[entry, { contents: Buffer.from(text), executable: false }]]))
       : publishBundle(out, [{ path: join(out, entry), contents: Buffer.from(text), text, hash: "" }]);
   const app = (directory = out) => readFile(join(directory, entry), "utf8");
   await publish("original");
   return { root, out, lock, previous, publish, app, entry };
 }
+
+test.skipIf(process.platform === "win32")(
+  "asset permissions follow the publisher's intent regardless of filename",
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "go-mapper-modes-"));
+    onTestFinished(() => fs.rm(root, { recursive: true, force: true }));
+    const destination = join(root, "assets");
+    await publishAssets(
+      {
+        destination,
+        lock: join(root, "lock"),
+        marker: "manifest",
+        format: "test",
+        hasPrevious: async () => false,
+      },
+      new Map([
+        ["server", { contents: Buffer.from("executable"), executable: true }],
+        ["worker-info", { contents: Buffer.from("data"), executable: false }],
+      ]),
+    );
+    expect((await fs.stat(join(destination, "server"))).mode & 0o100).toBe(0o100);
+    expect((await fs.stat(join(destination, "worker-info"))).mode & 0o111).toBe(0);
+  },
+);
 
 describe.each(["standalone", "bundle"] as const)("%s publication", (kind) => {
   const fixture = () => publication(kind);

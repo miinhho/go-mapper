@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, onTestFinished, test } from "vitest";
 import { options, withOptions } from "../../packages/go-content-mapper/src/runtime/options.js";
-import { projectSettings } from "../../packages/go-content-mapper/src/build/settings.js";
+import { projectSettings } from "../../packages/go-content-mapper/src/project/settings.js";
 import { resolveWorkerSettings, timeoutDefaults } from "../../packages/go-content-mapper/src/settings.js";
 
 test("each timeout resolves independently from environment, project and built-in defaults", () => {

@@ -2,7 +2,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire, registerHooks } from "node:module";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { bindingKey, digest, manifestFormat, manifestName, registrationName } from "../../prebuilt.js";
+import { digest } from "../../digest.js";
+import { bindingKey, manifestFormat, manifestName, registrationName } from "../../prebuilt.js";
 
 const requireModule = createRequire(import.meta.url);
 type Registration = { root: string; bindings: Map<string, string> };

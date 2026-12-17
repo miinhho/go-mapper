@@ -1,5 +1,4 @@
 import { build } from "esbuild";
-import { goModulePlugin } from "go-content-mapper/esbuild";
 import { expect, test } from "vitest";
 import { consumer } from "../support/consumer.js";
 
@@ -88,7 +87,7 @@ console.log(JSON.stringify({ events, progress, result }));
       format: "esm",
       bundle: true,
       outdir: "dist",
-      plugins: [goModulePlugin()],
+      plugins: [await project.goModulePlugin()],
     });
   }
   const args = mode === "prebuilt" ? ["--import", "go-content-mapper/prebuilt"] : [];

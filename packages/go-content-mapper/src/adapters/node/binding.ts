@@ -1,4 +1,4 @@
-import { projectSettings } from "../../build/settings.js";
+import { projectSettings } from "../../project/settings.js";
 import { realpathSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { analyzeRevision, type RuntimeRevision } from "../../compiler/analyze.js";

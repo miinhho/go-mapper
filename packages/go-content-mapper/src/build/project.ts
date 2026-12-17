@@ -1,52 +1,36 @@
 import { resolve } from "node:path";
-import { projectSettings } from "./settings.js";
-import { moduleSource } from "../compiler/module-source.js";
-import { executable } from "../compiler/workspace.js";
-import { WorkerBuild, prebuiltSource } from "./workers.js";
+import { projectSettings } from "../project/settings.js";
+import { WorkerBuild, type LinkWorker } from "../worker-build/index.js";
 import { discover } from "./imports.js";
 import { projectInputs, type BuildOptions } from "./inputs.js";
 import { registrationSource } from "./registration.js";
-import { digest, registrationName } from "../prebuilt.js";
+import { digest } from "../digest.js";
+import { registrationName } from "../prebuilt.js";
+import type { Asset } from "../publication/assets.js";
 import { publishProject } from "./output.js";
 
 async function compile(bindings: Map<string, string>, root: string) {
-  const assets = new Map<string, Buffer>();
+  const assets = new Map<string, Asset>();
   const workers = new WorkerBuild(
     projectSettings(root),
     Array.from(bindings.values(), (path) => resolve(root, path)),
   );
   const binaries = new Map<string, string>();
 
-  async function binaryFor(id: string) {
-    const existing = binaries.get(id);
-    if (existing) {
-      return existing;
+  const link: LinkWorker = async ({ id, extension }) => {
+    let binary = binaries.get(id);
+    if (!binary) {
+      const data = await workers.compile(id);
+      binary = "worker-" + digest(data) + extension;
+      assets.set(binary, { contents: data, executable: true });
+      binaries.set(id, binary);
     }
-
-    const data = await workers.compile(id);
-    const binary = "worker-" + digest(data) + executable;
-    assets.set(binary, data);
-    binaries.set(id, binary);
-    return binary;
-  }
+    return { kind: "relative", path: "./" + binary };
+  };
 
   for (const [name, path] of bindings) {
-    const { revision, id, offset } = workers.binding(resolve(root, path));
-    const { module } = revision;
-    if (!module.names.length) {
-      assets.set(name, Buffer.from(moduleSource(module)));
-      continue;
-    }
-
-    const binary = await binaryFor(id);
-    const source = prebuiltSource(
-      revision,
-      'import { bindPrebuilt } from "go-content-mapper/runtime";',
-      JSON.stringify("./" + binary),
-      offset,
-      workers.settings.worker,
-    );
-    assets.set(name, Buffer.from(source));
+    const { contents } = await workers.module(resolve(root, path), link);
+    assets.set(name, { contents: Buffer.from(contents), executable: false });
   }
 
   return assets;
@@ -57,7 +41,7 @@ export async function buildProject(options: BuildOptions) {
   const { imports, bindings } = await discover(inputs);
   const assets = await compile(bindings, inputs.project);
   if (imports.length) {
-    assets.set(registrationName, Buffer.from(registrationSource(imports)));
+    assets.set(registrationName, { contents: Buffer.from(registrationSource(imports)), executable: false });
   }
 
   await publishProject(inputs.out, assets);

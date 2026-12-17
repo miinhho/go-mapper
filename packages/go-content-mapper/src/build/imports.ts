@@ -4,7 +4,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { init, parse } from "es-module-lexer";
 import { ambiguousSource, type projectInputs } from "./inputs.js";
 import type { GoImport } from "./registration.js";
-import { digest } from "../prebuilt.js";
+import { digest } from "../digest.js";
 
 export async function relativeImports(source: string) {
   await init;

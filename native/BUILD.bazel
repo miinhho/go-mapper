@@ -72,6 +72,8 @@ genrule(
         # Rust ships split debug objects, including empty COFF members that
         # Go rejects. Use a response file for the long list of member names.
         "@platforms//os:windows": """
+            # objcopy preserves the Bazel input's read-only attribute.
+            chmod u+w $@
             $(execpath @llvm//tools:llvm-ar) t $@ | sed -n '/[.]dwo[[:space:]]*$$/p' > $@.debug-members
             $(execpath @llvm//tools:llvm-ar) d $@ @$@.debug-members
             rm $@.debug-members

@@ -4,19 +4,39 @@ load("@rules_cc//cc:cc_import.bzl", "cc_import")
 
 exports_files(["headers.BUILD.bazel"])
 
+# MinGW's linker lacks MSVC's /DELAYLOAD. Generate delay imports for the
+# Node-API and libuv functions exported by the pinned host.
+genrule(
+    name = "windows_node_imports",
+    srcs = select({
+        "@platforms//cpu:arm64": ["@node_win_arm64//file"],
+        "//conditions:default": ["@node_win_x64//file"],
+    }),
+    outs = ["libnode_delay.a"],
+    cmd = """
+        compiler=$$(cygpath -u "$(CC)")
+        export PATH="$${compiler%/*}:$$PATH"
+        echo EXPORTS > $@.def
+        nm -g $< | sed -nE 's/^.* T ((napi_|node_api_|uv_).*)$$/\\1/p' >> $@.def
+        dlltool -d $@.def -D node.exe -y $@
+        rm -f $@.def
+    """,
+    target_compatible_with = ["@platforms//os:windows"],
+    toolchains = ["@bazel_tools//tools/cpp:current_cc_toolchain"],
+)
+
 cc_import(
     name = "windows_node",
-    interface_library = select({
-        "@platforms//cpu:arm64": "@node_win_arm64//file",
-        "//conditions:default": "@node_win_x64//file",
-    }),
-    system_provided = True,
+    static_library = ":windows_node_imports",
     target_compatible_with = ["@platforms//os:windows"],
 )
 
 cc_binary(
     name = "addon",
-    srcs = glob(["*.cpp", "*.hpp"]),
+    srcs = glob(["*.cpp", "*.hpp"]) + select({
+        "@platforms//os:windows": ["host.cc"],
+        "//conditions:default": [],
+    }),
     linkopts = select({
         "@platforms//os:macos": ["-Wl,-undefined,dynamic_lookup"],
         "//conditions:default": [],

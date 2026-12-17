@@ -1,6 +1,9 @@
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { copyFile, mkdtemp, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promiseHooks } from "node:v8";
 import { Worker } from "node:worker_threads";
@@ -10,6 +13,19 @@ import { openClient } from "../../packages/go-content-mapper/src/platform/bindin
 const addon = createRequire(import.meta.url).resolve("../../native/bindings/node/mapper.node");
 const capacity = 256;
 const inputBudget = 16 << 20;
+
+test.runIf(process.platform === "win32")("the addon loads when the Node executable is renamed", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "go-mapper-host-"));
+  onTestFinished(() => rm(directory, { recursive: true, force: true }));
+  const host = join(directory, "app.exe");
+  await copyFile(process.execPath, host);
+  const output = execFileSync(host, ["-e", "console.log(typeof require(process.argv[1]).open)", addon], {
+    cwd: directory,
+    encoding: "utf8",
+    env: { SystemRoot: process.env.SystemRoot, PATH: "" },
+  });
+  expect(output.trim()).toBe("function");
+});
 
 function open(concurrency = 32, service: string = randomUUID()) {
   const client = openClient(dirname(addon), service, concurrency);

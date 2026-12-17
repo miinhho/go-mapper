@@ -4,6 +4,13 @@
 
 <h1 align="center">Go Content Mapper</h1>
 
+<p align="center">
+  <a href="https://github.com/miinhho/go-mapper/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/miinhho/go-mapper/ci.yml?branch=main&amp;logo=github&amp;label=CI" alt="CI status on main"></a>
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/node/v/go-content-mapper?logo=nodedotjs&amp;logoColor=white&amp;label=Node.js&amp;color=339933" alt="Required Node.js version"></a>
+  <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/npm/dependency-version/go-content-mapper/peer/typescript?logo=typescript&amp;logoColor=white&amp;label=TypeScript&amp;color=3178C6" alt="Required TypeScript version"></a>
+  <a href="https://github.com/miinhho/go-mapper/blob/main/LICENSE"><img src="https://img.shields.io/github/license/miinhho/go-mapper?color=blue" alt="License"></a>
+</p>
+
 Import Go functions directly into TypeScript with automatic type inference
 and native Go execution.
 

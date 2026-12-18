@@ -44,7 +44,13 @@ func (req request) failure(err error, deps analyzer.Dependencies, stamp string) 
 func Run(input io.Reader, output io.Writer) error {
 	var req request
 	if err := json.NewDecoder(input).Decode(&req); err != nil {
-		return err
+		return fmt.Errorf("decode analysis request: %w", err)
+	}
+	if req.File == "" {
+		return fmt.Errorf("analysis requires file")
+	}
+	if req.Watch && !req.Runtime {
+		return fmt.Errorf("watch requires runtime analysis")
 	}
 
 	result, err := respond(req)
@@ -96,18 +102,21 @@ func respond(req request) (any, error) {
 	return nil, fmt.Errorf("sources kept changing during analysis of %s", req.File)
 }
 
-func declarations(session *analyzer.Loader, path string, content *string) (any, error) {
+func declarations(session *analyzer.Loader, path string, content *string) (typescript.Module, error) {
+	if path == "" {
+		return typescript.Module{}, fmt.Errorf("editor requires file")
+	}
 	var revision string
 	if content == nil {
 		stamp, err := analyzer.EditorRevision(path)
 		if err != nil {
-			return nil, err
+			return typescript.Module{}, err
 		}
 		revision = stamp
 	}
 	pkg, file, err := session.Load(path, content, revision)
 	if err != nil {
-		return nil, err
+		return typescript.Module{}, err
 	}
 	return typescript.Render(pkg.Analyze(file)), nil
 }

@@ -250,7 +250,7 @@ func ServeWatch(input io.Reader, output io.Writer) error {
 			if errors.Is(err, io.EOF) {
 				return nil
 			}
-			return err
+			return fmt.Errorf("decode watch request: %w", err)
 		case req := <-requests:
 			if err := s.register(req, true); err != nil {
 				return err

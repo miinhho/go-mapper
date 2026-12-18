@@ -3,6 +3,7 @@ package mapper
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 
 	"github.com/miinhho/go-mapper/internal/analyzer"
@@ -20,11 +21,14 @@ func ServeEditor(input io.Reader, output io.Writer) error {
 			if errors.Is(err, io.EOF) {
 				return nil
 			}
-			return err
+			return fmt.Errorf("decode editor request: %w", err)
 		}
 		result, err := declarations(&session, req.File, req.Content)
 		if err != nil {
-			result = map[string]string{"error": err.Error()}
+			if err := encoder.Encode(map[string]string{"error": err.Error()}); err != nil {
+				return err
+			}
+			continue
 		}
 		if err := encoder.Encode(result); err != nil {
 			return err

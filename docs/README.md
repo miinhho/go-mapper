@@ -5,7 +5,7 @@
 ## Work on your app
 
 - [Run TypeScript and Go directly in Node.js](node.md)
-- [Render a page with Vite SSR and a separate browser script](integrations/vite.md)
+- [Use Go in a Vite SSR app without importing it in the browser](integrations/vite.md)
 - [Know when to reload a module or restart your server](development.md)
 - [Pass values, handle errors and stream results](types.md)
 

@@ -1,15 +1,15 @@
 # Bundle a Node.js app with esbuild
 
-The esbuild plugin compiles the Go workers and puts them beside the bundle.
-You can run the [starter app](../getting-started.md) from `dist/` alone.
-Build for the same platform as your server: Linux x64 with glibc, macOS
-arm64 or Windows x64.
+[Install the mapper](../getting-started.md#add-the-mapper-to-your-project)
+and add `goModulePlugin()` to the `plugins` array in your Node ESM build.
+The plugin compiles the Go workers and puts them beside the bundle.
+Build on the [server's platform](../deployment.md) with esbuild 0.28.2:
 
 ```sh
 npm install -D esbuild@0.28.2
 ```
 
-Save `build.mjs` in the project root:
+For example, this `build.mjs` bundles `src/main.ts`:
 
 ```js
 import { build } from "esbuild";
@@ -51,5 +51,5 @@ packages as external, install those dependencies alongside the bundle.
 node dist/main.mjs
 ```
 
-You should see `Hello Go (feat: TypeScript)`. If the bundle runs locally but
-not on the server, [check the native files](../troubleshooting.md#missing-native-files).
+If the bundle runs locally but not on the server,
+[check the native files](../troubleshooting.md#missing-native-files).

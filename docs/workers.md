@@ -72,79 +72,34 @@ to give one request a shorter deadline or pass its `AbortSignal`. A leading
 `context.Context` lets Go stop work when the caller stops waiting. The
 mapper supplies it, so it doesn't appear in the TypeScript argument list.
 
-Try a request that waits for an update. In the [starter project](getting-started.md),
-add `src/updates.go` alongside `src/main.go`:
-
-```go
-package greeting
-
-import "context"
-
-var updates = make(chan string)
-
-func NextUpdate(ctx context.Context) (string, error) {
-    select {
-    case update := <-updates:
-        return update, nil
-    case <-ctx.Done():
-        return "", ctx.Err()
-    }
-}
-
-func Publish(ctx context.Context, update string) error {
-    select {
-    case updates <- update:
-        return nil
-    case <-ctx.Done():
-        return ctx.Err()
-    }
-}
-```
-
-Save this as `src/updates.ts`. The first two calls need two slots: the
-receiver waits for the sender, so start both before awaiting the result.
-Then try waiting without a publisher and canceling a wait yourself.
+For example, suppose `search.go` exports
+`func Search(ctx context.Context, query string) ([]string, error)`.
+In a handler that receives a Web `Request`, give the search two seconds
+and cancel it sooner if the request is aborted:
 
 ```ts
 import { withOptions } from "go-content-mapper";
-import { NextUpdate, Publish } from "./updates.go";
+import { Search } from "./search.go";
 
-const [update] = await Promise.all([NextUpdate(), Publish("ready")]);
-console.log(update);
-
-async function waitForUpdate(signal?: AbortSignal) {
-  const next = withOptions(NextUpdate, { signal, timeout: { call: 500 } });
-  try {
-    console.log(await next());
-  } catch (error) {
-    if (!(error instanceof DOMException)) {
-      throw error;
-    }
-    console.log(error.name);
-  }
+export function search(request: Request, query: string) {
+  const run = withOptions(Search, {
+    signal: request.signal,
+    timeout: { call: 2000 },
+  });
+  return run(query);
 }
-
-await waitForUpdate();
-const controller = new AbortController();
-const pending = waitForUpdate(controller.signal);
-setTimeout(() => controller.abort(), 50);
-await pending;
 ```
 
-```sh
-node --import go-content-mapper/register src/updates.ts
-```
-
-With the default worker settings, you should see `ready`, `TimeoutError`
-and `AbortError` on separate lines. In a request handler, pass
-`request.signal` instead of creating a controller if your server signals
-client disconnects that way.
+Pass `ctx` to the database query in Go so it can stop when the caller
+cancels. If your server doesn't signal disconnects through `request.signal`,
+pass a signal from your own `AbortController` and call `abort()` when the
+client disconnects.
 
 An already aborted signal prevents execution. Aborting a queued call
 removes it from the queue. For an active call the promise rejects with the
 signal's reason, and the mapper cancels the Go context and ignores late
-results. Pass the context to blocking operations and check `ctx.Done()` in
-long loops. JavaScript callbacks and input producers need to observe the
+results. Check `ctx.Done()` in long Go loops. JavaScript callbacks and
+input producers need to observe the
 signal themselves to interrupt their own work.
 
 A timeout doesn't restart the worker or undo work. A Go function that

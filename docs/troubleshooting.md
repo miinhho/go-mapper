@@ -70,14 +70,14 @@ the server and redeploy the entire output together.
 
 Read the package name in `ERR_MODULE_NOT_FOUND`. For TypeScript and SWC,
 `go-content-mapper` must be in `dependencies`, not just `devDependencies`.
-For the Vite server, keep both `express` and `go-content-mapper`. For esbuild,
-if the package belongs in the bundle, remove it from `external`, rebuild
-and [redeploy `dist/`](integrations/esbuild.md).
+For Vite SSR, keep `go-content-mapper` and the packages your server imports
+at runtime in `dependencies`. If esbuild should have bundled the missing
+package, remove it from `external`, rebuild and [redeploy `dist/`](integrations/esbuild.md).
 
 For a package you need at runtime, install it as a production dependency
 in the source project. Ship the updated `package.json` and `package-lock.json`,
 run `npm ci --omit=dev` in the deployment directory and retry the start
-command for [TypeScript](integrations/typescript.md#run-the-starter-on-the-server),
+command for [TypeScript](integrations/typescript.md#run-the-emitted-javascript),
 [SWC](integrations/swc.md#run-without-swc-or-go), [esbuild](integrations/esbuild.md)
 or [Vite SSR](integrations/vite.md#build-and-deploy-both-entries).
 

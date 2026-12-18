@@ -1,16 +1,16 @@
 # Build with SWC
 
-Keep TypeScript for checking Go calls and let SWC emit JavaScript. In the
-[starter project](../getting-started.md), install the SWC CLI and compiler:
+Keep your SWC build and run `go-mapper build` after it emits JavaScript.
+[Configure the mapper in TypeScript](../getting-started.md#add-the-mapper-to-your-project)
+to check Go calls separately. If you don't already have the SWC CLI and
+compiler, install them with:
 
 ```sh
 npm install -D @swc/cli @swc/core
 ```
 
-Save this as `.swcrc` in the project root. Emit ESM so the mapper can find
-relative imports such as `import { Greet } from "./main.go"`.
-For dynamic imports, use a literal path like `await import("./main.go")`.
-`go-mapper build` can't discover a path computed at runtime.
+Set `module.type` to `es6` in `.swcrc` so SWC preserves relative Go imports
+in the ESM output. For example:
 
 ```json
 {
@@ -19,8 +19,11 @@ For dynamic imports, use a literal path like `await import("./main.go")`.
 }
 ```
 
-Build on the server's platform (Linux x64 with glibc, macOS arm64 or Windows
-x64). SWC doesn't type-check the app or compile Go, so run all three steps:
+For dynamic imports, use a literal path like `await import("./main.go")`.
+`go-mapper build` can't discover a path computed at runtime.
+
+For a project with sources under `src/`, run these commands on the
+[server's platform](../deployment.md):
 
 ```sh
 npx tsc --noEmit --runExternalCode
@@ -44,5 +47,4 @@ npm ci --omit=dev
 node --import go-content-mapper/prebuilt dist/main.js
 ```
 
-The starter prints `Hello Go (feat: TypeScript)`. If Node can't find a
-binding, [check the deployed paths](../troubleshooting.md#no-prebuilt-go-binding).
+If Node can't find a binding, [check the deployed paths](../troubleshooting.md#no-prebuilt-go-binding).

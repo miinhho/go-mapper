@@ -13,8 +13,8 @@ when you copy the build.
 
 ## What goes on the server?
 
-For the starter app, choose one route. Each guide includes the build and
-start commands.
+Choose the tool that builds your JavaScript. The paths below assume you
+write the output to `dist/`.
 
 - [TypeScript](integrations/typescript.md) or [SWC](integrations/swc.md):
   send the entire `dist/` directory, including hidden `dist/.go/`, plus
@@ -24,9 +24,10 @@ start commands.
 - [esbuild](integrations/esbuild.md): send `dist/` and run `node dist/main.mjs`.
   The example bundles the JavaScript dependencies. If you exclude any from
   your bundle, install those packages on the server too.
-- [Vite SSR](integrations/vite.md#build-and-deploy-both-entries): send both
-  `dist/client/` and `dist/server/`, `server.mjs`, `package.json` and `package-lock.json`.
-  Install production dependencies and run `node server.mjs --production`.
+- [Vite SSR](integrations/vite.md#build-and-deploy-both-entries): serve
+  `dist/client/` as static assets. Deploy all of `dist/server/` with your
+  Node server and its production dependencies, including `go-content-mapper`.
+  Start your server as usual, without a mapper preload.
 
 Before deploying, check whether your Go packages rely on separate copies of
 shared state. The development server runs one worker per Go package, but a

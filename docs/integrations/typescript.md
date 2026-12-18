@@ -1,17 +1,20 @@
 # Build with TypeScript
 
-Use this path if `tsc` already emits your JavaScript. Start with the
-[Node ESM project](../getting-started.md) and build on the same platform
-as your server (Linux x64 with glibc, macOS arm64 or Windows x64).
+If `tsc` emits your JavaScript, add `--runExternalCode` to the compiler
+command and run `go-mapper build` after it succeeds. Build on the
+[server's platform](../deployment.md) with [the mapper configured](../getting-started.md#add-the-mapper-to-your-project)
+in the TypeScript project you compile.
 
 ```sh
 npx tsc --runExternalCode
 npx go-mapper build
 ```
 
-`tsc` checks the calls and writes `dist/main.js`. `go-mapper build` reads
-that JavaScript to find Go imports and writes the workers and bindings to
-`dist/.go/`. Keep the Go sources available until both steps finish.
+`tsc` checks the calls and emits JavaScript. `go-mapper build` reads the
+emitted files to find Go imports and writes the workers and bindings to
+`.go/` inside your output directory. Set `compilerOptions.outDir` to a
+separate directory such as `dist` so both commands use the same path.
+Keep the Go sources until both steps finish.
 
 Use relative paths in imports and re-exports. For a dynamic import, write
 `await import("./main.go")` rather than `await import(path)`. The build
@@ -32,7 +35,7 @@ npx go-mapper build --project tsconfig.app.json --root-dir src --out-dir build
 output directory. Set it explicitly if the build reports `Ambiguous sources`.
 For this layout, deploy `build/` and start `build/main.js` instead.
 
-## Run the starter on the server
+## Run the emitted JavaScript
 
 Copy `package.json`, `package-lock.json` and all of `dist/`, including the
 hidden `.go/` directory. Keep `go-content-mapper` in `dependencies` and
@@ -44,5 +47,5 @@ npm ci --omit=dev
 node --import go-content-mapper/prebuilt dist/main.js
 ```
 
-You should see `Hello Go (feat: TypeScript)` without installing Go.
+Replace `dist/main.js` with your emitted entry file. You don't need Go on the server.
 If Node can't find a binding, [check the deployed paths](../troubleshooting.md#no-prebuilt-go-binding).

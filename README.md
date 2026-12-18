@@ -35,19 +35,40 @@ npm run check
 npm start
 ```
 
-You should see `Hello Go (feat: TypeScript)`. Change the greeting in
-`main.go` and run `npm start` again.
+## Installation
 
-The template keeps both source files at the project root. To follow the
-`src/` examples below, move `main.go` and `main.ts` into `src/`, use the
-[example tsconfig](docs/getting-started.md#add-the-mapper-to-your-project)
-and run the guide commands instead of the template's `npm start`.
-You can also [add the mapper to an existing app](docs/getting-started.md).
+Use a Node.js ESM package (`"type": "module"` in `package.json`).
+Install the mapper and the TypeScript version it supports. Keep optional
+dependencies enabled so npm can install the native package for your platform.
+
+```sh
+npm install go-content-mapper
+npm install -D typescript@7.1.1-rc @types/node@24
+```
+
+Add `contentMappers` alongside `compilerOptions` in the TypeScript config
+that covers your Go imports.
+
+```json
+{
+  "compilerOptions": {
+    "module": "NodeNext",
+    "target": "ES2024",
+    "outDir": "dist",
+    "types": ["node"]
+  },
+  "contentMappers": [{ "package": "go-content-mapper", "extensions": [".go"] }]
+}
+```
+
+Use your existing Go module or run `go mod init example.com/app` at the
+project root. For a project with source files under `src/`, see
+[Getting started](docs/getting-started.md).
 
 ## Choose how to run your app
 
 For local development, [run TypeScript directly in Node](docs/node.md)
-or [render a page with Vite SSR](docs/integrations/vite.md). Both build Go
+or [import Go in Vite SSR](docs/integrations/vite.md). Both build Go
 workers on demand. Use `npx tsc --noEmit --runExternalCode` to check types
 without running the app.
 

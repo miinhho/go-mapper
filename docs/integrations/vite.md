@@ -1,18 +1,15 @@
-# Render a Go greeting with Vite and Node.js
+# Import Go in Vite SSR
 
-Node calls `Greet()` and sends the greeting in the page HTML. The browser loads a separate script that lets you hide and show the greeting without another request.
+Use `goModulePlugin()` in a Vite app that renders on Node.js. It handles
+`.go` imports in Vite's `ssr` environment only. A browser or web worker
+can't call Go through this plugin.
 
-Start with the ESM project from [Getting started](../getting-started.md). Keep `src/main.go` and the `contentMappers` setting in `tsconfig.json`. The web server will use a new entry instead of `src/main.ts`.
-
-Use `go-content-mapper` 0.1.1 or later for the Vite plugin. Install Express
-as a runtime dependency and Vite as a development dependency:
+Use Vite 8.4.2 or a later 8.x release. Install the mapper and add the
+plugin to `vite.config.ts` alongside your existing plugins.
 
 ```sh
-npm install "go-content-mapper@^0.1.1" express@5
-npm install -D "vite@^8.4.2"
+npm install "go-content-mapper@^0.1.1"
 ```
-
-Register the plugin in `vite.config.ts`:
 
 ```ts
 import { defineConfig } from "vite";
@@ -21,121 +18,82 @@ import { goModulePlugin } from "go-content-mapper/vite";
 export default defineConfig({ plugins: [goModulePlugin()] });
 ```
 
-## Keep the Go import on the server
+Vite doesn't check types. Follow the [TypeScript setup](../getting-started.md#add-the-mapper-to-your-project)
+for the config that includes your server code. If that's `tsconfig.server.json`,
+run `npx tsc -p tsconfig.server.json --noEmit --runExternalCode`.
 
-Create `src/entry-server.ts`. Escape the greeting before inserting it into HTML text:
+## Keep Go imports on the server
+
+For example, suppose your app displays a greeting on the server and again
+in the browser. Call [the Go function](../getting-started.md#try-the-greeting-in-a-new-project)
+in the server entry and pass its result through your app's usual page data:
 
 ```ts
+// src/entry-server.ts
 import { Greet } from "./main.go";
 
-export async function render() {
-  const greeting = await Greet();
-  return greeting.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+export async function loadPageData() {
+  return { greeting: await Greet() };
 }
 ```
 
-Create `index.html` in the project root. The server fills in the comment before sending the page. Vite uses the module script as the browser entry.
+Have your existing browser entry read `greeting` from the page data.
+For example, both entries can import a formatting helper, but only the
+server imports the Go file:
 
-```html
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <title>Go greeting</title>
-  </head>
-  <body>
-    <h1 id="greeting"><!--greeting--></h1>
-    <button type="button">Hide greeting</button>
-    <script type="module" src="/client.js"></script>
-  </body>
-</html>
+```text
+src/entry-server.ts → ./main.go, ./format.ts
+src/entry-client.ts → ./format.ts
 ```
 
-Save `client.js` beside `index.html`:
+If Vite reports `Go imports require Vite Node SSR`, trace the browser's
+imports. Remove any `.go` imports or re-exports from browser and shared
+modules. Import Go only in server code and pass the result to the browser.
 
-```js
-const greeting = document.querySelector("#greeting");
-const button = document.querySelector("button");
+## Pick up edits in development
 
-button.addEventListener("click", () => {
-  greeting.hidden = !greeting.hidden;
-  button.textContent = greeting.hidden ? "Show greeting" : "Hide greeting";
-});
+If you run your own Vite dev server, load the SSR entry inside the request
+handler rather than caching the imported function at startup:
+
+```ts
+const { loadPageData } = await vite.ssrLoadModule("/src/entry-server.ts");
+const data = await loadPageData();
 ```
 
-If Vite reports `Go imports require Vite Node SSR`, follow the imports from `client.js`. Even a shared helper that imports `./main.go` brings Go into the browser build. Move that import into the server entry and pass the result to the page instead. The plugin requires Vite's `ssr` environment with the Node target, not a web worker.
-
-## Serve the page during development
-
-Save `server.mjs` in the project root. In development, load the SSR entry **on each request** so Vite can replace it after an edit. In production, serve the built assets and use the HTML that Vite rewrote to reference them.
-
-```js
-import { readFile } from "node:fs/promises";
-import express from "express";
-
-const app = express();
-let vite;
-if (process.argv.includes("--production")) {
-  app.set("env", "production");
-  app.use("/assets", express.static("dist/client/assets"));
-} else {
-  const { createServer } = await import("vite");
-  vite = await createServer({
-    server: { middlewareMode: true },
-    appType: "custom",
-  });
-  app.use(vite.middlewares);
-}
-
-app.get("/", async (request, response) => {
-  const html = vite
-    ? await vite.transformIndexHtml(request.url, await readFile("index.html", "utf8"))
-    : await readFile("dist/client/index.html", "utf8");
-  const { render } = vite
-    ? await vite.ssrLoadModule("/src/entry-server.ts")
-    : await import("./dist/server/entry-server.js");
-  const greeting = await render();
-  response.send(html.replace("<!--greeting-->", () => greeting));
-});
-
-const server = app.listen(3000);
-server.on("close", () => vite?.close());
-```
-
-Vite transforms TypeScript without checking types. Run the mapper-enabled type check separately, then start the server:
-
-```sh
-npx tsc --noEmit --runExternalCode
-node server.mjs
-```
-
-Open [http://localhost:3000](http://localhost:3000). View the page source to see `Hello Go (feat: TypeScript)` inside the heading. Click **Hide greeting**, then **Show greeting** to check the browser script.
-
-Change the return value in `src/main.go`, save and refresh. The new greeting should appear without restarting Node. Vite also reloads affected imports after edits to sibling Go files, constants and local Go dependencies. If an import fails, fix the file named in the terminal and refresh again. Don't cache `render` across development requests. Closing Vite releases its development workers. Restart the server after changing [worker settings](../workers.md) in `package.json`.
+Edit `Greet` and refresh the page. Vite reloads the affected modules after
+changes to Go functions, constants and local Go dependencies. If a Go import
+fails, fix the source and refresh again. [Project settings](../development.md#project-settings)
+need a server restart.
 
 ## Build and deploy both entries
 
-Stop the development server. Build on the same OS and CPU architecture as the target. On Linux, use a glibc-based build environment no newer than the oldest distribution you support.
+Keep your app's client and SSR builds separate. For example, with
+`index.html` loading `src/entry-client.ts` and an ESM server entry:
 
 ```sh
-npx tsc --noEmit --runExternalCode
 npx vite build --outDir dist/client
 npx vite build --ssr src/entry-server.ts --outDir dist/server
 ```
 
-The first Vite build produces the page template and browser assets. The SSR build compiles the Go workers and includes the native addon. Keep Vite's ESM output and use separate output directories so neither build clears the other's files. You don't need a separate `go-mapper build` step.
+The SSR build compiles the Go workers. You don't need `go-mapper build`
+or a Node preload. Build on the [target platform](../deployment.md) and
+ship the entire `dist/server/` directory, including `go/mapper.node` and
+the `go/worker-*` executables. Preserve their paths and execute permissions.
+Use `dist/client/index.html` as the SSR template so it references the
+built browser scripts. Serve the client assets as static files, but route
+page requests through your server. Keep `dist/server/` private.
 
-Copy these files into a clean deployment directory:
-
-- `server.mjs`, `package.json` and `package-lock.json`
-- All of `dist/client/`, including `index.html` and `assets/`
-- All of `dist/server/`, including the entry, any additional chunks, `go/mapper.node` and the `go/worker-*` executables. Preserve their relative paths and executable permissions.
-
-Keep `express` and `go-content-mapper` in `dependencies` so npm installs the server and the runtime packages the SSR build leaves external. From the deployment directory, run:
+Deploy your Node server, `package.json` and `package-lock.json` too. Keep
+`go-content-mapper` and any packages your SSR build leaves external in
+`dependencies`. Instead of calling `vite.ssrLoadModule()` in production,
+import the file Vite emitted, for example `./dist/server/entry-server.js`
+in a package with `"type": "module"`. If your Node server is `server.mjs`,
+start it from the deployment directory:
 
 ```sh
 npm ci --omit=dev
-node server.mjs --production
+node server.mjs
 ```
 
-Open the same URL and try the button again. Serving `dist/client/` alone would leave the heading empty because only Node calls Go. You can run the deployed app without Vite, TypeScript or a Go toolchain. After changing Go code or worker settings, rebuild the SSR output, deploy it and restart Node. See [Troubleshooting](../troubleshooting.md) if the server cannot load a dependency or start a worker.
+Use your app's actual start command if it differs. The built SSR entry
+exports functions; it doesn't start an HTTP server by itself.

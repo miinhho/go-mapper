@@ -89,5 +89,5 @@ The type check should finish without errors. Node prints `Hello Go (feat: TypeSc
 The first call builds a Go worker, so it can take longer than later calls
 in the same process.
 
-[Try a long-running Node server](node.md), [use Vite SSR](integrations/vite.md)
+[Run Node in watch mode](node.md), [use Vite SSR](integrations/vite.md)
 or [build for production](deployment.md).

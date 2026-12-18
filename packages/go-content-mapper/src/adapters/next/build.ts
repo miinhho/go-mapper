@@ -1,9 +1,13 @@
 import { spawn } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { finishBuild } from "./standalone.js";
+import { projectSettings } from "../../project/settings.js";
+import { markerPrefix, type BuildInput } from "./production.js";
+import { removePublicMarkers } from "./assets.js";
+import { cleanMarkers, finishBuild, type NextBuildOutput } from "./standalone.js";
 
 async function run(command: string[], extraEnv: NodeJS.ProcessEnv = {}) {
   const child = spawn(process.execPath, command, {
@@ -31,15 +35,19 @@ async function run(command: string[], extraEnv: NodeJS.ProcessEnv = {}) {
   }
 }
 
-async function configuration(path: string) {
+async function optionalFile(path: string) {
   try {
     return await readFile(path, "utf8");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      throw new Error("Missing Next.js build information. Wrap your Next.js config with withGoMapper().");
+      return undefined;
     }
     throw error;
   }
+}
+
+function missingConfig() {
+  return new Error("Missing Next.js build information. Wrap your Next.js config with withGoMapper().");
 }
 
 export async function buildNext(project: string | undefined, args: string[]) {
@@ -56,16 +64,43 @@ export async function buildNext(project: string | undefined, args: string[]) {
   const config = join(scratch, "project");
   try {
     await run([next, "typegen"], { GO_MAPPER_NEXT_PROJECT: config });
-    const selected = await configuration(config);
+    const selected = await optionalFile(config);
+    if (!selected) {
+      throw missingConfig();
+    }
     if (project !== undefined && resolve(project) !== selected) {
       throw new Error("--project must match the Next.js typescript.tsconfigPath: " + selected);
     }
     await run([tsc, "--project", selected, "--noEmit", "--runExternalCode"]);
-    await run([next, "build", ...args], {
-      GO_MAPPER_NEXT_CHECKED_PROJECT: selected,
-      GO_MAPPER_NEXT_STAGING: staging,
-    });
-    await finishBuild(JSON.parse(await configuration(staging)));
+    // Share one settings snapshot and registration directory across Next's config evaluations.
+    const { worker, isolate } = projectSettings(process.cwd());
+    const input: BuildInput = {
+      project: selected,
+      isolate: [...isolate],
+      build: { imports: join(scratch, "imports"), worker, manifest: `bindings-${randomUUID()}.json` },
+    };
+    await mkdir(input.build.imports);
+    await writeFile(join(scratch, "input.json"), JSON.stringify(input));
+    let output: NextBuildOutput | undefined;
+    try {
+      await run([next, "build", ...args], { GO_MAPPER_NEXT_BUILD: scratch });
+    } finally {
+      const result = await optionalFile(staging);
+      const prefix = markerPrefix(input.build);
+      if (result) {
+        output = JSON.parse(result) as NextBuildOutput;
+        await cleanMarkers(output, prefix);
+      } else {
+        const dist = await optionalFile(join(scratch, "dist"));
+        if (dist) {
+          await removePublicMarkers(dist, prefix);
+        }
+      }
+    }
+    if (!output) {
+      throw missingConfig();
+    }
+    await finishBuild(output);
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }

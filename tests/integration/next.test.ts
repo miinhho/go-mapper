@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { glob, mkdtemp, readFile, rename, rm } from "node:fs/promises";
+import { glob, mkdtemp, readFile, readdir, rename, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,7 +9,22 @@ import { consumer } from "../support/consumer.js";
 import { waitUntil } from "../support/go-project.js";
 import { node, runNode } from "../support/process.js";
 
-async function startStandalone(directory: string, check: (url: string, init: string) => Promise<void>) {
+const goAssets = ".go-mapper/turbopack";
+
+async function publicMarkers(directory: string) {
+  const markers: string[] = [];
+  for await (const marker of glob("**/*.gomarker", { cwd: directory })) {
+    markers.push(marker);
+  }
+  return markers;
+}
+
+async function withNextServer(
+  directory: string,
+  command: string[],
+  env: NodeJS.ProcessEnv,
+  check: (url: string) => Promise<void>,
+) {
   const listener = createServer().listen(0, "127.0.0.1");
   await once(listener, "listening");
   const address = listener.address();
@@ -20,16 +35,15 @@ async function startStandalone(directory: string, check: (url: string, init: str
     throw new Error("Could not reserve a port for Next.js");
   }
 
-  const init = join(directory, "jobs-init.txt");
-  const server = spawn(node, ["server.js"], {
+  const server = spawn(node, command, {
     cwd: directory,
     env: {
       ...process.env,
-      PATH: "",
       NODE_OPTIONS: "",
       PORT: String(address.port),
       HOSTNAME: "127.0.0.1",
-      MAPPER_TEST_INIT: init,
+      NEXT_TELEMETRY_DISABLED: "1",
+      ...env,
     },
     stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true,
@@ -45,11 +59,11 @@ async function startStandalone(directory: string, check: (url: string, init: str
   try {
     await waitUntil(() => {
       if (server.exitCode !== null || server.signalCode !== null) {
-        throw new Error("Next.js standalone server exited before startup");
+        throw new Error("Next.js server exited before startup");
       }
       return log.includes("Ready in");
-    }, "Next.js standalone startup");
-    await check(`http://127.0.0.1:${address.port}`, init);
+    }, "Next.js server startup");
+    await check(`http://127.0.0.1:${address.port}`);
   } catch (error) {
     throw new Error(log, { cause: error });
   } finally {
@@ -77,24 +91,43 @@ test("an installed mapper builds and deploys the live Go imports in a Next.js ap
     "next.config.mjs",
     `import { withGoMapper } from "go-content-mapper/next";
 import { fileURLToPath } from "node:url";
-export default withGoMapper({
-  agentRules: false,
-  adapterPath: fileURLToPath(new URL("./adapter.mjs", import.meta.url)),
-  output: "standalone",
-  experimental: { turbopackFileSystemCacheForBuild: true },
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+export default withGoMapper(async (phase, { defaultConfig }) => {
+  await readFile(new URL("./package.json", import.meta.url));
+  return {
+    agentRules: false,
+    adapterPath: fileURLToPath(new URL("./adapter.mjs", import.meta.url)),
+    output: process.env.MAPPER_TEST_STANDARD ? undefined : "standalone",
+    distDir: defaultConfig.distDir,
+    cleanDistDir: false,
+    experimental: { turbopackFileSystemCacheForBuild: true },
+    compiler: {
+      async runAfterProductionCompile({ projectDir }) {
+        await writeFile(join(projectDir, "hook-phase.txt"), phase);
+        if (process.env.MAPPER_TEST_FAIL_HOOK) throw new Error("Intentional consumer hook failure");
+      },
+    },
+  };
 });`,
   );
   await put(
     "adapter.mjs",
-    `import { readdir, unlink } from "node:fs/promises";
-import { join } from "node:path";
+    `import { cp, mkdir, readdir, rename, rm } from "node:fs/promises";
+import { dirname, join } from "node:path";
 export default {
-  name: "verify-missing-worker",
+  name: "verify-next-assets",
   async onBuildComplete({ projectDir }) {
+    if (process.env.MAPPER_TEST_PREVIOUS_ASSETS) {
+      const destination = join(projectDir, ".next/standalone", ${JSON.stringify(goAssets)});
+      await rm(destination, { recursive: true, force: true });
+      await mkdir(dirname(destination), { recursive: true });
+      await cp(process.env.MAPPER_TEST_PREVIOUS_ASSETS, destination, { recursive: true });
+    }
     if (!process.env.MAPPER_TEST_DROP_WORKERS) return;
-    const assets = join(projectDir, ".go-mapper/turbopack");
+    const assets = join(projectDir, ${JSON.stringify(goAssets)});
     for (const name of await readdir(assets)) {
-      if (name.startsWith("worker-")) await unlink(join(assets, name));
+      if (name.startsWith("worker-")) await rename(join(assets, name), join(projectDir, name));
     }
   },
 };`,
@@ -120,6 +153,7 @@ export default {
 import { withGoMapper } from "go-content-mapper/next";
 const config: NextConfig = { output: "standalone", turbopack: { rules: { "*.txt": { type: "text" } } } };
 export const configured = withGoMapper(config);
+export const resolved: Promise<NextConfig> = configured("phase-development-server", { defaultConfig: config });
 `,
   );
   await put(
@@ -181,10 +215,10 @@ export default async function Page() {
 }`,
   );
   const cli = join(directory, "node_modules/go-content-mapper/dist/cli/index.js");
-  const build = (dropWorkers = false) =>
+  const build = (env: NodeJS.ProcessEnv = {}) =>
     runNode([cli, "next", "build"], {
       cwd: directory,
-      env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1", MAPPER_TEST_DROP_WORKERS: dropWorkers ? "1" : "" },
+      env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1", ...env },
     });
   const deployment = await mkdtemp(join(tmpdir(), "next mapper deploy-"));
   onTestFinished(() => rm(deployment, { recursive: true, force: true, maxRetries: 4 }));
@@ -197,17 +231,28 @@ export default async function Page() {
   ) {
     const result = build();
     expect(result.status, result.stdout + result.stderr).toBe(0);
+    expect(await read("hook-phase.txt")).toBe("phase-production-build");
     const moved = join(deployment, name);
     await rename(join(directory, ".next/standalone"), moved);
-    for await (const marker of glob("**/*.gomarker", { cwd: join(moved, ".next/static") })) {
-      throw new Error("Found Go binding marker in standalone public assets: " + marker);
-    }
+    expect(await publicMarkers(join(directory, ".next/static"))).toEqual([]);
+    expect(await publicMarkers(join(moved, ".next/static"))).toEqual([]);
+    const names = await readdir(join(moved, goAssets));
+    const manifests = names.filter((name) => /^bindings-.*\.json$/.test(name));
+    expect(manifests).toHaveLength(1);
+    const [manifest] = manifests;
+    const bindings: Record<string, { file: string }> = JSON.parse(
+      await readFile(join(moved, goAssets, manifest), "utf8"),
+    );
+    const workers = new Set(Object.values(bindings).map(({ file }) => file));
+    expect(workers.size).toBe(name === "isolated" ? 2 : 1);
+    expect(names.sort()).toEqual([".go-mapper-build", manifest, "mapper.node", ...workers].sort());
 
     // A standalone server has to work with the Go files unavailable even at their build path.
     const source = join(directory, "go");
     await rename(source, source + "-hidden");
     try {
-      await startStandalone(moved, async (url, init) => {
+      const init = join(moved, "jobs-init.txt");
+      await withNextServer(moved, ["server.js"], { PATH: "", MAPPER_TEST_INIT: init }, async (url) => {
         const response = await fetch(url + "/api/count", { signal: AbortSignal.timeout(15_000) });
         expect(response.status).toBe(200);
         expect(await response.json()).toEqual(expected);
@@ -253,7 +298,67 @@ export default async function Page() {
   await put("package.json", JSON.stringify(pkg));
   await verify("isolated", [1, 1, 2], "removed");
 
-  const failed = build(true);
-  expect(failed.status).toBe(1);
-  expect(failed.stderr).toMatch(/ENOENT.*copyfile.*worker-/);
+  for (const standard of ["1", ""]) {
+    const failed = build({ MAPPER_TEST_DROP_WORKERS: "1", MAPPER_TEST_STANDARD: standard });
+    expect(failed.status).toBe(1);
+    expect(failed.stderr).toMatch(/worker-/i);
+    for (const name of await readdir(directory)) {
+      if (name.startsWith("worker-")) {
+        await rename(join(directory, name), join(directory, goAssets, name));
+      }
+    }
+  }
+
+  const failedHook = build({ MAPPER_TEST_FAIL_HOOK: "1" });
+  expect(failedHook.status).toBe(1);
+  expect(failedHook.stderr).toContain("Intentional consumer hook failure");
+  expect(await publicMarkers(join(directory, ".next/static"))).toEqual([]);
+  expect(await publicMarkers(join(directory, ".next/standalone/.next/static"))).toEqual([]);
+
+  await put("app/api/count/route.ts", "export function GET() { return Response.json([]); }");
+  await put("app/actions.ts", '"use server"; export async function save() {}');
+  await put("go/constants/message.go", 'package constants\nconst Message = "No Go workers"\n');
+  await put(
+    "app/page.tsx",
+    'import { Message } from "../go/constants/message.go"; export default function Page() { return <p>{Message}</p>; }',
+  );
+  const constantsOnly = build({ MAPPER_TEST_PREVIOUS_ASSETS: join(deployment, "isolated", goAssets) });
+  expect(constantsOnly.status, constantsOnly.stdout + constantsOnly.stderr).toBe(0);
+  await expect(readdir(join(directory, goAssets))).rejects.toMatchObject({ code: "ENOENT" });
+  const standalone = join(directory, ".next/standalone");
+  await expect(readdir(join(standalone, goAssets))).rejects.toMatchObject({
+    code: "ENOENT",
+  });
+  expect(await publicMarkers(join(directory, ".next/static"))).toEqual([]);
+  expect(await publicMarkers(join(standalone, ".next/static"))).toEqual([]);
+  await withNextServer(standalone, ["server.js"], { PATH: "" }, async (url) => {
+    const page = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+    expect(page.status).toBe(200);
+    expect(await page.text()).toContain("<p>No Go workers</p>");
+  });
+
+  await put("app/page.tsx", "export default function Page() { return <p>No Go imports</p>; }");
+  const withoutGo = build({ MAPPER_TEST_PREVIOUS_ASSETS: join(deployment, "grouped", goAssets) });
+  expect(withoutGo.status, withoutGo.stdout + withoutGo.stderr).toBe(0);
+  await expect(readdir(join(directory, goAssets))).rejects.toMatchObject({ code: "ENOENT" });
+  await expect(readdir(join(standalone, goAssets))).rejects.toMatchObject({ code: "ENOENT" });
+
+  await put(
+    "app/api/count/route.ts",
+    `import { Label } from "../../../go/api/api.go";
+export async function GET() { return new Response(await Label()); }
+`,
+  );
+  const next = join(directory, "node_modules/next/dist/bin/next");
+  await withNextServer(directory, [next, "dev", "--hostname", "127.0.0.1"], {}, async (url) => {
+    const label = () => fetch(url + "/api/count", { signal: AbortSignal.timeout(15_000) });
+    const initial = await label();
+    expect(initial.status).toBe(200);
+    expect(await initial.text()).toBe("Go prerender");
+    await put("go/api/api.go", 'package api\nfunc Label() string { return "Go dev update" }\n');
+    await waitUntil(async () => {
+      const updated = await label();
+      return (await updated.text()) === "Go dev update" && updated.ok;
+    }, "updated Next.js Go binding");
+  });
 }, 240_000);

@@ -1,13 +1,12 @@
-import { moduleSource } from "../binding/module-source.js";
+import { developmentSource } from "../binding/module-source.js";
 import { analyzeBundle } from "../compiler/analyze.js";
-import { projectSettings } from "../project/settings.js";
 import { markerQuery } from "./next/assets.js";
-import { registerImport } from "./next/production.js";
+import { registerImport, type Build } from "./next/production.js";
 
 interface LoaderContext {
   resourcePath: string;
   resourceQuery: string;
-  getOptions(): { build?: Parameters<typeof registerImport>[0]; marker?: boolean; unsupported?: boolean };
+  getOptions(): { build?: Build; marker?: boolean; unsupported?: boolean };
   addDependency(path: string): void;
   addContextDependency(path: string): void;
 }
@@ -27,29 +26,15 @@ export default async function goLoader(this: LoaderContext): Promise<string> {
     return key;
   }
   const revision = analyzeBundle(this.resourcePath);
-  const {
-    file: path,
-    stamp,
-    module: { names, constants, unsupported, watchFiles, watchDirs, stamp: _stamp, ...module },
-  } = revision;
-  for (const file of watchFiles) {
-    this.addDependency(file);
+  const { file, stamp, module } = revision;
+  for (const path of module.watchFiles) {
+    this.addDependency(path);
   }
-  for (const directory of watchDirs) {
+  for (const directory of module.watchDirs) {
     this.addContextDependency(directory);
   }
-  if (build && names.length) {
-    const settings = projectSettings(process.cwd());
-    if (settings.manifest) {
-      this.addDependency(settings.manifest);
-    }
-    return registerImport(build, revision, settings.worker);
+  if (build) {
+    return registerImport(build, revision);
   }
-  return moduleSource(
-    { names, constants, unsupported },
-    {
-      imports: 'import { bind } from "go-content-mapper/next/development";',
-      expression: `bind(${JSON.stringify({ file: path, stamp, module })})`,
-    },
-  );
+  return developmentSource(module, { file }, stamp, "go-content-mapper/next/development");
 }

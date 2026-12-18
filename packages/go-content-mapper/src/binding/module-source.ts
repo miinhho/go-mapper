@@ -1,4 +1,4 @@
-import type { ModuleExports } from "../contract.js";
+import type { ModuleExports, RuntimeMetadata } from "../contract.js";
 
 export function moduleSource(
   { names, constants = [], unsupported = [] }: ModuleExports,
@@ -27,4 +27,22 @@ export function moduleSource(
   }
 
   return lines.join("\n");
+}
+
+// Keep analyzer-only fields (including bundler watch paths) out of generated modules.
+export function developmentSource(
+  module: ModuleExports & RuntimeMetadata,
+  location: { path: string } | { file: string },
+  stamp: string,
+  runtime: string,
+) {
+  if (!module.names.length) {
+    return moduleSource(module);
+  }
+  const { rules, schema, signatures, constantDigest, package: pkg, dependencies } = module;
+  const metadata: RuntimeMetadata = { rules, schema, signatures, constantDigest, package: pkg, dependencies };
+  return moduleSource(module, {
+    imports: `import { bind } from ${JSON.stringify(runtime)};`,
+    expression: `bind(${JSON.stringify({ ...location, stamp, module: metadata })})`,
+  });
 }

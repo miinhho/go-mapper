@@ -1,22 +1,18 @@
-import { randomUUID } from "node:crypto";
-import { mkdirSync, rmSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { markerQuery, markerRule } from "./assets.js";
-import { compileImports } from "./production.js";
+import { compileImports, type BuildInput } from "./production.js";
 import type { NextBuildOutput } from "./standalone.js";
-
-interface BuildContext {
-  projectDir: string;
-  distDir: string;
-}
 
 const loader = fileURLToPath(new URL("../turbopack-loader.js", import.meta.url));
 
+type BuildContext = Pick<NextBuildOutput, "projectDir" | "distDir">;
+
+// Importing Next's full declarations augments NodeJS.ProcessEnv for unrelated adapters.
 interface Config {
   compiler?: { runAfterProductionCompile?(context: BuildContext): Promise<void> };
+  distDir?: string;
   output?: "standalone" | "export";
   outputFileTracingRoot?: string;
   serverExternalPackages?: string[];
@@ -24,7 +20,7 @@ interface Config {
   typescript?: { ignoreBuildErrors?: boolean; tsconfigPath?: string };
 }
 
-export function withGoMapper<T extends object, Context>(
+export function withGoMapper<T extends object, Context = { defaultConfig: Config }>(
   input: (T & Config) | ((phase: string, context: Context) => (T & Config) | Promise<T & Config>),
 ) {
   return async (phase: string, context: Context) => {
@@ -35,37 +31,43 @@ export function withGoMapper<T extends object, Context>(
     if (process.env.GO_MAPPER_NEXT_PROJECT) {
       await writeFile(process.env.GO_MAPPER_NEXT_PROJECT, project);
     }
-    const checkedBuild = production && process.env.GO_MAPPER_NEXT_CHECKED_PROJECT === project;
-    const staging = production && process.env.GO_MAPPER_NEXT_STAGING;
-    if (staging && !checkedBuild) {
-      throw new Error("Next.js changed typescript.tsconfigPath after the Go mapper type check.");
+    const scratch = production && process.env.GO_MAPPER_NEXT_BUILD;
+    const snapshot: BuildInput | undefined = scratch
+      ? JSON.parse(await readFile(join(scratch, "input.json"), "utf8"))
+      : undefined;
+    if (snapshot && scratch) {
+      if (snapshot.project !== project) {
+        throw new Error("Next.js changed typescript.tsconfigPath after the Go mapper type check.");
+      }
+      await writeFile(join(scratch, "dist"), resolve(config.distDir ?? ".next"));
     }
+    const build = snapshot?.build;
     const rules = config.turbopack?.rules;
     if (rules?.["*.go"]) {
       throw new Error("withGoMapper owns the Next.js Turbopack *.go rule.");
     }
-    const userMarkerRule = rules?.[markerRule];
-    const markerRules = Array.isArray(userMarkerRule) ? userMarkerRule : [userMarkerRule].filter(Boolean);
-    const build = production ? productionBuild() : undefined;
+    const userMarkerRule = rules?.[markerRule] ?? [];
+    const markerRules = Array.isArray(userMarkerRule) ? userMarkerRule : [userMarkerRule];
     return {
       ...config,
-      ...(checkedBuild ? { typescript: { ...config.typescript, ignoreBuildErrors: true } } : {}),
-      ...(build
+      ...(build ? { typescript: { ...config.typescript, ignoreBuildErrors: true } } : {}),
+      ...(production
         ? {
             compiler: {
               ...config.compiler,
               async runAfterProductionCompile(context: BuildContext) {
-                const output = await compileImports(build, context.projectDir, context.distDir);
-                await config.compiler?.runAfterProductionCompile?.(context);
-                if (staging) {
-                  const result: NextBuildOutput = {
-                    ...context,
-                    ...output,
-                    tracingRoot: config.outputFileTracingRoot,
-                    standalone,
-                  };
-                  await writeFile(staging, JSON.stringify(result));
+                if (!snapshot || !scratch) {
+                  throw new Error("Use go-mapper next build to build this Next.js app.");
                 }
+                const manifest = await compileImports(snapshot, context.projectDir, context.distDir);
+                const result: NextBuildOutput = {
+                  ...context,
+                  manifest,
+                  tracingRoot: config.outputFileTracingRoot,
+                  standalone,
+                };
+                await writeFile(join(scratch, "output.json"), JSON.stringify(result));
+                await config.compiler?.runAfterProductionCompile?.(context);
               },
             },
           }
@@ -95,13 +97,4 @@ export function withGoMapper<T extends object, Context>(
       },
     };
   };
-}
-
-function productionBuild() {
-  // A fresh loader option makes cached Go modules register again on each build.
-  const id = randomUUID();
-  const imports = join(tmpdir(), `go-mapper-next-imports-${id}`);
-  mkdirSync(imports, { mode: 0o700 });
-  process.once("exit", () => rmSync(imports, { recursive: true, force: true }));
-  return { imports, manifest: `bindings-${id}.json` };
 }

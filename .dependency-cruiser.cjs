@@ -71,9 +71,9 @@ module.exports = {
       "adapters/next/production",
       "binding/",
       "compiler/analyze",
-      "project/",
     ]),
     boundary("adapters/next/", [
+      "binding/",
       "compiler/",
       "contract",
       "development/",

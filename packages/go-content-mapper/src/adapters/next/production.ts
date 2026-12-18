@@ -5,19 +5,27 @@ import { fileURLToPath } from "node:url";
 import type { BundleRevision } from "../../compiler/analyze.js";
 import { digest } from "../../digest.js";
 import { nativeDirectory } from "../../platform/platform.js";
-import { projectSettings } from "../../project/settings.js";
-import { existingFiles, publishAssets, verifyAssets, type Asset } from "../../publication/assets.js";
+import { moduleSource } from "../../binding/module-source.js";
+import { managedOutput, publishAssets, type Asset } from "../../publication/assets.js";
 import type { WorkerManifest } from "./runtime.js";
 import type { WorkerDefaults } from "../../settings.js";
-import { prebuiltSource, WorkerBuild } from "../../worker-build/index.js";
-import { assetDirectory, readMarker, type PublicMarker } from "./assets.js";
+import { isWorkerFile } from "../../worker-build/filename.js";
+import { prebuiltMetadata, WorkerBuild } from "../../worker-build/index.js";
+import { assetDirectory, readMarker } from "./assets.js";
 
-interface Build {
+export interface BuildInput {
+  build: Build;
+  isolate: string[];
+  project: string;
+}
+
+export interface Build {
+  worker: WorkerDefaults;
   imports: string;
   manifest: string;
 }
 
-function markerPrefix(build: Build) {
+export function markerPrefix(build: Build) {
   return digest(build.manifest).slice(0, 32);
 }
 
@@ -31,7 +39,7 @@ async function writeRegistration(path: string, revision: BundleRevision) {
   }
 }
 
-export async function registerImport(build: Build, revision: BundleRevision, defaults: WorkerDefaults) {
+export async function registerImport(build: Build, revision: BundleRevision) {
   const root = process.cwd();
   const key =
     markerPrefix(build) + digest(relative(root, revision.file) + "\0" + revision.stamp).slice(0, 32);
@@ -39,39 +47,35 @@ export async function registerImport(build: Build, revision: BundleRevision, def
   const path = posix.join(assetDirectory, build.manifest);
   const markerFile = fileURLToPath(new URL("./marker.gomarker", import.meta.url));
   const markerPath = relative(dirname(revision.file), markerFile).split(sep).join("/");
-  const marker = (markerPath.startsWith(".") ? markerPath : "./" + markerPath) + "?go-mapper-binding=" + key;
-  return prebuiltSource(revision, { kind: "manifest", path, key, marker }, defaults);
+  const marker =
+    (markerPath.startsWith("../") ? markerPath : "./" + markerPath) + "?go-mapper-binding=" + key;
+  const markerImport = `import marker from ${JSON.stringify(marker)};`;
+  const { module } = revision;
+  // Constants need a live revision check even though they never bind a worker.
+  if (!module.names.length) {
+    return `${markerImport}\nif (!marker) { throw new Error("Missing Go revision marker"); }\n${moduleSource(module)}`;
+  }
+  return moduleSource(module, {
+    imports: markerImport + '\nimport { bindFromManifest } from "go-content-mapper/next/runtime";',
+    expression: `bindFromManifest(${JSON.stringify(path)}, ${JSON.stringify(key)}, ${prebuiltMetadata(module)}, ${JSON.stringify(build.worker)}, marker)`,
+  });
 }
 
-const marker = ".go-mapper-build";
-const format = "go-content-mapper/next";
+const isManifest = (name: string) => /^bindings-[a-f0-9-]{36}\.json$/.test(name);
+export const goOutput = managedOutput({
+  marker: ".go-mapper-build",
+  format: "go-content-mapper/next",
+  occupied: (directory) => "Refusing to replace unmanaged Next.js Go assets in " + directory,
+  valid: (names) =>
+    names.includes("mapper.node") &&
+    names.filter(isManifest).length === 1 &&
+    names.some(isWorkerFile) &&
+    names.every((name) => name === "mapper.node" || isWorkerFile(name) || isManifest(name)),
+});
 
-async function hasPrevious(directory: string) {
-  const occupied = new Error("Refusing to replace unmanaged Next.js Go assets in " + directory);
-  const names = await existingFiles(directory, occupied);
-  if (!names) {
-    return false;
-  }
-  if (!names.includes(marker)) {
-    throw occupied;
-  }
-  const previous = JSON.parse(await readFile(join(directory, marker), "utf8"));
-  if (previous.format !== format) {
-    throw occupied;
-  }
-  await verifyAssets(
-    directory,
-    names.filter((name) => name !== marker),
-    previous.hashes,
-    occupied,
-  );
-  return true;
-}
-
-export async function compileImports(build: Build, projectDir: string, distDir: string) {
+export async function compileImports({ build, isolate }: BuildInput, projectDir: string, distDir: string) {
   const registrations = new Set(await readdir(build.imports));
   const keys = new Set<string>();
-  const publicMarkers: PublicMarker[] = [];
   const prefix = markerPrefix(build);
   // The persistent compiler can evaluate a loader for a module that never reaches an output.
   for await (const name of glob("**/*.gomarker", { cwd: distDir, exclude: ["cache/**", "standalone/**"] })) {
@@ -83,22 +87,23 @@ export async function compileImports(build: Build, projectDir: string, distDir: 
       throw new Error("Missing Go loader registration for emitted marker " + key);
     }
     keys.add(key);
-    const path = name.split(sep).join("/");
-    if (path.startsWith("static/")) {
-      publicMarkers.push({ path, key });
-    }
   }
   const destination = join(projectDir, assetDirectory);
   const assets = new Map<string, Asset>();
   if (keys.size) {
-    await buildAssets(build, projectDir, keys, assets);
+    await buildAssets(build, new Set(isolate), keys, assets);
   }
   await mkdir(dirname(destination), { recursive: true });
-  await publishAssets({ destination, lock: destination + ".lock", marker, format, hasPrevious }, assets);
-  return { manifest: keys.size ? build.manifest : null, publicMarkers };
+  await publishAssets({ destination, lock: destination + ".lock", ...goOutput }, assets);
+  return assets.size ? build.manifest : null;
 }
 
-async function buildAssets(build: Build, projectDir: string, keys: Set<string>, assets: Map<string, Asset>) {
+async function buildAssets(
+  build: Build,
+  isolate: ReadonlySet<string>,
+  keys: Set<string>,
+  assets: Map<string, Asset>,
+) {
   const revisions = await Promise.all(
     [...keys].map(async (key) => {
       const revision: BundleRevision = JSON.parse(await readFile(join(build.imports, `${key}.json`), "utf8"));
@@ -106,13 +111,17 @@ async function buildAssets(build: Build, projectDir: string, keys: Set<string>, 
     }),
   );
   const plan = new WorkerBuild(
-    projectSettings(projectDir),
+    { isolate, worker: build.worker },
     revisions.map(({ revision }) => revision),
   );
+  const functions = revisions.filter(({ revision }) => revision.module.names.length);
+  if (!functions.length) {
+    return;
+  }
   const addon = await readFile(join(nativeDirectory(), "mapper.node"));
   assets.set("mapper.node", { contents: addon, executable: false });
   const manifest: WorkerManifest = {};
-  for (const { key, revision } of revisions) {
+  for (const { key, revision } of functions) {
     const { id, offset } = plan.binding(revision.file);
     const { fileName, contents } = await plan.artifact(id);
     assets.set(fileName, { contents, executable: true });

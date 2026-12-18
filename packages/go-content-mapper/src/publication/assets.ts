@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { digest } from "../digest.js";
 import { cleanup, withPublicationLock } from "./publication-lock.js";
 
-export async function existingFiles(directory: string, occupied: Error) {
+async function existingFiles(directory: string, occupied: Error) {
   const info = await lstat(directory).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== "ENOENT") {
       throw error;
@@ -25,7 +25,7 @@ export async function existingFiles(directory: string, occupied: Error) {
   return entries.map((entry) => entry.name);
 }
 
-export async function verifyAssets(directory: string, names: string[], hashes: unknown, occupied: Error) {
+async function verifyAssets(directory: string, names: string[], hashes: unknown, occupied: Error) {
   if (
     !hashes ||
     typeof hashes !== "object" ||
@@ -41,6 +41,44 @@ export async function verifyAssets(directory: string, names: string[], hashes: u
       throw occupied;
     }
   }
+}
+
+// Each publisher defines the files it owns. Never replace a partial or modified output.
+export function managedOutput(options: {
+  marker: string;
+  format: string;
+  occupied(directory: string): string;
+  valid(names: string[]): boolean;
+  allowEmpty?: boolean;
+}) {
+  const { marker, format } = options;
+  async function hasPrevious(directory: string) {
+    const occupied = new Error(options.occupied(directory));
+    const files = await existingFiles(directory, occupied);
+    if (!files) {
+      return false;
+    }
+    if (!files.length && options.allowEmpty) {
+      return true;
+    }
+    const names = files.filter((name) => name !== marker);
+    if (!files.includes(marker) || !options.valid(names)) {
+      throw occupied;
+    }
+    const text = await readFile(join(directory, marker), "utf8");
+    let manifest: { format?: unknown; hashes?: unknown } | null;
+    try {
+      manifest = JSON.parse(text);
+    } catch (cause) {
+      throw new Error(occupied.message, { cause });
+    }
+    if (manifest?.format !== format) {
+      throw occupied;
+    }
+    await verifyAssets(directory, names, manifest.hashes, occupied);
+    return true;
+  }
+  return { marker, format, hasPrevious };
 }
 
 export interface Asset {

@@ -101,3 +101,8 @@ directory, for example `apps/web` for a project at `apps/web`.
 Preserve worker execute permissions. Serve public files through Next.js
 and keep `.go-mapper/` private. Deploy to a fresh directory before
 switching traffic so running processes can finish using their own workers.
+
+If the build reports unmanaged Go assets, inspect the directory named
+in the error. The mapper refuses to overwrite files that have changed
+or disappeared since the previous build. Move that directory aside
+before rebuilding and keep any files you added outside it.

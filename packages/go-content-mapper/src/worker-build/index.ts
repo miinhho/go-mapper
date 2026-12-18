@@ -5,6 +5,7 @@ import { analyzeBundle, checkRevision, type BundleRevision } from "../compiler/a
 import { moduleSource } from "../binding/module-source.js";
 import { buildGroup } from "../compiler/worker-build.js";
 import { executable } from "../compiler/workspace.js";
+import { workerFile } from "./filename.js";
 import { digest } from "../digest.js";
 import { workerProtocol, type PrebuiltModule } from "../contract.js";
 import type { WorkerDefaults } from "../settings.js";
@@ -99,7 +100,7 @@ export class WorkerBuild {
     let pending = this.artifacts.get(id);
     if (!pending) {
       pending = this.compile(id).then((contents) => ({
-        fileName: "worker-" + digest(contents) + executable,
+        fileName: workerFile(contents),
         contents,
       }));
       this.artifacts.set(id, pending);
@@ -125,7 +126,6 @@ export class WorkerBuild {
 // during rendering. Its deferred expression supplies both together.
 type BindingReference =
   | (WorkerReference & { offset: number })
-  | { kind: "manifest"; path: string; key: string; marker: string }
   | { kind: "deferred"; runtime: string; expression: string };
 
 export function prebuiltSource(
@@ -134,10 +134,7 @@ export function prebuiltSource(
   defaults: WorkerDefaults,
 ) {
   const imports: string[] = [];
-  if (reference.kind === "manifest") {
-    imports.push(`import marker from ${JSON.stringify(reference.marker)};`);
-    imports.push('import { bindFromManifest as bindPrebuilt } from "go-content-mapper/next/runtime";');
-  } else if (reference.kind === "relative") {
+  if (reference.kind === "relative") {
     imports.push('import { bindPrebuilt } from "go-content-mapper/runtime";');
   } else {
     const runtime = reference.kind === "asset" ? "#go-mapper/bundled" : reference.runtime;
@@ -149,20 +146,19 @@ export function prebuiltSource(
     }
   }
   const path = "path" in reference ? JSON.stringify(reference.path) : "binary";
+  const offset = reference.kind === "deferred" ? "offset" : reference.offset;
+  return moduleSource(module, {
+    imports: imports.join("\n"),
+    expression: `bindPrebuilt(new globalThis.URL(${path}, import.meta.url), ${prebuiltMetadata(module)}, ${offset}, ${JSON.stringify(defaults)})`,
+  });
+}
+
+export function prebuiltMetadata(module: BundleRevision["module"]) {
   const metadata: PrebuiltModule = {
     protocol: workerProtocol,
     rules: module.rules,
     schema: module.schema,
     signatures: module.signatures.map(({ file: _file, ...signature }) => signature),
   };
-  const descriptor = JSON.stringify(metadata);
-  const options = JSON.stringify(defaults);
-  let expression: string;
-  if (reference.kind === "manifest") {
-    expression = `bindPrebuilt(${path}, ${JSON.stringify(reference.key)}, ${descriptor}, ${options}, marker)`;
-  } else {
-    const offset = reference.kind === "deferred" ? "offset" : reference.offset;
-    expression = `bindPrebuilt(new globalThis.URL(${path}, import.meta.url), ${descriptor}, ${offset}, ${options})`;
-  }
-  return moduleSource(module, { imports: imports.join("\n"), expression });
+  return JSON.stringify(metadata);
 }

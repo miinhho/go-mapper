@@ -37,7 +37,7 @@ npm start
 
 ## Installation
 
-In an existing Node.js project, set `"type": "module"` in `package.json`.
+Use a Node.js ESM package (`"type": "module"` in `package.json`).
 Install the mapper and the TypeScript version it supports. Keep optional
 dependencies enabled so npm can install the native package for your platform.
 
@@ -46,14 +46,15 @@ npm install go-content-mapper
 npm install -D typescript@7.1.1-rc @types/node@24
 ```
 
-Add `contentMappers` at the top level of `tsconfig.json`, alongside
-`compilerOptions`.
+Add `contentMappers` alongside `compilerOptions` in the TypeScript config
+that covers your Go imports.
 
 ```json
 {
   "compilerOptions": {
     "module": "NodeNext",
     "target": "ES2024",
+    "outDir": "dist",
     "types": ["node"]
   },
   "contentMappers": [{ "package": "go-content-mapper", "extensions": [".go"] }]
@@ -61,17 +62,33 @@ Add `contentMappers` at the top level of `tsconfig.json`, alongside
 ```
 
 Use your existing Go module or run `go mod init example.com/app` at the
-project root. For a project with source files under `src/`, see the
-[Node.js guide](docs/node.md#check-types-and-run-locally).
+project root. For a project with source files under `src/`, see
+[Getting started](docs/getting-started.md).
 
-## Guides
+## Choose how to run your app
 
-- [Add the mapper to an existing Node.js project](docs/node.md#set-up-a-project)
+For local development, [run TypeScript directly in Node](docs/node.md)
+or [import Go in Vite SSR](docs/integrations/vite.md). Both build Go
+workers on demand. Use `npx tsc --noEmit --runExternalCode` to check types
+without running the app.
+
+For production, start with `tsc` if you don't already have a build tool.
+Keep SWC if it emits your JavaScript, use esbuild for a standalone Node
+bundle, or build both the page and server with Vite SSR.
+
+| Build with                                                                       | Who builds the Go workers?                      | How to start Node                    |
+| -------------------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------------ |
+| [TypeScript](docs/integrations/typescript.md) or [SWC](docs/integrations/swc.md) | Run `go-mapper build` after emitting JavaScript | Preload `go-content-mapper/prebuilt` |
+| [esbuild](docs/integrations/esbuild.md)                                          | The esbuild plugin                              | Run the bundle directly              |
+| [Vite SSR](docs/integrations/vite.md#build-and-deploy-both-entries)              | The Vite plugin during the server build         | Run your Node server                 |
+
+See [what to deploy](docs/deployment.md) for the files and dependencies
+each path needs.
+
+## Documentation
+
 - [Pass values and handle Go errors](docs/types.md)
-- [Import Go in Vite Node SSR](docs/node.md#vite-node-ssr)
-- [Build and deploy with TypeScript, SWC or esbuild](docs/node.md#build-for-production)
-- [Choose which packages share state and set call deadlines](docs/workers.md)
-- [Build and test the mapper from source](CONTRIBUTING.md)
-- [Measure startup and call latency](docs/benchmarks.md)
-
-[MIT license](LICENSE)
+- [Pick up Go edits without restarting your server](docs/development.md)
+- [Share state across packages or isolate a worker](docs/workers.md)
+- [Troubleshoot imports and deployment](docs/troubleshooting.md)
+- [Browse all guides](docs/README.md) · [Contribute](CONTRIBUTING.md) · [License](LICENSE)

@@ -1,173 +1,153 @@
-# Worker lifecycle
+# Go workers
 
-The first call to an imported Go function starts a local process called a
-worker. Go runs the package initializers before it handles the call. Later
-calls reuse the worker and its package variables. Keep any state you
-need to survive a restart outside the worker.
+The first time you call an imported Go function, Node starts a local Go
+process called a worker. Go runs the package initializers before handling
+that call. Later calls reuse the worker, so a cache or connection pool in a
+package variable stays available. Calls can run concurrently. Protect
+shared data just as you would in a Go server.
 
-If the worker exits, the next call starts a new process with fresh package
-state. You can still use results from earlier calls in JavaScript.
+If the worker exits, active and queued calls fail. The next call starts a
+new process with fresh package state. Values already returned to JavaScript
+remain usable. Store anything that must survive a restart outside the worker.
 
-If your Go code normally reads input from stdin, pass that input as a
-function argument instead. Reads from `os.Stdin` return EOF, even in
-`init()`. Output from Go goes to the same stdout and stderr as Node.
+Go writes to the same stdout and stderr as Node. Reads from `os.Stdin`
+return EOF, even in `init()`. Pass input as a function argument instead.
 
 ## Worker configuration
 
-In development, `go-content-mapper/register` starts a separate worker for
-each Go package you import from TypeScript. Production builds use one
-worker by default. This can change how packages share state. For example,
-if two packages use a counter from a common Go dependency, they increment
-separate counters in development and the same counter in production.
+In development, both `go-content-mapper/register` and Vite SSR use a
+separate worker for each Go package you import. In a [production build](deployment.md),
+the packages share one worker by default. This can change the results of
+calls that use a common Go dependency.
 
-### Choose which packages share a worker
+Suppose `src/api` and `src/jobs` both call `Next()` from a Go package that
+increments a counter starting at zero. Call `api.Next()`, `jobs.Next()` and
+`api.Next()` in that order, awaiting each result:
 
-Keep the default when packages should share state. Isolate a package if
-it needs to restart independently or uses an incompatible Go workspace.
-In your application's `package.json`, list the package directory relative
-to that file. This example isolates `src/jobs` and shows the default
-timeouts in milliseconds.
+- In development you get `1, 1, 2`. Each worker has its own counter.
+- In production you get `1, 2, 3`. Both packages use the same counter.
+
+Keep the production default if the packages should share state. To give
+jobs their own counter and let the jobs worker restart without interrupting
+API calls, add this field to your application's `package.json` and rebuild:
 
 ```json
 {
   "go-content-mapper": {
-    "concurrency": 32,
-    "isolate": ["./src/jobs"],
-    "timeout": { "startup": 10000, "call": 10000, "shutdown": 4000 }
+    "isolate": ["./src/jobs"]
   }
 }
 ```
 
-### Choosing worker concurrency
+Now production also returns `1, 1, 2`. Isolation also helps when two
+packages require incompatible Go workspaces. It applies to calls from
+JavaScript: if `api` imports `jobs` in Go, that Go code still runs inside
+the API worker. Each extra worker has its own startup cost and memory use.
 
-Set `go-content-mapper.concurrency` to an integer from 1 to 128, or override
-it at launch with `GO_MAPPER_CONCURRENCY`. The default is 32 per worker.
-Each active call or open result stream uses one slot. Extra calls queue
-until a slot is free. A callback that calls back into the same worker
-when all slots are busy gets `GM_BUSY` immediately.
+## Leave room for short calls
 
-Leave room for short calls when sizing long-lived subscriptions. For
-example, 24 open streams leave eight slots at the default. Callbacks
-and input reads share a separate allowance of four times the concurrency.
-A pending read or callback holds one of these places until it finishes
-or is canceled. Limit how many goroutines invoke callbacks at once.
+Each worker has 32 call slots by default. An open [result iterator](types.md#iterating-over-go-results)
+uses a slot from the first read until it finishes or you close it. With
+24 active subscriptions, eight slots remain for other calls. If you fill
+all 32, even a quick lookup has to wait. Limit simultaneous subscriptions,
+isolate the package serving them, or adjust [concurrency](configuration.md).
 
-Higher limits increase [shared memory use](#linux-shared-memory) even
-before sending large values. In a Linux run, a worker used about 4 MiB
-at startup with 32 slots, 13 MiB with 64, and 50 MiB with 128. Measure
-your workload before increasing the limit, especially in containers
-with several workers.
+The queue is bounded. A full backlog rejects new calls with `GM_BUSY`.
+A [JavaScript callback](types.md#reporting-progress) that calls back into
+the same worker gets `GM_BUSY` immediately if all slots are in use.
+For example, with `concurrency: 1`, the Go function waiting for the
+callback already holds the only slot. Pass the needed data to the callback
+or make the second call after the first one returns.
 
-### Apply configuration changes
-
-- During development, restart Node after changing the settings. The mapper
-  looks for the nearest `package.json` starting in the Node entry file's
-  directory, or the working directory if there is no entry file.
-  Packages already run separately, but every directory listed in
-  `isolate` must exist even during development.
-- For production, [rebuild the app](node.md#build-for-production) after
-  changing these settings. The build looks for the nearest `package.json`
-  starting in the tsconfig directory. With esbuild and no explicit
-  tsconfig, the search starts in esbuild's working directory.
-
-To change a timeout without rebuilding, set the corresponding environment
-variable before starting Node. For example,
-set `GO_MAPPER_CALL_TIMEOUT_MS=30000` for a 30-second call timeout.
-Use integers from 1 to 2147483647 milliseconds.
-
-| Limit                             | Environment variable            | Default |
-| --------------------------------- | ------------------------------- | ------- |
-| Wait for a worker to become ready | `GO_MAPPER_STARTUP_TIMEOUT_MS`  | 10 s    |
-| Wait for a call to return         | `GO_MAPPER_CALL_TIMEOUT_MS`     | 10 s    |
-| Wait for stream progress          | `GO_MAPPER_STREAM_TIMEOUT_MS`   | call    |
-| Allow a worker to shut down       | `GO_MAPPER_SHUTDOWN_TIMEOUT_MS` | 4 s     |
-
-The startup timeout includes time spent running Go package initializers.
-If the worker starts but a request times out, check the
-[call deadline](#call-deadlines) instead.
-During shutdown, Node sends SIGTERM halfway through the grace period
-and SIGKILL at the end if the worker is still running.
-
-## If the worker fails to start
-
-All calls waiting for the worker reject with the same error. The next call
-tries to start a new worker. If startup times out, check whether a package
-initializer is waiting for a file, a network connection or another resource.
-
-If you see `Incompatible Go worker protocol`, rebuild the application with
-the installed version of `go-content-mapper` and redeploy the worker and
-bindings together. Retrying the same build will fail again.
-
-If the error includes a code, use `error.code` to narrow down the cause.
-
-- `GM_BINDINGS` means Go could not load the generated bindings. Rebuild the
-  application and [deploy the worker and bindings together](node.md#build-for-production).
-- `GM_IPC_OPEN` means Go could not connect to Node. Check the worker's
-  stderr and whether the account running Node can access shared memory.
-- `GM_SHM_FULL` means there was too little shared memory to start the
-  worker. [Check the available space](#linux-shared-memory) before retrying.
-
-## Linux shared memory
-
-All workers in a container share the available space on `/dev/shm`. Docker
-[defaults to 64 MiB](https://docs.docker.com/engine/containers/run/#runtime-constraints-on-resources).
-Check `df -h /dev/shm` inside the container during a representative burst.
-Allow room for requests and replies at the same time. For example, four
-concurrent calls that each send and receive 8 MiB can fill 64 MiB before
-accounting for metadata or other processes.
-
-If space runs low, reduce the number of concurrent calls or the size of
-each request and reply. To increase the limit, use `--shm-size=256m` with
-`docker run` or set `shm_size: 256m` on the Compose service. Measure again
-under load. Exhausting shared memory can terminate a process.
-
-Before retrying a call that failed with `GM_SHM_FULL`, check `error.stage`.
-If it is `"ipc.open"`, Go ran the package initializers but never called
-your function. A new worker will run those initializers again.
-Otherwise, Go may have completed the operation and run out of space for
-the reply. Check whether the operation took effect before retrying it.
+Callbacks and [input iterator reads](types.md#streaming-input-into-go)
+share a separate allowance of four times the worker's concurrency. Each
+pending operation counts until it finishes or is canceled. Limit the
+number of goroutines calling JavaScript at once to avoid `callback limit reached`.
 
 ## Call deadlines
 
-The call timeout excludes time spent building and starting the worker.
-It includes time queued for a slot. Use `withOptions` to set a deadline
-or cancel one invocation without changing the Go signature.
+The call timeout starts once the worker is ready. It includes time queued
+for a slot, but not the time to build or start the worker. Use `withOptions`
+to give one request a shorter deadline or pass its `AbortSignal`. A leading
+`context.Context` lets Go stop work when the caller stops waiting. The
+mapper supplies it, so it doesn't appear in the TypeScript argument list.
+
+For example, suppose `search.go` exports
+`func Search(ctx context.Context, query string) ([]string, error)`.
+In a handler that receives a Web `Request`, give the search two seconds
+and cancel it sooner if the request is aborted:
 
 ```ts
 import { withOptions } from "go-content-mapper";
-import { Import } from "./rows.go";
+import { Search } from "./search.go";
 
-const controller = new AbortController();
-const run = withOptions(Import, {
-  signal: controller.signal,
-  timeout: { call: 30000, stream: 5000 },
-});
-const pending = run(rows);
-// A cancel button can call controller.abort() while the import runs.
-await pending;
+export function search(request: Request, query: string) {
+  const run = withOptions(Search, {
+    signal: request.signal,
+    timeout: { call: 2000 },
+  });
+  return run(query);
+}
 ```
 
-Ordinary calls use `call`. Calls with callbacks or iterators use `stream`,
-which inherits `call` by default. The stream deadline starts with the
-request and restarts on each item or callback and its completion.
-Each outstanding callback or read also has its own deadline, so progress
-elsewhere cannot keep it waiting forever. Set `timeout.stream` to `false`
-to allow indefinite waits, including pauses between reads.
+Pass `ctx` to the database query in Go so it can stop when the caller
+cancels. If your server doesn't signal disconnects through `request.signal`,
+pass a signal from your own `AbortController` and call `abort()` when the
+client disconnects.
 
 An already aborted signal prevents execution. Aborting a queued call
-removes it from the queue. For an active call, the promise or pending
-read rejects with the signal's reason, and Go receives cancellation
-through its context. The mapper ignores late results. JavaScript callbacks
-and producers should check the same signal to interrupt their own work.
+removes it from the queue. For an active call the promise rejects with the
+signal's reason, and the mapper cancels the Go context and ignores late
+results. Check `ctx.Done()` in long Go loops. JavaScript callbacks and
+input producers need to observe the
+signal themselves to interrupt their own work.
 
-If the deadline expires, the promise rejects with an error named
-`TimeoutError`. Other calls can keep using the same worker. The Go function
-may still finish and apply side effects after the rejection. The mapper
-never retries the call automatically. Check whether a change took effect
-before retrying an operation that could apply it twice.
+A timeout doesn't restart the worker or undo work. A Go function that
+ignores cancellation can still commit a write. The mapper never retries a
+call automatically. Check whether a write took effect before retrying it.
+If too many unfinished calls accumulate, the worker can reject new calls
+with `Go worker busy`. Reduce incoming work while it catches up.
 
-A leading `context.Context` lets a Go function observe cancellation.
-Pass it to blocking operations and check `ctx.Done()` in long-running loops.
-Calls that ignore cancellation can keep running after their callers have
-timed out. If too many accumulate, the worker can reject new calls with
-`Go worker busy`. Limit concurrent requests while the worker catches up.
+### Time between stream events
+
+Calls with iterators or callbacks use `timeout.stream` **instead of**
+`timeout.call`. The [stream timeout](configuration.md) limits how long the
+call can go without progress. It starts with the request and resets when
+an item, read or ordinary callback starts or finishes. Each pending operation
+also has its own deadline, so other callbacks can't keep a stalled read alive.
+
+Pauses between reads count too. If a stream times out, the pending or next
+read rejects with `TimeoutError`. For a feed that can stay quiet indefinitely,
+set `timeout: { stream: false }` in `withOptions` and pass an `AbortSignal`
+so you can cancel even while waiting for the next item. `break` closes a
+`for await` loop when you're processing an item, but the loop body won't
+run while the feed is silent.
+
+[Listener callbacks](types.md#listening-after-registration-returns) have
+their own deadlines. They don't extend the time allowed for registration.
+Once registration returns, silence between events doesn't trigger a timeout.
+Call `listener.close()` to stop listening.
+
+## Linux shared memory
+
+If the first call fails with `GM_SHM_FULL`, run `df -h /dev/shm` inside
+the container. Before starting a worker, Node checks for at least 4 MiB
+free at the default concurrency of 32, or 50.5 MiB at 128. Lower the
+concurrency or increase the container's shared memory if the worker can't
+start.
+
+Check again under load. All workers in the container share that space. Docker
+[defaults to 64 MiB](https://docs.docker.com/engine/containers/run/#runtime-constraints-on-resources).
+Four simultaneous calls that each send and receive 8 MiB can fill that
+space before accounting for metadata or other processes.
+
+Reduce concurrency or the size of each request and reply, or increase the
+limit with `docker run --shm-size=256m` or `shm_size: 256m` on the Compose
+service. Measure again under load. Exhausting shared memory can terminate
+a process.
+
+If a call fails with `GM_SHM_FULL`, check `error.stage` before retrying.
+At `"ipc.open"`, Go ran the package initializers but never called your
+function. A new worker will run those initializers again. Otherwise, Go
+may have completed the operation and run out of space for the reply.
+For other startup failures, see [Troubleshooting](troubleshooting.md).

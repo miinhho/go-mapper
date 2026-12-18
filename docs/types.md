@@ -103,7 +103,8 @@ reading.
 
 Finish one read before starting another. The [stream timeout](workers.md#call-deadlines)
 applies both while waiting for an event and between reads. For a subscription
-that may stay quiet, use `withOptions(Ticks, { timeout: { stream: false } })`.
+that may stay quiet, [pass an abort signal](workers.md#time-between-stream-events)
+with `timeout: { stream: false }` so you can stop a pending read.
 
 ## Streaming input into Go
 
@@ -221,8 +222,8 @@ zero. Both float types accept explicit infinities and NaN.
 
 ## Importing constants
 
-Import an exported Go constant by name and use it directly. If you
-change its value during development, restart Node to reload it.
+Import an exported Go constant by name and use it directly. If you change
+its value, [reload the module](development.md#constants-and-exports) to see the new value.
 
 ```ts
 import { Active, SaveState } from "./status.go";

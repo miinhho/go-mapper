@@ -9,9 +9,10 @@ export function loader() {
 
 export async function action({ request }: Route.ActionArgs) {
   const form = await request.formData();
-  let query = form.get("q");
+  const query = form.get("q");
+
   if (typeof query !== "string") {
-    query = "";
+    return GetProducts();
   }
 
   const matches = await SearchProducts(query);

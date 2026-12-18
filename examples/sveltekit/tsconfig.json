@@ -1,0 +1,9 @@
+{
+  "extends": "$app/tsconfig",
+  "compilerOptions": { "strict": true },
+  "include": ["src/**/*.svelte", "src/**/*.ts", "vite.config.ts"],
+  "contentMappers": [
+    { "package": "@sveltejs/ts-content-mapper" },
+    { "package": "go-content-mapper", "extensions": [".go"] }
+  ]
+}

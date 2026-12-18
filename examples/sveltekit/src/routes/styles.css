@@ -1,0 +1,56 @@
+body {
+  margin: 0;
+  background: #faf7ef;
+  color: #263e34;
+  font:
+    1.125rem system-ui,
+    sans-serif;
+}
+
+main {
+  max-width: 32rem;
+  margin: 10vh auto;
+  padding: 0 1.5rem;
+}
+
+h1 {
+  font:
+    bold 3rem Georgia,
+    serif;
+}
+
+form {
+  display: flex;
+  gap: 0.5rem;
+}
+
+input,
+button {
+  padding: 0.75rem;
+  font: inherit;
+  border: 1px solid #647a71;
+  border-radius: 0.5rem;
+}
+
+input {
+  flex: 1;
+  min-width: 0;
+}
+
+button {
+  background: #263e34;
+  color: white;
+  cursor: pointer;
+}
+
+ul {
+  padding: 0;
+}
+
+li {
+  display: flex;
+  justify-content: space-between;
+  padding: 1rem 0;
+  border-bottom: 1px solid #d8d6ca;
+  font-variant-numeric: tabular-nums;
+}

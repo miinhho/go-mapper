@@ -27,6 +27,9 @@ write the output to `dist/`.
 - [Vite SSR](integrations/vite.md#build-and-deploy-both-entries): serve
   `dist/client/` as static assets. Deploy all of `dist/server/` with your
   Node server and its production dependencies, including `go-content-mapper`.
+- [Next.js](integrations/next.md#build-and-deploy): build with `go-mapper next build`.
+  For `next start`, ship `.go-mapper/turbopack/` alongside `.next/`.
+  For standalone output, deploy the contents of `.next/standalone/`.
   Start your server as usual, without a mapper preload.
 
 Before deploying, check whether your Go packages rely on separate copies of

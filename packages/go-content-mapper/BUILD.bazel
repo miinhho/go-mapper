@@ -76,6 +76,7 @@ copy_file(
     name = "next_marker",
     src = "src/adapters/next/marker.gomarker",
     out = "dist/adapters/next/marker.gomarker",
+    visibility = ["//:__pkg__"],
 )
 
 js_library(

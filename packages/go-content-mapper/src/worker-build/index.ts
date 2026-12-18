@@ -9,9 +9,7 @@ import { digest } from "../digest.js";
 import { workerProtocol, type PrebuiltModule } from "../contract.js";
 import type { WorkerDefaults } from "../settings.js";
 
-type WorkerReference =
-  | { kind: "relative"; path: string }
-  | { kind: "asset"; specifier: string };
+type WorkerReference = { kind: "relative"; path: string } | { kind: "asset"; specifier: string };
 
 export type LinkWorker = (worker: {
   id: string;
@@ -27,6 +25,7 @@ interface Binding {
 export class WorkerBuild {
   private readonly bindings = new Map<string, Binding>();
   private readonly groups = new Map<string, BundleRevision[]>();
+  private readonly artifacts = new Map<string, Promise<{ fileName: string; contents: Uint8Array }>>();
 
   constructor(
     private readonly settings: { isolate: ReadonlySet<string>; worker: WorkerDefaults },
@@ -95,6 +94,19 @@ export class WorkerBuild {
     return { contents, watchFiles, watchDirs: module.watchDirs };
   }
 
+  // File-based adapters share names and compile each group once. esbuild hashes its own assets.
+  artifact(id: string) {
+    let pending = this.artifacts.get(id);
+    if (!pending) {
+      pending = this.compile(id).then((contents) => ({
+        fileName: "worker-" + digest(contents) + executable,
+        contents,
+      }));
+      this.artifacts.set(id, pending);
+    }
+    return pending;
+  }
+
   async compile(id: string) {
     const group = this.groups.get(id);
     if (!group) {
@@ -124,7 +136,7 @@ export function prebuiltSource(
   const imports: string[] = [];
   if (reference.kind === "manifest") {
     imports.push(`import marker from ${JSON.stringify(reference.marker)};`);
-    imports.push('import { bindFromManifest as bindPrebuilt } from "go-content-mapper/bundled-runtime";');
+    imports.push('import { bindFromManifest as bindPrebuilt } from "go-content-mapper/next/runtime";');
   } else if (reference.kind === "relative") {
     imports.push('import { bindPrebuilt } from "go-content-mapper/runtime";');
   } else {
@@ -143,11 +155,14 @@ export function prebuiltSource(
     schema: module.schema,
     signatures: module.signatures.map(({ file: _file, ...signature }) => signature),
   };
-  const options = `${JSON.stringify(metadata)}, ${JSON.stringify(defaults)}`;
-  return moduleSource(module, {
-    imports: imports.join("\n"),
-    expression: reference.kind === "manifest"
-      ? `bindPrebuilt(${path}, ${JSON.stringify(reference.key)}, ${options}, marker)`
-      : `bindPrebuilt(new globalThis.URL(${path}, import.meta.url), ${JSON.stringify(metadata)}, ${reference.kind === "deferred" ? "offset" : reference.offset}, ${JSON.stringify(defaults)})`,
-  });
+  const descriptor = JSON.stringify(metadata);
+  const options = JSON.stringify(defaults);
+  let expression: string;
+  if (reference.kind === "manifest") {
+    expression = `bindPrebuilt(${path}, ${JSON.stringify(reference.key)}, ${descriptor}, ${options}, marker)`;
+  } else {
+    const offset = reference.kind === "deferred" ? "offset" : reference.offset;
+    expression = `bindPrebuilt(new globalThis.URL(${path}, import.meta.url), ${descriptor}, ${offset}, ${options})`;
+  }
+  return moduleSource(module, { imports: imports.join("\n"), expression });
 }

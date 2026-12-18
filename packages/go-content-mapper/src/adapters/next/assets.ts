@@ -22,10 +22,12 @@ export async function readMarker(path: string) {
 }
 
 export async function removePublicMarkers(distDir: string, markers: PublicMarker[]) {
-  await Promise.all(markers.map(async ({ path, key }) => {
-    const file = join(distDir, path);
-    if ((await readMarker(file)) === key) {
-      await unlink(file);
-    }
-  }));
+  await Promise.all(
+    markers.map(async ({ path, key }) => {
+      const file = join(distDir, path);
+      if ((await readMarker(file)) === key) {
+        await unlink(file);
+      }
+    }),
+  );
 }

@@ -158,6 +158,7 @@ js_library(
         "//packages/go-content-mapper:go_runtime",
         "//packages/go-content-mapper:runtime_files",
         "//packages/go-content-mapper:manifest",
+        "//packages/go-content-mapper:next_marker",
         "//packages/go-content-mapper:node_modules",
     ],
     visibility = ["//bench:__pkg__", "//tests:__pkg__"],

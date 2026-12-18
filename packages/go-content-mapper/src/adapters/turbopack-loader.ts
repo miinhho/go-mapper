@@ -7,13 +7,18 @@ import { registerImport } from "./next/production.js";
 interface LoaderContext {
   resourcePath: string;
   resourceQuery: string;
-  getOptions(): { build?: Parameters<typeof registerImport>[0]; marker?: boolean };
+  getOptions(): { build?: Parameters<typeof registerImport>[0]; marker?: boolean; unsupported?: boolean };
   addDependency(path: string): void;
   addContextDependency(path: string): void;
 }
 
 export default async function goLoader(this: LoaderContext): Promise<string> {
-  const { build, marker } = this.getOptions();
+  const { build, marker, unsupported: unsupportedRuntime } = this.getOptions();
+  if (unsupportedRuntime) {
+    throw new Error(
+      "Go imports require the Next.js Node.js runtime. Move " + this.resourcePath + " to server code.",
+    );
+  }
   if (marker) {
     const key = markerQuery.exec(this.resourceQuery)?.[1];
     if (!key) {
@@ -43,8 +48,8 @@ export default async function goLoader(this: LoaderContext): Promise<string> {
   return moduleSource(
     { names, constants, unsupported },
     {
-      imports: 'import { bind } from "go-content-mapper/source-runtime";',
-      expression: `bind(${JSON.stringify({ path, stamp, module })})`,
+      imports: 'import { bind } from "go-content-mapper/next/development";',
+      expression: `bind(${JSON.stringify({ file: path, stamp, module })})`,
     },
   );
 }

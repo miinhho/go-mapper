@@ -10,10 +10,20 @@ export function ProductSearch({ initialProducts }: { initialProducts: Product[] 
     <main>
       <h1>Product catalog</h1>
       <form action={action}>
-        <label>Product name <input name="query" /></label>
+        <label>
+          Product name <input name="query" />
+        </label>
         <button>Search</button>
       </form>
-      <ul>{products.map((product) => <li key={product.id}>{product.name}</li>)}</ul>
+      {products.length ? (
+        <ul>
+          {products.map((product) => (
+            <li key={product.id}>{product.name}</li>
+          ))}
+        </ul>
+      ) : (
+        <p>No products found.</p>
+      )}
     </main>
   );
 }

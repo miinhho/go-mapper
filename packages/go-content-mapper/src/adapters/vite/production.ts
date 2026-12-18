@@ -4,8 +4,6 @@ import { fileURLToPath } from "node:url";
 import type { Plugin } from "vite";
 import { moduleSource } from "../../binding/module-source.js";
 import { analyzeBundle, type BundleRevision } from "../../compiler/analyze.js";
-import { executable } from "../../compiler/workspace.js";
-import { digest } from "../../digest.js";
 import { nativeDirectory } from "../../platform/platform.js";
 import { projectSettings } from "../../project/settings.js";
 import { prebuiltSource, WorkerBuild } from "../../worker-build/index.js";
@@ -84,13 +82,10 @@ export function production(): Plugin {
           continue;
         }
         const { id, offset } = plan.binding(file);
-        let worker = workers.get(id);
-        if (!worker) {
-          const source = await plan.compile(id);
-          worker = { source, fileName: "go/worker-" + digest(source) + executable };
-          workers.set(id, worker);
-        }
-        links.set(moduleId, { fileName: worker.fileName, offset });
+        const { contents, fileName } = await plan.artifact(id);
+        const path = "go/" + fileName;
+        workers.set(id, { source: contents, fileName: path });
+        links.set(moduleId, { fileName: path, offset });
       }
     },
     resolveFileUrl({ referenceId, moduleId, chunkId, format }) {

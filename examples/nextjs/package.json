@@ -1,16 +1,15 @@
 {
-  "name": "go-mapper-nextjs-poc",
+  "name": "go-mapper-nextjs",
   "private": true,
   "type": "module",
   "scripts": {
-    "setup:poc": "node install-poc-loader.mjs",
     "dev": "next dev",
     "check": "next typegen && tsc --noEmit --runExternalCode",
     "build": "go-mapper next build",
     "start": "next start"
   },
   "dependencies": {
-    "go-content-mapper": "0.1.2",
+    "go-content-mapper": "file:../../bazel-bin/packages/go-content-mapper/pkg",
     "next": "16.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1"

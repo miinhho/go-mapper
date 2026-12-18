@@ -1,7 +1,7 @@
 import { statSync } from "node:fs";
 import { copyFile, cp, mkdir, readFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
-import type { WorkerManifest } from "../../runtime/prebuilt.js";
+import type { WorkerManifest } from "./runtime.js";
 import { assetDirectory, removePublicMarkers, type PublicMarker } from "./assets.js";
 
 export interface NextBuildOutput {
@@ -20,14 +20,22 @@ export async function finishBuild(output: NextBuildOutput) {
   }
 }
 
-async function stageStandalone({ projectDir, distDir, tracingRoot, manifest, publicMarkers }: NextBuildOutput) {
+async function stageStandalone({
+  projectDir,
+  distDir,
+  tracingRoot,
+  manifest,
+  publicMarkers,
+}: NextBuildOutput) {
   const appPath = relative(tracingRoot ?? projectDir, projectDir);
   if (isAbsolute(appPath) || appPath === ".." || appPath.startsWith(`..${sep}`)) {
     throw new Error("Next.js outputFileTracingRoot must contain the Go mapper project directory.");
   }
   const standalone = join(distDir, "standalone", appPath);
   if (!statSync(join(standalone, "server.js"), { throwIfNoEntry: false })?.isFile()) {
-    throw new Error("Could not find the Next.js standalone server. Set outputFileTracingRoot for monorepo output.");
+    throw new Error(
+      "Could not find the Next.js standalone server. Set outputFileTracingRoot for monorepo output.",
+    );
   }
 
   if (manifest !== null) {
@@ -41,9 +49,11 @@ async function stageStandalone({ projectDir, distDir, tracingRoot, manifest, pub
       }
     }
     await mkdir(destination, { recursive: true });
-    await Promise.all([manifest, "mapper.node", ...workers].map((name) =>
-      copyFile(join(source, name), join(destination, name)),
-    ));
+    await Promise.all(
+      [manifest, "mapper.node", ...workers].map((name) =>
+        copyFile(join(source, name), join(destination, name)),
+      ),
+    );
   }
 
   const standaloneDist = join(standalone, relative(projectDir, distDir));
@@ -52,10 +62,12 @@ async function stageStandalone({ projectDir, distDir, tracingRoot, manifest, pub
     [join(distDir, "static"), join(standaloneDist, "static")],
     [join(projectDir, "public"), join(standalone, "public")],
   ];
-  await Promise.all(assets.map(async ([from, to]) => {
-    if (statSync(from, { throwIfNoEntry: false })?.isDirectory()) {
-      await mkdir(dirname(to), { recursive: true });
-      await cp(from, to, { recursive: true });
-    }
-  }));
+  await Promise.all(
+    assets.map(async ([from, to]) => {
+      if (statSync(from, { throwIfNoEntry: false })?.isDirectory()) {
+        await mkdir(dirname(to), { recursive: true });
+        await cp(from, to, { recursive: true });
+      }
+    }),
+  );
 }

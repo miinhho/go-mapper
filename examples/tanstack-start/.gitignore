@@ -1,0 +1,5 @@
+node_modules/
+dist/
+.go-mapper/
+.tanstack/
+package-lock.json

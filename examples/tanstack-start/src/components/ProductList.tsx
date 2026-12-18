@@ -1,6 +1,7 @@
 import type { Product } from "../products.go";
 
 interface ProductListProps {
+  // Product types cents as number. FromGo<Product> preserves the int32 brand.
   products: Product[];
 }
 

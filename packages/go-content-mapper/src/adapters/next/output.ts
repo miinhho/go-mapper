@@ -22,7 +22,7 @@ async function verifyWorkers(directory: string, manifest: string, standalone: bo
   if (!hashes || !hash) {
     throw new Error("Missing Go worker manifest " + manifest);
   }
-  const contents = await readAsset(directory, manifest, hash);
+  const contents = await readAsset(directory, goOutput, manifest, hash);
   const bindings: WorkerManifest = JSON.parse(contents.toString("utf8"));
   const workers = new Set(Object.values(bindings).map(({ file }) => file));
   const binaries = [...hashes.keys()].filter(isWorkerFile);
@@ -36,7 +36,7 @@ async function verifyWorkers(directory: string, manifest: string, standalone: bo
     if (name === manifest) {
       continue;
     }
-    const bytes = await readAsset(directory, name, digest);
+    const bytes = await readAsset(directory, goOutput, name, digest);
     const executable = workers.has(name);
     if (standalone) {
       assets.set(name, { contents: bytes, executable });

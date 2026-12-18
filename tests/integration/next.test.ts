@@ -210,7 +210,7 @@ async function withoutGoSources(directory: string, check: () => Promise<void>) {
 }
 
 test("Next.js deploys grouped Go bindings and drops an unused package on a warm build", async () => {
-  const { directory, build, next, put, read, serve } = await app();
+  const { directory, build, next, put, serve } = await app();
   const grouped = build();
   expect(grouped.status, grouped.stdout + grouped.stderr).toBe(0);
   await checkMarkers(directory);
@@ -228,8 +228,11 @@ test("Next.js deploys grouped Go bindings and drops an unused package on a warm 
     }),
   );
 
-  const route = "app/api/count/route.ts";
-  await put(route, (await read(route)).replace(/^import .*jobs.*;\r?\n/m, "").replace("await jobs(), ", ""));
+  await put(
+    "app/api/count/route.ts",
+    `import { Next as api } from "../../../go/api/api.go";
+export async function GET() { return Response.json([await api(), await api()]); }`,
+  );
   const standard = { MAPPER_TEST_STANDARD: "1" };
   const warm = build(standard);
   expect(warm.status, warm.stdout + warm.stderr).toBe(0);

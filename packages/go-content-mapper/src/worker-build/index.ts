@@ -39,7 +39,8 @@ export class WorkerBuild {
     inputs: Iterable<string | BundleRevision>,
   ) {
     const packages = new Map<string, Binding>();
-    const isolated = new Set(Array.from(settings.isolate, packageKey));
+    const isolated =
+      process.platform === "win32" ? new Set(Array.from(settings.isolate, packageKey)) : settings.isolate;
     const counts = new Map<string, number>();
     // The Go dispatcher appends every method in package order, independent
     // of the order in which the bundler requests individual source files.

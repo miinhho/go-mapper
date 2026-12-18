@@ -69,21 +69,21 @@ export async function openOutput(directory: string, policy: OutputFormat) {
     }
     throw occupied;
   }
-  const verified = new Map<string, string>();
+  const expectedHashes = new Map<string, string>();
   for (const name of names) {
     const expected = (hashes as Record<string, unknown>)[name];
     if (typeof expected !== "string") {
       throw occupied;
     }
-    verified.set(name, expected);
+    expectedHashes.set(name, expected);
   }
-  return verified;
+  return expectedHashes;
 }
 
-export async function readAsset(directory: string, name: string, hash: string) {
+export async function readAsset(directory: string, policy: OutputFormat, name: string, hash: string) {
   const contents = await readFile(join(directory, name));
   if (digest(contents) !== hash) {
-    throw new Error("Refusing unmanaged output in " + directory + " (unexpected contents of " + name + ")");
+    throw new Error(policy.occupied(directory) + " (unexpected contents of " + name + ")");
   }
   return contents;
 }
@@ -94,7 +94,7 @@ async function verify(directory: string, policy: OutputFormat) {
     return false;
   }
   for (const [name, hash] of hashes) {
-    await readAsset(directory, name, hash);
+    await readAsset(directory, policy, name, hash);
   }
   return true;
 }

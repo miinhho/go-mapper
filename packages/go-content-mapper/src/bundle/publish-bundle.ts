@@ -1,5 +1,5 @@
 import { mkdir, realpath } from "node:fs/promises";
-import { managedOutput, publishAssets, type Asset } from "../publication/assets.js";
+import { type OutputFormat, publishAssets, type Asset } from "../publication/assets.js";
 import { basename, dirname, join, relative } from "node:path";
 import type { OutputFile } from "esbuild";
 
@@ -11,14 +11,14 @@ function isRuntimeAsset(name: string) {
   return workerAsset.test(name) || name === "mapper.node";
 }
 
-const output = managedOutput({
+const output: OutputFormat = {
   marker,
   format: bundleFormat,
   allowEmpty: true,
   occupied: (directory) => "Bundle output contains files Go Content Mapper does not manage: " + directory,
   valid: (names) =>
     names.includes("app.mjs") && names.every((name) => name === "app.mjs" || isRuntimeAsset(name)),
-});
+};
 
 export async function publishBundle(outDir: string, files: readonly OutputFile[]) {
   if (outDir === dirname(outDir)) {

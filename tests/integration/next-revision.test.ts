@@ -9,7 +9,7 @@ test("Next checks the emitted constant revision even when no worker is needed", 
   const { directory, put } = await goProject();
   const imports = join(directory, "imports");
   await mkdir(imports);
-  const build = { imports, manifest: "bindings-test.json", worker: {} };
+  const build = { imports, prefix: "a".repeat(32), manifest: "bindings-test.json", worker: {} };
   const resourcePath = join(directory, "values/status.go");
   await put("values/status.go", "package values\nconst Status = 42\n");
   const source = await goLoader.call({
@@ -31,8 +31,7 @@ test("Next checks the emitted constant revision even when no worker is needed", 
     addContextDependency() {},
   });
   await put("out/static/status.gomarker", key);
-  const compile = () =>
-    compileImports({ build, project: "tsconfig.json", isolate: [] }, directory, join(directory, "out"));
+  const compile = () => compileImports(build, [], directory, join(directory, "out"));
   await expect(compile()).resolves.toBeNull();
   await put("values/status.go", "package values\nconst Status = 43\n");
   await expect(compile()).rejects.toThrow("Go sources changed");

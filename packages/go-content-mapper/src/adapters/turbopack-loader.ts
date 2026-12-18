@@ -1,12 +1,14 @@
 import { developmentSource } from "../binding/module-source.js";
 import { analyzeBundle } from "../compiler/analyze.js";
 import { markerQuery } from "./next/assets.js";
-import { registerImport, type Build } from "./next/production.js";
+import { registerImport } from "./next/production.js";
+
+import type { LoaderOptions } from "./next/session.js";
 
 interface LoaderContext {
   resourcePath: string;
   resourceQuery: string;
-  getOptions(): { build?: Build; marker?: boolean; unsupported?: boolean };
+  getOptions(): { build?: LoaderOptions; marker?: boolean; unsupported?: boolean };
   addDependency(path: string): void;
   addContextDependency(path: string): void;
 }

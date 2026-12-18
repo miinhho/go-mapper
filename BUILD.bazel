@@ -138,6 +138,12 @@ ts_config(
 )
 
 js_library(
+    name = "next_example_manifest",
+    srcs = ["examples/nextjs/package.json"],
+    visibility = ["//tests:__pkg__"],
+)
+
+js_library(
     name = "project_files",
     srcs = ["go.mod", "go.sum", "package.json", "tsconfig.json"],
     visibility = ["//tests:__pkg__"],

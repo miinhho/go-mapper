@@ -23,6 +23,12 @@ interface Binding {
   offset: number;
 }
 
+// Windows loaders can expand an 8.3 path that Node preserved in the CLI's cwd.
+// Canonicalize only the grouping key; bindings still use the analyzer's source path.
+function packageKey(directory: string) {
+  return process.platform === "win32" ? realpathSync.native(directory) : directory;
+}
+
 export class WorkerBuild {
   private readonly bindings = new Map<string, Binding>();
   private readonly groups = new Map<string, BundleRevision[]>();
@@ -33,6 +39,7 @@ export class WorkerBuild {
     inputs: Iterable<string | BundleRevision>,
   ) {
     const packages = new Map<string, Binding>();
+    const isolated = new Set(Array.from(settings.isolate, packageKey));
     const counts = new Map<string, number>();
     // The Go dispatcher appends every method in package order, independent
     // of the order in which the bundler requests individual source files.
@@ -49,12 +56,12 @@ export class WorkerBuild {
     }
     for (const file of [...files].sort()) {
       const revision = collected.get(file) ?? analyzeBundle(file);
-      const directory = dirname(file);
+      const directory = packageKey(dirname(file));
       const previous = packages.get(directory);
       if (previous && previous.revision.stamp !== revision.stamp) {
         throw new Error("Go sources changed between imports of " + previous.revision.file + " and " + file);
       }
-      const id = settings.isolate.has(directory) ? digest(directory) : "app";
+      const id = isolated.has(directory) ? digest(directory) : "app";
       const offset = previous?.offset ?? counts.get(id) ?? 0;
       const binding = { revision, id, offset };
       this.bindings.set(file, binding);

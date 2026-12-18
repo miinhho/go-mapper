@@ -1,0 +1,7 @@
+import { Label } from "../go/api/api.go";
+import { save } from "./actions";
+
+export default async function Page() {
+  const label = await Label();
+  return <main><p>{process.env.MAPPER_TEST_INIT ? "Rendered by the server" : label}</p><form action={save}><button>Save</button></form></main>;
+}

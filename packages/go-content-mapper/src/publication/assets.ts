@@ -25,21 +25,43 @@ async function existingFiles(directory: string, occupied: Error) {
   return entries.map((entry) => entry.name);
 }
 
-type ReceiveAsset = (name: string, contents: Buffer) => void;
+export interface OutputFormat {
+  marker: string;
+  format: string;
+  occupied(directory: string): string;
+  valid(names: string[]): boolean;
+  allowEmpty?: boolean;
+}
 
-async function verifyAssets(
-  directory: string,
-  names: string[],
-  hashes: unknown,
-  occupied: Error,
-  valid: (names: string[]) => boolean,
-  receive?: ReceiveAsset,
-) {
-  if (!hashes || typeof hashes !== "object" || Array.isArray(hashes)) {
+// Validate the directory before opening individual files. Callers can consume the
+// checked bytes without re-reading a file that may have changed since verification.
+export async function openOutput(directory: string, policy: OutputFormat) {
+  const occupied = new Error(policy.occupied(directory));
+  const files = await existingFiles(directory, occupied);
+  if (!files) {
+    return undefined;
+  }
+  if (!files.length && policy.allowEmpty) {
+    return new Map<string, string>();
+  }
+  if (!files.includes(policy.marker)) {
     throw occupied;
   }
+
+  const text = await readFile(join(directory, policy.marker), "utf8");
+  let manifest: { format?: unknown; hashes?: unknown } | null;
+  try {
+    manifest = JSON.parse(text);
+  } catch (cause) {
+    throw new Error(occupied.message, { cause });
+  }
+  const hashes = manifest?.hashes;
+  if (manifest?.format !== policy.format || !hashes || typeof hashes !== "object" || Array.isArray(hashes)) {
+    throw occupied;
+  }
+  const names = files.filter((name) => name !== policy.marker);
   const recorded = Object.keys(hashes);
-  if (recorded.length !== names.length || !valid(names)) {
+  if (recorded.length !== names.length || !policy.valid(names)) {
     const present = new Set(names);
     const missing = recorded.find((name) => !present.has(name));
     if (missing) {
@@ -47,56 +69,34 @@ async function verifyAssets(
     }
     throw occupied;
   }
-
+  const verified = new Map<string, string>();
   for (const name of names) {
     const expected = (hashes as Record<string, unknown>)[name];
     if (typeof expected !== "string") {
       throw occupied;
     }
-    const contents = await readFile(join(directory, name));
-    if (expected !== digest(contents)) {
-      throw new Error(occupied.message + " (unexpected contents of " + name + ")");
-    }
-    receive?.(name, contents);
+    verified.set(name, expected);
   }
+  return verified;
 }
 
-// Each publisher defines the files it owns. Never replace a partial or modified output.
-export function managedOutput(options: {
-  marker: string;
-  format: string;
-  occupied(directory: string): string;
-  valid(names: string[]): boolean;
-  allowEmpty?: boolean;
-}) {
-  const { marker, format } = options;
-  async function verify(directory: string, receive?: ReceiveAsset) {
-    const occupied = new Error(options.occupied(directory));
-    const files = await existingFiles(directory, occupied);
-    if (!files) {
-      return false;
-    }
-    if (!files.length && options.allowEmpty) {
-      return true;
-    }
-    const names = files.filter((name) => name !== marker);
-    if (!files.includes(marker)) {
-      throw occupied;
-    }
-    const text = await readFile(join(directory, marker), "utf8");
-    let manifest: { format?: unknown; hashes?: unknown } | null;
-    try {
-      manifest = JSON.parse(text);
-    } catch (cause) {
-      throw new Error(occupied.message, { cause });
-    }
-    if (manifest?.format !== format) {
-      throw occupied;
-    }
-    await verifyAssets(directory, names, manifest.hashes, occupied, options.valid, receive);
-    return true;
+export async function readAsset(directory: string, name: string, hash: string) {
+  const contents = await readFile(join(directory, name));
+  if (digest(contents) !== hash) {
+    throw new Error("Refusing unmanaged output in " + directory + " (unexpected contents of " + name + ")");
   }
-  return { marker, format, verify };
+  return contents;
+}
+
+async function verify(directory: string, policy: OutputFormat) {
+  const hashes = await openOutput(directory, policy);
+  if (!hashes) {
+    return false;
+  }
+  for (const [name, hash] of hashes) {
+    await readAsset(directory, name, hash);
+  }
+  return true;
 }
 
 export interface Asset {
@@ -142,20 +142,18 @@ async function install(next: string, destination: string, previous: string | und
   }
 }
 
-interface Publication {
+interface Publication extends OutputFormat {
   destination: string;
   lock: string;
-  marker: string;
-  format: string;
-  verify(directory: string): Promise<boolean>;
 }
 
-async function recover({ destination, marker, verify }: Publication, previous: string, scratch: string) {
+async function recover(publication: Publication, previous: string, scratch: string) {
+  const { destination, marker } = publication;
   try {
-    if (!(await verify(previous))) {
+    if (!(await verify(previous, publication))) {
       return;
     }
-    if (!(await verify(destination))) {
+    if (!(await verify(destination, publication))) {
       await rename(previous, destination);
       return;
     }
@@ -175,7 +173,7 @@ async function recover({ destination, marker, verify }: Publication, previous: s
 }
 
 export async function publishAssets(publication: Publication, assets: ReadonlyMap<string, Asset>) {
-  const { destination, lock, marker, format, verify } = publication;
+  const { destination, lock, marker, format } = publication;
   // Stage outside the lock so a dead publisher leaves only its token and backup inside.
   const scratch = await mkdtemp(join(dirname(destination), ".go-mapper-"));
   const next = join(scratch, "next");
@@ -190,7 +188,7 @@ export async function publishAssets(publication: Publication, assets: ReadonlyMa
         await recover(publication, previous, scratch);
       }
 
-      const replaced = await verify(destination);
+      const replaced = await verify(destination, publication);
       if (assets.size) {
         await install(next, destination, replaced ? previous : undefined);
       } else if (replaced) {

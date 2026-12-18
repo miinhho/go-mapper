@@ -1,0 +1,6 @@
+import { Next as api } from "../../../go/api/api.go";
+import { Next as jobs } from "../../../go/jobs/jobs.go";
+
+export async function GET() {
+  return Response.json([await api(), await jobs(), await api()]);
+}

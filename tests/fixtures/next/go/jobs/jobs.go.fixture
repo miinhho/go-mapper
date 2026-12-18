@@ -1,0 +1,17 @@
+package jobs
+
+import (
+	"os"
+
+	"example.org/service/go/state"
+)
+
+func Next() int32 { return state.Next() }
+
+func init() {
+	if path := os.Getenv("MAPPER_TEST_INIT"); path != "" {
+		if err := os.WriteFile(path, []byte("initialized"), 0600); err != nil {
+			panic(err)
+		}
+	}
+}

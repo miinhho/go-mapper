@@ -82,10 +82,13 @@ export function production(): Plugin {
           continue;
         }
         const { id, offset } = plan.binding(file);
-        const { contents, fileName } = await plan.artifact(id);
-        const path = "go/" + fileName;
-        workers.set(id, { source: contents, fileName: path });
-        links.set(moduleId, { fileName: path, offset });
+        let worker = workers.get(id);
+        if (!worker) {
+          const { contents, fileName } = await plan.artifact(id);
+          worker = { source: contents, fileName: "go/" + fileName };
+          workers.set(id, worker);
+        }
+        links.set(moduleId, { fileName: worker.fileName, offset });
       }
     },
     resolveFileUrl({ referenceId, moduleId, chunkId, format }) {

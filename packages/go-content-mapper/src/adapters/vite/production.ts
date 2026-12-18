@@ -3,7 +3,7 @@ import { join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Plugin } from "vite";
 import { moduleSource } from "../../binding/module-source.js";
-import { analyzeRevision, type AnalyzedRevision } from "../../compiler/analyze.js";
+import { analyzeBundle, type BundleRevision } from "../../compiler/analyze.js";
 import { executable } from "../../compiler/workspace.js";
 import { digest } from "../../digest.js";
 import { nativeDirectory } from "../../platform/platform.js";
@@ -14,7 +14,7 @@ const runtime = "virtual:go-content-mapper/runtime";
 const addon = "go/mapper.node";
 
 export function production(): Plugin {
-  const modules = new Map<string, AnalyzedRevision>();
+  const modules = new Map<string, BundleRevision>();
   const workers = new Map<string, { fileName: string; source: Uint8Array }>();
   let native: Promise<Uint8Array> | undefined;
   const links = new Map<string, { fileName: string; offset: number }>();
@@ -42,7 +42,7 @@ export function production(): Plugin {
       if (!id.endsWith(".go")) {
         return;
       }
-      const revision = analyzeRevision(id);
+      const revision = analyzeBundle(id);
       modules.set(id, revision);
       const { module } = revision;
       for (const file of [...module.watchFiles, ...module.watchDirs]) {

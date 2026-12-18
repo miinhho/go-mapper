@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { analyzeRevision, checkRevision, type AnalyzedRevision } from "../compiler/analyze.js";
+import { analyzeBundle, checkRevision, type BundleRevision } from "../compiler/analyze.js";
 import { moduleSource } from "../binding/module-source.js";
 import { buildGroup } from "../compiler/worker-build.js";
 import { executable } from "../compiler/workspace.js";
@@ -17,25 +17,25 @@ export type LinkWorker = (worker: {
 }) => WorkerReference | Promise<WorkerReference>;
 
 interface Binding {
-  revision: AnalyzedRevision;
+  revision: BundleRevision;
   id: string;
   offset: number;
 }
 
 export class WorkerBuild {
   private readonly bindings = new Map<string, Binding>();
-  private readonly groups = new Map<string, AnalyzedRevision[]>();
+  private readonly groups = new Map<string, BundleRevision[]>();
 
   constructor(
     private readonly settings: { isolate: ReadonlySet<string>; worker: WorkerDefaults },
-    inputs: Iterable<string | AnalyzedRevision>,
+    inputs: Iterable<string | BundleRevision>,
   ) {
     const packages = new Map<string, Binding>();
     const counts = new Map<string, number>();
     // The Go dispatcher appends every method in package order, independent
     // of the order in which the bundler requests individual source files.
     const files = new Set<string>();
-    const collected = new Map<string, AnalyzedRevision>();
+    const collected = new Map<string, BundleRevision>();
     for (const input of inputs) {
       if (typeof input === "string") {
         files.add(realpathSync(input));
@@ -46,7 +46,7 @@ export class WorkerBuild {
       }
     }
     for (const file of [...files].sort()) {
-      const revision = collected.get(file) ?? analyzeRevision(file);
+      const revision = collected.get(file) ?? analyzeBundle(file);
       const directory = dirname(file);
       const previous = packages.get(directory);
       if (previous && previous.revision.stamp !== revision.stamp) {
@@ -114,7 +114,7 @@ type BindingReference =
   | { kind: "deferred"; runtime: string; expression: string };
 
 export function prebuiltSource(
-  { module }: AnalyzedRevision,
+  { module }: BundleRevision,
   reference: BindingReference,
   defaults: WorkerDefaults,
 ) {

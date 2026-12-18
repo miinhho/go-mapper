@@ -39,6 +39,9 @@ export interface RuntimeMetadata extends WorkerModule {
 
 export interface AnalyzedModule extends ModuleExports, RuntimeMetadata {
   stamp: string;
+}
+
+export interface BundleModule extends AnalyzedModule {
   watchFiles: string[];
   watchDirs: string[];
 }

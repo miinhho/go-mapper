@@ -60,7 +60,7 @@ function fixture(iterator = false, initial: Promise<void | Error> = Promise.reso
   const revision = () => ({
     file: path,
     stamp: String(version),
-    module: { ...module, names: ["Run"], stamp: String(version), watchFiles: [path], watchDirs: [directory] },
+    module: { ...module, names: ["Run"], stamp: String(version) },
   });
   const analyze = vi.spyOn(analyzer, "analyzeRevision").mockImplementation(revision);
   const remove = vi.fn<() => Promise<void>>(async () => {});

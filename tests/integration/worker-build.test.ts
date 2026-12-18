@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises";
+import { realpath, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { WorkerBuild, type LinkWorker } from "../../packages/go-content-mapper/dist/worker-build/index.js";
@@ -42,6 +42,7 @@ test("constant modules track their sources without requesting a worker", async (
   const source = await build.module(file, link);
   expect(source.contents).toContain("export const Status = 42;");
   expect(source.watchFiles).toContain(file);
+  expect(source.watchDirs).toContain(await realpath(join(directory, "values")));
   await put("values/status.go", "package values\nconst Status = 43\n");
   await expect(build.module(file, link)).rejects.toThrow("Go sources changed");
 });

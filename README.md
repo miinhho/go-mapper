@@ -77,6 +77,8 @@ without running the app.
 Try [TanStack Start](examples/tanstack-start/) or
 [React Router Framework Mode](examples/react-router/) to render Go data
 in React and search it from the browser.
+The [SvelteKit example](examples/sveltekit/) uses a server load function
+to filter the menu by URL query.
 
 For production, start with `tsc` if you don't already have a build tool.
 Keep SWC if it emits your JavaScript, use esbuild for a standalone Node

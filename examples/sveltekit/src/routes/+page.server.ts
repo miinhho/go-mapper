@@ -1,7 +1,9 @@
 import { SearchProducts } from "../lib/server/products.go";
-import type { PageServerLoad } from "./$types";
+import type { PageServerLoadEvent } from "./$types";
 
-export const load = (async ({ url }) => {
+export async function load({ url }: PageServerLoadEvent) {
   const query = url.searchParams.get("q") ?? "";
-  return { query, products: (await SearchProducts(query)) ?? [] };
-}) satisfies PageServerLoad;
+  const matches = await SearchProducts(query);
+
+  return { query, products: matches ?? [] };
+}

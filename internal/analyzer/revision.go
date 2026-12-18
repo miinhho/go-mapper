@@ -56,11 +56,12 @@ func Snapshot(file string, deps Dependencies) (Revision, error) {
 		_, _ = fmt.Fprintf(hash, "dir %q\n", dir)
 	}
 	// Metadata alone misses same-size writes with restored modification times.
+	buf := make([]byte, 32*1024)
 	for _, name := range revision.WatchFiles {
 		if revision.aliases[filepath.Dir(name)] != "" {
 			continue
 		}
-		if err := hashFile(hash, name); err != nil {
+		if err := hashFile(hash, name, buf); err != nil {
 			return Revision{}, err
 		}
 	}
@@ -169,7 +170,7 @@ func resolveInputs(files, dirs map[string]struct{}, links map[string]bool) (Revi
 	return Revision{WatchFiles: sortedPaths(files), WatchDirs: sortedPaths(dirs), aliases: aliases}, nil
 }
 
-func hashFile(dst io.Writer, name string) error {
+func hashFile(dst io.Writer, name string, buf []byte) error {
 	info, err := os.Lstat(name)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -190,7 +191,8 @@ func hashFile(dst io.Writer, name string) error {
 		return err
 	}
 	if _, err = fmt.Fprintf(dst, "file %q %d\n", name, info.Size()); err == nil {
-		_, err = io.Copy(dst, file)
+		// Hide File.WriteTo so CopyBuffer reuses the snapshot buffer across files.
+		_, err = io.CopyBuffer(dst, struct{ io.Reader }{file}, buf)
 	}
 	return errors.Join(err, file.Close())
 }

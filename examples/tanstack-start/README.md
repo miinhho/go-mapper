@@ -6,6 +6,7 @@ enabled so the mapper can install its native package.
 
 ```sh
 npm install
+npm run check
 npm run dev
 ```
 
@@ -20,16 +21,9 @@ for the initial menu. TanStack Query calls another server function as you type.
 Keep Go calls inside the server handlers because the loader can also run in
 the browser.
 
-The list handler uses `() => GetProducts()` because mapper 0.1.1 rejects the
-context argument supplied by TanStack Start. With a mapper build that includes
-[#277](https://github.com/miinhho/go-mapper/issues/277), you can also use
-`.handler(GetProducts)`.
-
-Run `npm run check` in another terminal after starting Vite or building once.
-Both generate `src/routeTree.gen.ts`. To see the type check in action, change
-`json:"name"` to `json:"title"` in [products.go](src/products.go) and run
-the check again. TypeScript flags `product.name` in the React component.
-Restore the tag before building.
+Change `json:"name"` to `json:"title"` in [products.go](src/products.go)
+and run `npm run check` again. TypeScript flags `product.name` in the React
+component. Restore the tag before building.
 
 ## Preview the production build
 

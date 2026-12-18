@@ -1,5 +1,11 @@
 {
   "$schema": "./node_modules/oxfmt/configuration_schema.json",
   "printWidth": 110,
-  "ignorePatterns": ["pnpm-lock.yaml", "MODULE.bazel.lock", "bazel-*", "native/.clang-tidy"]
+  "ignorePatterns": [
+    "pnpm-lock.yaml",
+    "MODULE.bazel.lock",
+    "bazel-*",
+    "native/.clang-tidy",
+    "examples/tanstack-start/src/routeTree.gen.ts"
+  ]
 }

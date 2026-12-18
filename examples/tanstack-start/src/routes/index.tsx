@@ -36,9 +36,9 @@ function Menu() {
         value={query}
         onChange={(event) => setQuery(event.target.value)}
       />
-      {query && results.isFetching && <p role="status">Searching…</p>}
+      {results.isLoading && <p role="status">Searching…</p>}
       {query && results.isError && <p role="alert">Could not load drinks.</p>}
-      {products === null && <p role="status">No matching drinks.</p>}
+      {results.isSuccess && products === null && <p role="status">No matching drinks.</p>}
       <ul>
         {products?.map((product) => (
           <li key={product.id}>

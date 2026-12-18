@@ -72,6 +72,9 @@ or [import Go in Vite SSR](docs/integrations/vite.md). Both build Go
 workers on demand. Use `npx tsc --noEmit --runExternalCode` to check types
 without running the app.
 
+Try the [TanStack Start example](examples/tanstack-start/) to render Go data
+in React and search it from the browser.
+
 For production, start with `tsc` if you don't already have a build tool.
 Keep SWC if it emits your JavaScript, use esbuild for a standalone Node
 bundle, or build both the page and server with Vite SSR.

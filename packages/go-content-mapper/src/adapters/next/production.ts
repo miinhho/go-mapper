@@ -37,7 +37,7 @@ export async function registerImport(build: Build, revision: BundleRevision, def
 export async function compileImports(build: Build, projectDir: string) {
   const registrations = await readdir(build.imports);
   if (!registrations.length) {
-    return;
+    return null;
   }
   const revisions = await Promise.all(registrations.map(async (name) => {
     const revision: BundleRevision = JSON.parse(await readFile(join(build.imports, name), "utf8"));
@@ -62,4 +62,5 @@ export async function compileImports(build: Build, projectDir: string) {
     manifest[key] = { file, offset };
   }
   await writeAsset(join(output, build.manifest), JSON.stringify(manifest), 0o644);
+  return build.manifest;
 }

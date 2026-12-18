@@ -21,4 +21,4 @@ For `next start`, deploy `.next`, `.go-mapper/turbopack`, `package.json`, `next.
 
 For a standalone deployment, build with `NEXT_STANDALONE=1 npm run build`. `go-mapper next build` includes Go assets and Next.js static assets in `.next/standalone` after Next.js writes the server. Deploy that directory and run `node server.js` from it. Use the same operating system and architecture as the build.
 
-Rebuilds can leave old workers and manifests in `.go-mapper/turbopack`. Remove that generated directory before a release build to avoid deploying unused files.
+Standalone builds include the current manifest and its workers, even when earlier builds left assets in `.go-mapper/turbopack`. If you deploy the whole directory for `next start`, clear it before a release build to avoid deploying unused files.

@@ -4,6 +4,7 @@ import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { compileImports } from "./production.js";
+import type { StandaloneOutput } from "./standalone.js";
 
 interface BuildContext {
   projectDir: string;
@@ -41,10 +42,11 @@ export function withGoMapper<T extends object, Context>(
         compiler: {
           ...config.compiler,
           async runAfterProductionCompile(context: BuildContext) {
-            await compileImports(build, context.projectDir);
+            const manifest = await compileImports(build, context.projectDir);
             await config.compiler?.runAfterProductionCompile?.(context);
             if (staging) {
-              await writeFile(staging, JSON.stringify({ ...context, tracingRoot: config.outputFileTracingRoot }));
+              const output: StandaloneOutput = { ...context, tracingRoot: config.outputFileTracingRoot, manifest };
+              await writeFile(staging, JSON.stringify(output));
             }
           },
         },

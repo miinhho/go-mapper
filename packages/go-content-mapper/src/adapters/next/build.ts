@@ -3,14 +3,14 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { stageStandalone } from "./standalone.js";
+import { finishBuild } from "./standalone.js";
 
 export async function buildNext(project = "tsconfig.json") {
   const require = createRequire(join(process.cwd(), "package.json"));
   const next = join(dirname(require.resolve("next/package.json")), require("next/package.json").bin.next);
   const tsc = join(dirname(require.resolve("typescript/package.json")), require("typescript/package.json").bin.tsc);
   const scratch = await mkdtemp(join(tmpdir(), "go-mapper-next-"));
-  const staging = join(scratch, "standalone.json");
+  const staging = join(scratch, "output.json");
   try {
     function run(command: string[], env = process.env) {
       const result = spawnSync(process.execPath, command, { env, stdio: "inherit" });
@@ -34,7 +34,7 @@ export async function buildNext(project = "tsconfig.json") {
       }
     });
     if (output) {
-      await stageStandalone(JSON.parse(output));
+      await finishBuild(JSON.parse(output));
     }
   } finally {
     await rm(scratch, { recursive: true, force: true });

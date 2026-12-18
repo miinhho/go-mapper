@@ -113,7 +113,7 @@ export class WorkerBuild {
 // during rendering. Its deferred expression supplies both together.
 type BindingReference =
   | (WorkerReference & { offset: number })
-  | { kind: "manifest"; path: string; key: string }
+  | { kind: "manifest"; path: string; key: string; marker: string }
   | { kind: "deferred"; runtime: string; expression: string };
 
 export function prebuiltSource(
@@ -123,6 +123,7 @@ export function prebuiltSource(
 ) {
   const imports: string[] = [];
   if (reference.kind === "manifest") {
+    imports.push(`import marker from ${JSON.stringify(reference.marker)};`);
     imports.push('import { bindFromManifest as bindPrebuilt } from "go-content-mapper/bundled-runtime";');
   } else if (reference.kind === "relative") {
     imports.push('import { bindPrebuilt } from "go-content-mapper/runtime";');
@@ -146,7 +147,7 @@ export function prebuiltSource(
   return moduleSource(module, {
     imports: imports.join("\n"),
     expression: reference.kind === "manifest"
-      ? `bindPrebuilt(${path}, ${JSON.stringify(reference.key)}, ${options})`
+      ? `bindPrebuilt(${path}, ${JSON.stringify(reference.key)}, ${options}, marker)`
       : `bindPrebuilt(new globalThis.URL(${path}, import.meta.url), ${JSON.stringify(metadata)}, ${reference.kind === "deferred" ? "offset" : reference.offset}, ${JSON.stringify(defaults)})`,
   });
 }

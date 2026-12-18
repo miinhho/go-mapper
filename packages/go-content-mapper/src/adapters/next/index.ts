@@ -3,8 +3,9 @@ import { mkdirSync, rmSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { markerQuery, markerRule } from "./assets.js";
 import { compileImports } from "./production.js";
-import type { StandaloneOutput } from "./standalone.js";
+import type { NextBuildOutput } from "./standalone.js";
 
 interface BuildContext {
   projectDir: string;
@@ -29,11 +30,13 @@ export function withGoMapper<T extends object, Context>(
     const standalone = production && config.output === "standalone";
     const checkedProject = process.env.GO_MAPPER_NEXT_CHECKED_PROJECT;
     const checkedBuild = production && checkedProject === resolve(config.typescript?.tsconfigPath ?? "tsconfig.json");
-    const staging = standalone && process.env.GO_MAPPER_NEXT_STAGING;
+    const staging = production && process.env.GO_MAPPER_NEXT_STAGING;
     const rules = config.turbopack?.rules;
     if (rules?.["*.go"]) {
       throw new Error("withGoMapper owns the Next.js Turbopack *.go rule.");
     }
+    const userMarkerRule = rules?.[markerRule];
+    const markerRules = Array.isArray(userMarkerRule) ? userMarkerRule : userMarkerRule ? [userMarkerRule] : [];
     const build = production ? productionBuild() : undefined;
     return {
       ...config,
@@ -42,11 +45,11 @@ export function withGoMapper<T extends object, Context>(
         compiler: {
           ...config.compiler,
           async runAfterProductionCompile(context: BuildContext) {
-            const manifest = await compileImports(build, context.projectDir);
+            const output = await compileImports(build, context.projectDir, context.distDir);
             await config.compiler?.runAfterProductionCompile?.(context);
             if (staging) {
-              const output: StandaloneOutput = { ...context, tracingRoot: config.outputFileTracingRoot, manifest };
-              await writeFile(staging, JSON.stringify(output));
+              const result: NextBuildOutput = { ...context, ...output, tracingRoot: config.outputFileTracingRoot, standalone };
+              await writeFile(staging, JSON.stringify(result));
             }
           },
         },
@@ -56,6 +59,16 @@ export function withGoMapper<T extends object, Context>(
         ...config.turbopack,
         rules: {
           ...rules,
+          ...(build ? {
+            [markerRule]: [
+              {
+                condition: { query: markerQuery },
+                loaders: [{ loader: "go-content-mapper/turbopack-loader", options: { marker: true } }],
+                type: "asset",
+              },
+              ...markerRules,
+            ],
+          } : {}),
           "*.go": {
             loaders: [{ loader: "go-content-mapper/turbopack-loader", options: build ? { build } : {} }],
             as: "*.js",

@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { stripTypeScriptTypes } from "node:module";
 
 const workspace = new URL("../../packages/go-content-mapper/", import.meta.url);
@@ -14,6 +14,10 @@ if (manifest.version !== version) {
 }
 
 await mkdir(new URL("dist/adapters/next/", installed), { recursive: true });
+await copyFile(
+  new URL("src/adapters/next/marker.gomarker", workspace),
+  new URL("dist/adapters/next/marker.gomarker", installed),
+);
 for (const path of [
   "adapters/next/assets",
   "adapters/next/build",

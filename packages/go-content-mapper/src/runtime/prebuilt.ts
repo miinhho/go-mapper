@@ -20,7 +20,17 @@ export function bindBundled(url: URL, module: PrebuiltModule, offset: number, de
   return bind(binary, module, offset, defaults, dirname(binary));
 }
 
-export function bindFromManifest(path: string, key: string, module: PrebuiltModule, defaults: WorkerDefaults) {
+export function bindFromManifest(
+  path: string,
+  key: string,
+  module: PrebuiltModule,
+  defaults: WorkerDefaults,
+  markerUrl: string,
+) {
+  // The emitted asset marks a live binding during compilation. Only its URL is used here.
+  if (typeof markerUrl !== "string" || !markerUrl) {
+    throw new Error("Missing Go worker marker for binding " + key);
+  }
   const file = resolve(process.cwd(), path);
   let manifest = manifests.get(file);
   if (!manifest) {

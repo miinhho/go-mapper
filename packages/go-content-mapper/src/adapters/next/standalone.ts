@@ -2,16 +2,25 @@ import { statSync } from "node:fs";
 import { copyFile, cp, mkdir, readFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { WorkerManifest } from "../../runtime/prebuilt.js";
-import { assetDirectory } from "./assets.js";
+import { assetDirectory, removePublicMarkers, type PublicMarker } from "./assets.js";
 
-export interface StandaloneOutput {
+export interface NextBuildOutput {
   projectDir: string;
   distDir: string;
   tracingRoot?: string;
   manifest: string | null;
+  publicMarkers: PublicMarker[];
+  standalone: boolean;
 }
 
-export async function stageStandalone({ projectDir, distDir, tracingRoot, manifest }: StandaloneOutput) {
+export async function finishBuild(output: NextBuildOutput) {
+  await removePublicMarkers(output.distDir, output.publicMarkers);
+  if (output.standalone) {
+    await stageStandalone(output);
+  }
+}
+
+async function stageStandalone({ projectDir, distDir, tracingRoot, manifest, publicMarkers }: NextBuildOutput) {
   const appPath = relative(tracingRoot ?? projectDir, projectDir);
   if (isAbsolute(appPath) || appPath === ".." || appPath.startsWith(`..${sep}`)) {
     throw new Error("Next.js outputFileTracingRoot must contain the Go mapper project directory.");
@@ -37,8 +46,10 @@ export async function stageStandalone({ projectDir, distDir, tracingRoot, manife
     ));
   }
 
+  const standaloneDist = join(standalone, relative(projectDir, distDir));
+  await removePublicMarkers(standaloneDist, publicMarkers);
   const assets = [
-    [join(distDir, "static"), join(standalone, relative(projectDir, distDir), "static")],
+    [join(distDir, "static"), join(standaloneDist, "static")],
     [join(projectDir, "public"), join(standalone, "public")],
   ];
   await Promise.all(assets.map(async ([from, to]) => {

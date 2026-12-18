@@ -1,24 +1,18 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { createServerFn, useServerFn } from "@tanstack/react-start";
+import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
-import { z } from "zod";
-import { GetProducts, SearchProducts } from "../products.go";
-
-const list = createServerFn({ method: "GET" }).handler(() => GetProducts());
-const search = createServerFn({ method: "GET" })
-  .validator(z.string())
-  .handler(({ data }) => SearchProducts(data));
+import { getProducts, searchProducts } from "../products.functions";
 
 export const Route = createFileRoute("/")({
-  loader: () => list(),
+  loader: () => getProducts(),
   component: Menu,
 });
 
 function Menu() {
   const menu = Route.useLoaderData();
   const [query, setQuery] = useState("");
-  const runSearch = useServerFn(search);
+  const runSearch = useServerFn(searchProducts);
   const results = useQuery({
     queryKey: ["products", query],
     queryFn: () => runSearch({ data: query }),

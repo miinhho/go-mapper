@@ -16,10 +16,10 @@ search to return to the original menu.
 
 ## Follow the types from Go to React
 
-In [the page route](src/routes/index.tsx), the loader calls a server function
-for the initial menu. TanStack Query calls another server function as you type.
-Keep Go calls inside the server handlers because the loader can also run in
-the browser.
+The [page route](src/routes/index.tsx) loads the menu with `getProducts()`
+and uses TanStack Query to call `searchProducts` as you type. Both
+[server functions](src/products.functions.ts) call Go on the server, even
+when the browser runs the loader or starts a search.
 
 Change `json:"name"` to `json:"title"` in [products.go](src/products.go)
 and run `npm run check` again. TypeScript flags `product.name` in the React

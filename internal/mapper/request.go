@@ -14,6 +14,31 @@ type request struct {
 	File    string
 	Content *string
 	Runtime bool
+	Watch   bool
+}
+
+// A failed import has no executable module, but the development host still
+// needs to know when the sources that produced the diagnostic change.
+type failedAnalysis struct {
+	Diagnostic   string                 `json:"diagnostic"`
+	Dependencies *analyzer.Dependencies `json:"dependencies,omitempty"`
+	Stamp        string                 `json:"stamp"`
+}
+
+func (req request) failure(err error, deps analyzer.Dependencies, stamp string) (any, error) {
+	if !req.Watch {
+		return nil, err
+	}
+	if stamp == "" {
+		// Dependency discovery itself can fail. The package directory can
+		// still be watched without a complete import graph.
+		local, scanErr := analyzer.Snapshot(req.File, analyzer.Dependencies{})
+		if scanErr != nil {
+			return nil, err
+		}
+		return failedAnalysis{Diagnostic: err.Error(), Stamp: local.Stamp}, nil
+	}
+	return failedAnalysis{Diagnostic: err.Error(), Dependencies: &deps, Stamp: stamp}, nil
 }
 
 func Run(input io.Reader, output io.Writer) error {
@@ -36,30 +61,30 @@ func respond(req request) (any, error) {
 	for range 3 {
 		deps, err := analyzer.LoadDependencies(req.File, req.Content)
 		if err != nil {
-			return nil, err
+			return req.failure(err, deps, "")
 		}
 		before, err := analyzer.Snapshot(req.File, deps)
 		if err != nil {
-			return nil, err
+			return req.failure(err, deps, "")
 		}
 
 		pkg, file, err := new(analyzer.Loader).Load(req.File, req.Content, "")
 		if err != nil {
-			return nil, err
+			return req.failure(err, deps, before.Stamp)
 		}
 		module, err := workergen.Build(pkg, file, deps)
 		if err != nil {
-			return nil, err
+			return req.failure(err, deps, before.Stamp)
 		}
 
 		// Discover the graph again in case imports changed during the initial scan.
 		current, err := analyzer.LoadDependencies(req.File, req.Content)
 		if err != nil {
-			return nil, err
+			return req.failure(err, deps, before.Stamp)
 		}
 		after, err := analyzer.Snapshot(req.File, current)
 		if err != nil {
-			return nil, err
+			return req.failure(err, deps, before.Stamp)
 		}
 		if before.Stamp == after.Stamp {
 			return struct {

@@ -304,6 +304,63 @@ test("closing during an invalidated build cleans the artifact without restarting
   expect(start).not.toHaveBeenCalled();
 });
 
+test("a fix during watch registration replaces the diagnostic before the host can cache it", async () => {
+  const { revision, build } = fixture();
+  const fixed = revision();
+  const broken = {
+    file: fixed.file,
+    stamp: "broken",
+    dependencies: fixed.module.dependencies,
+    diagnostic: "invalid sibling",
+  };
+  const analyze = vi.spyOn(analyzer, "analyzeForWatch").mockReturnValueOnce(broken).mockReturnValue(fixed);
+  const invalidate = vi.fn<(directory: string) => void>();
+  const session = createDevelopmentSession({ defaults: () => ({}), invalidate });
+  const scan = Promise.withResolvers<void>();
+  const watch = vi
+    .spyOn(session.watcher, "watchRevision")
+    .mockReturnValueOnce({ ready: scan.promise, cancel() {} })
+    .mockReturnValue({ ready: Promise.resolve(), cancel() {} });
+  try {
+    const pending = session.prepare(fixed.file);
+    watch.mock.calls[0][1]();
+    scan.resolve();
+    expect((await pending).module).toBe(fixed.module);
+    expect(analyze).toHaveBeenCalledTimes(2);
+    expect(invalidate).toHaveBeenCalledExactlyOnceWith(dirname(fixed.file));
+    expect(build).not.toHaveBeenCalled();
+  } finally {
+    await session.close();
+  }
+});
+
+test("failed imports share a subscription and old bindings cannot launch a worker for them", async () => {
+  const { revision, build } = fixture();
+  const input = revision();
+  const session = createDevelopmentSession({ defaults: () => ({}) });
+  const watch = vi.spyOn(session.watcher, "watchRevision").mockImplementation(() => ({
+    ready: Promise.resolve(),
+    cancel() {},
+  }));
+  vi.spyOn(analyzer, "analyzeForWatch").mockReturnValue({
+    file: input.file,
+    stamp: "broken",
+    dependencies: input.module.dependencies,
+    diagnostic: "invalid sibling",
+  });
+  try {
+    const call = session.bind(input);
+    watch.mock.calls[0][1]();
+    await expect(session.prepare(input.file)).rejects.toThrow("invalid sibling");
+    await expect(session.prepare(input.file)).rejects.toThrow("invalid sibling");
+    await expect(call("Run", [])).rejects.toThrow("invalid sibling");
+    expect(watch).toHaveBeenCalledTimes(2);
+    expect(build).not.toHaveBeenCalled();
+  } finally {
+    await session.close();
+  }
+});
+
 test("a stale compiler result invalidates the host once even before the watch event", async () => {
   const { build, revision } = fixture();
   const invalidate = vi.fn<(directory: string) => void>();
@@ -362,12 +419,14 @@ test("watcher loss retires all affected revisions and the next registration star
   });
   try {
     const invalidate = vi.fn<() => void>();
-    const a = watcher.watchRevision(revision(), invalidate);
-    const b = watcher.watchRevision(revision(), invalidate);
-    const broken = watcher.watchRevision({ ...revision(), file: "broken" }, invalidate);
+    const { file, stamp, module } = revision();
+    const input = { file, stamp, dependencies: module.dependencies };
+    const a = watcher.watchRevision(input, invalidate);
+    const b = watcher.watchRevision(input, invalidate);
+    const broken = watcher.watchRevision({ ...input, file: "broken" }, invalidate);
     await expect(broken.ready).resolves.toEqual(new Error("cannot watch"));
     expect(invalidate).not.toHaveBeenCalled();
-    const canceled = watcher.watchRevision(revision(), invalidate);
+    const canceled = watcher.watchRevision(input, invalidate);
     canceled.cancel();
     await expect(Promise.all([a.ready, b.ready, canceled.ready])).resolves.toEqual([
       undefined,
@@ -377,7 +436,7 @@ test("watcher loss retires all affected revisions and the next registration star
     expect(children).toHaveLength(1);
     children[0].kill();
     await vi.waitFor(() => expect(invalidate).toHaveBeenCalledTimes(2));
-    const replacement = watcher.watchRevision(revision(), invalidate);
+    const replacement = watcher.watchRevision(input, invalidate);
     await expect(replacement.ready).resolves.toBeUndefined();
     expect(children).toHaveLength(2);
     replacement.cancel();

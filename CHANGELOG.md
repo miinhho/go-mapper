@@ -1,6 +1,23 @@
 # Changelog
 
-## [0.1.0]
+## [0.1.1] - 2026-12-18
+
+### Upgrading from 0.1.0
+
+If you bundle with esbuild on Windows, rebuild into an empty output directory
+and deploy the entire bundle. The plugin won't overwrite the old `mapper.node`
+with the updated Windows addon.
+
+### Added
+
+- Import Go functions and constants in [Vite Node SSR](docs/integrations/vite.md) with `goModulePlugin` from `go-content-mapper/vite`. The SSR build emits the Go workers and native addon alongside the server output.
+- During development, Vite reloads affected server modules after a Go edit, including when you fix a failed import by editing a local Go dependency.
+
+### Fixed
+
+- On Windows, the native addon now loads when the Node executable has been renamed, even if `node.exe` isn't on `PATH`.
+
+## [0.1.0] - 2026-12-17
 
 ### Upgrading from the beta
 
@@ -50,6 +67,7 @@ workers and generated bindings together. The worker protocol has changed.
 
 Initial beta with typed Go imports and native execution in Node.js.
 
+[0.1.1]: https://github.com/miinhho/go-mapper/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/miinhho/go-mapper/compare/v0.1.0-beta.2...v0.1.0
 [0.1.0-beta.2]: https://github.com/miinhho/go-mapper/compare/v0.1.0-beta.1...v0.1.0-beta.2
 [0.1.0-beta.1]: https://github.com/miinhho/go-mapper/releases/tag/v0.1.0-beta.1

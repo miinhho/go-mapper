@@ -6,6 +6,10 @@ interface ProductListProps {
 }
 
 export function ProductList({ products }: ProductListProps) {
+  if (products.length === 0) {
+    return <p>No drinks found.</p>;
+  }
+
   return (
     <ul>
       {products.map((product) => (

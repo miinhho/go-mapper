@@ -9,8 +9,13 @@ export function loader() {
 
 export async function action({ request }: Route.ActionArgs) {
   const form = await request.formData();
-  const query = form.get("q");
-  return (await SearchProducts(typeof query === "string" ? query : "")) ?? [];
+  let query = form.get("q");
+  if (typeof query !== "string") {
+    query = "";
+  }
+
+  const matches = await SearchProducts(query);
+  return matches ?? [];
 }
 
 export default function Menu({ loaderData, actionData }: Route.ComponentProps) {
@@ -25,7 +30,7 @@ export default function Menu({ loaderData, actionData }: Route.ComponentProps) {
         <input type="search" name="q" aria-label="Drink name" />
         <button>Search</button>
       </search.Form>
-      {products.length ? <ProductList products={products} /> : <p>No drinks found.</p>}
+      <ProductList products={products} />
     </main>
   );
 }

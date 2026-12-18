@@ -21,6 +21,10 @@ and uses TanStack Query to call `searchProducts` as you type. Both
 [server functions](src/products.functions.ts) call Go on the server, even
 when the browser runs the loader or starts a search.
 
+[ProductList](src/components/ProductList.tsx) imports the Go `Product` type
+with `import type` and uses `FromGo<Product>` for each item it receives.
+Vite removes the type-only imports from the browser bundle.
+
 Change `json:"name"` to `json:"title"` in [products.go](src/products.go)
 and run `npm run check` again. TypeScript flags `product.name` in the React
 component. Restore the tag before building.

@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
+import { ProductList } from "../components/ProductList";
 import { getProducts, searchProducts } from "../products.functions";
 
 export const Route = createFileRoute("/")({
@@ -33,14 +34,7 @@ function Menu() {
       {results.isLoading && <p role="status">Searching…</p>}
       {query && results.isError && <p role="alert">Could not load drinks.</p>}
       {results.isSuccess && products === null && <p role="status">No matching drinks.</p>}
-      <ul>
-        {products?.map((product) => (
-          <li key={product.id}>
-            <span>{product.name}</span>
-            <span>${(product.cents / 100).toFixed(2)}</span>
-          </li>
-        ))}
-      </ul>
+      {products && <ProductList products={products} />}
     </main>
   );
 }

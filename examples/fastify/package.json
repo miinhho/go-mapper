@@ -1,0 +1,19 @@
+{
+  "name": "go-mapper-fastify",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch --import go-content-mapper/register src/main.ts",
+    "check": "tsc --noEmit --runExternalCode",
+    "build": "tsc --runExternalCode && go-mapper build",
+    "start": "node --import go-content-mapper/prebuilt dist/main.js"
+  },
+  "dependencies": {
+    "fastify": "^5.12.10",
+    "go-content-mapper": "^0.1.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "typescript": "7.1.1-rc"
+  }
+}

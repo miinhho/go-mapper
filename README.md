@@ -35,6 +35,8 @@ npm run check
 npm start
 ```
 
+For a working HTTP API, try the [Fastify example](examples/fastify/).
+
 ## Installation
 
 Use a Node.js ESM package (`"type": "module"` in `package.json`).

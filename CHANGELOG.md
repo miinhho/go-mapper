@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.1.2] - 2026-12-18
+
+### Fixed
+
+- Non-variadic Go functions now ignore extra arguments from JavaScript. For example, `values.map(Check)` can pass the index and array even when `Check` takes only the value. TypeScript still checks the argument count in direct calls.
+
+### Examples
+
+- Serve a Go catalog with [Fastify](examples/fastify/) or render and search it with [TanStack Start](examples/tanstack-start/), [React Router Framework Mode](examples/react-router/) or [SvelteKit](examples/sveltekit/).
+
 ## [0.1.1] - 2026-12-18
 
 ### Upgrading from 0.1.0
@@ -67,6 +77,7 @@ workers and generated bindings together. The worker protocol has changed.
 
 Initial beta with typed Go imports and native execution in Node.js.
 
+[0.1.2]: https://github.com/miinhho/go-mapper/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/miinhho/go-mapper/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/miinhho/go-mapper/compare/v0.1.0-beta.2...v0.1.0
 [0.1.0-beta.2]: https://github.com/miinhho/go-mapper/compare/v0.1.0-beta.1...v0.1.0-beta.2

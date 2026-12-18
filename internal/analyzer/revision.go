@@ -170,6 +170,14 @@ func resolveInputs(files, dirs map[string]struct{}, links map[string]bool) (Revi
 	return Revision{WatchFiles: sortedPaths(files), WatchDirs: sortedPaths(dirs), aliases: aliases}, nil
 }
 
+// Expose only Read so CopyBuffer uses the snapshot buffer. Holding a single
+// pointer avoids a heap allocation when passing the wrapper as an io.Reader.
+type fileReader struct{ file *os.File }
+
+func (r fileReader) Read(p []byte) (int, error) {
+	return r.file.Read(p)
+}
+
 func hashFile(dst io.Writer, name string, buf []byte) error {
 	info, err := os.Lstat(name)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -191,8 +199,7 @@ func hashFile(dst io.Writer, name string, buf []byte) error {
 		return err
 	}
 	if _, err = fmt.Fprintf(dst, "file %q %d\n", name, info.Size()); err == nil {
-		// Hide File.WriteTo so CopyBuffer reuses the snapshot buffer across files.
-		_, err = io.CopyBuffer(dst, struct{ io.Reader }{file}, buf)
+		_, err = io.CopyBuffer(dst, fileReader{file}, buf)
 	}
 	return errors.Join(err, file.Close())
 }

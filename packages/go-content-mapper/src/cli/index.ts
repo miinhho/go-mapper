@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
-import { buildProject } from "../build/project.js";
 
-const usage = "Usage: go-mapper build [--project tsconfig.json] [--root-dir src] [--out-dir dist]";
+const usage = "Usage: go-mapper build [--project tsconfig.json] [--root-dir src] [--out-dir dist] or go-mapper next build [--project tsconfig.json]";
 try {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
@@ -15,9 +14,13 @@ try {
   });
   if (values.help) {
     console.log(usage);
+  } else if (positionals.length === 2 && positionals[0] === "next" && positionals[1] === "build") {
+    const { buildNext } = await import("../adapters/next/build.js");
+    await buildNext(values.project);
   } else if (positionals.length !== 1 || positionals[0] !== "build") {
     throw new Error(usage);
   } else {
+    const { buildProject } = await import("../build/project.js");
     await buildProject({ project: values.project, rootDir: values["root-dir"], outDir: values["out-dir"] });
   }
 } catch (error) {

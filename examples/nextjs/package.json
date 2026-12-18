@@ -6,7 +6,7 @@
     "setup:poc": "node install-poc-loader.mjs",
     "dev": "next dev",
     "check": "next typegen && tsc --noEmit --runExternalCode",
-    "build": "npm run check && next build && node stage-standalone.mjs",
+    "build": "go-mapper next build",
     "start": "next start"
   },
   "dependencies": {

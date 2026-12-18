@@ -7,8 +7,7 @@ import { digest } from "../digest.js";
 import { nativeDirectory } from "../platform/platform.js";
 import { projectSettings } from "../project/settings.js";
 import { WorkerBuild } from "../worker-build/index.js";
-
-const output = ".go-mapper/turbopack";
+import { assetDirectory } from "./next/assets.js";
 
 interface LoaderContext {
   resourcePath: string;
@@ -48,7 +47,7 @@ export default async function goLoader(this: LoaderContext): Promise<string> {
     const build = new WorkerBuild(settings, [revision]);
     const result = await build.module(path, async ({ id, extension }) => {
       const binary = await build.compile(id);
-      const directory = join(process.cwd(), output);
+      const directory = join(process.cwd(), assetDirectory);
       const filename = `worker-${digest(binary)}${extension}`;
       await mkdir(directory, { recursive: true });
       await Promise.all([
@@ -57,7 +56,7 @@ export default async function goLoader(this: LoaderContext): Promise<string> {
           writeAsset(join(directory, "mapper.node"), native, 0o644),
         ),
       ]);
-      return { kind: "project", path: posix.join(output, filename) };
+      return { kind: "project", path: posix.join(assetDirectory, filename) };
     });
     return result.contents;
   }

@@ -27,6 +27,7 @@
     "./prebuilt": "./dist/adapters/node/prebuilt.js",
     "./register": "./dist/adapters/node/register.js",
     "./esbuild": "./dist/adapters/esbuild.js",
+    "./next": "./dist/adapters/next/index.js",
     "./turbopack-loader": "./dist/adapters/turbopack-loader.js",
     "./source-runtime": "./dist/adapters/node/binding.js",
     "./bundled-runtime": "./dist/runtime/prebuilt.js",

@@ -1,4 +1,4 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { stripTypeScriptTypes } from "node:module";
 
 const workspace = new URL("../../packages/go-content-mapper/", import.meta.url);
@@ -13,11 +13,21 @@ if (manifest.version !== version) {
   throw new Error(`The PoC requires go-content-mapper ${version}.`);
 }
 
-for (const path of ["adapters/turbopack-loader", "worker-build/index", "runtime/prebuilt"]) {
+await mkdir(new URL("dist/adapters/next/", installed), { recursive: true });
+for (const path of [
+  "adapters/next/assets",
+  "adapters/next/build",
+  "adapters/next/index",
+  "adapters/next/standalone",
+  "adapters/turbopack-loader",
+  "cli/index",
+  "worker-build/index",
+  "runtime/prebuilt",
+]) {
   const source = await readFile(new URL(`src/${path}.ts`, workspace), "utf8");
   await writeFile(new URL(`dist/${path}.js`, installed), stripTypeScriptTypes(source, { mode: "transform" }));
 }
-for (const name of ["./turbopack-loader", "./source-runtime", "./bundled-runtime"]) {
+for (const name of ["./next", "./turbopack-loader", "./source-runtime", "./bundled-runtime"]) {
   manifest.exports[name] = workspaceExports[name];
 }
 await writeFile(manifestPath, JSON.stringify(manifest, null, 2) + "\n");

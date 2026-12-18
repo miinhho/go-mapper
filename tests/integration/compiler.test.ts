@@ -1,8 +1,30 @@
+import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { analyze } from "../../packages/go-content-mapper/dist/compiler/analyze.js";
+import { analyzer, staleRevisionExitCode } from "../../packages/go-content-mapper/dist/compiler/workspace.js";
 import { compileSignature } from "../../packages/go-content-mapper/dist/types/compile.js";
 import { compiler, root, runNode } from "../support/process.js";
+
+test("only stale revisions return the retryable analyzer status", () => {
+  const file = join(root, "tests", "fixtures", "arithmetic", "math.go");
+  function check(args: string[], input: string, message: string, status = 1) {
+    const result = spawnSync(analyzer(), args, { input, encoding: "utf8", windowsHide: true });
+    expect(result.status, result.stderr).toBe(status);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toContain(message);
+  }
+  check(["--buid"], "", "--buid");
+  check(["--build", "--check"], "", "at most one");
+  check([], "{}", "file");
+  check([], JSON.stringify({ file, watch: true }), "runtime");
+  check(["--build"], "{", "decode build");
+  check(["--build"], "{}", "entries");
+  const entries = [{ file, package: "api", stamp: "old" }, {}];
+  check(["--build"], JSON.stringify({ entries, runtimeDir: "runtime", output: "worker" }), "stamp");
+  check(["--check"], JSON.stringify({ file }), "stamp");
+  check(["--check"], JSON.stringify({ file, stamp: "old" }), "sources changed", staleRevisionExitCode);
+});
 
 test("tsc rejects a Go export declared only in a sibling file", () => {
   const result = runNode([

@@ -77,7 +77,7 @@ test.skipIf(process.platform === "win32")(
         lock: join(root, "lock"),
         marker: "manifest",
         format: "test",
-        hasPrevious: async () => false,
+        verify: async () => false,
       },
       new Map([
         ["server", { contents: Buffer.from("executable"), executable: true }],

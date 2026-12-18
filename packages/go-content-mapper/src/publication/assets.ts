@@ -25,21 +25,39 @@ async function existingFiles(directory: string, occupied: Error) {
   return entries.map((entry) => entry.name);
 }
 
-async function verifyAssets(directory: string, names: string[], hashes: unknown, occupied: Error) {
-  if (
-    !hashes ||
-    typeof hashes !== "object" ||
-    Array.isArray(hashes) ||
-    Object.keys(hashes).length !== names.length
-  ) {
+type ReceiveAsset = (name: string, contents: Buffer) => void;
+
+async function verifyAssets(
+  directory: string,
+  names: string[],
+  hashes: unknown,
+  occupied: Error,
+  valid: (names: string[]) => boolean,
+  receive?: ReceiveAsset,
+) {
+  if (!hashes || typeof hashes !== "object" || Array.isArray(hashes)) {
+    throw occupied;
+  }
+  const recorded = Object.keys(hashes);
+  if (recorded.length !== names.length || !valid(names)) {
+    const present = new Set(names);
+    const missing = recorded.find((name) => !present.has(name));
+    if (missing) {
+      throw new Error(occupied.message + " (missing " + missing + ")");
+    }
     throw occupied;
   }
 
   for (const name of names) {
     const expected = (hashes as Record<string, unknown>)[name];
-    if (typeof expected !== "string" || expected !== digest(await readFile(join(directory, name)))) {
+    if (typeof expected !== "string") {
       throw occupied;
     }
+    const contents = await readFile(join(directory, name));
+    if (expected !== digest(contents)) {
+      throw new Error(occupied.message + " (unexpected contents of " + name + ")");
+    }
+    receive?.(name, contents);
   }
 }
 
@@ -52,7 +70,7 @@ export function managedOutput(options: {
   allowEmpty?: boolean;
 }) {
   const { marker, format } = options;
-  async function hasPrevious(directory: string) {
+  async function verify(directory: string, receive?: ReceiveAsset) {
     const occupied = new Error(options.occupied(directory));
     const files = await existingFiles(directory, occupied);
     if (!files) {
@@ -62,7 +80,7 @@ export function managedOutput(options: {
       return true;
     }
     const names = files.filter((name) => name !== marker);
-    if (!files.includes(marker) || !options.valid(names)) {
+    if (!files.includes(marker)) {
       throw occupied;
     }
     const text = await readFile(join(directory, marker), "utf8");
@@ -75,10 +93,10 @@ export function managedOutput(options: {
     if (manifest?.format !== format) {
       throw occupied;
     }
-    await verifyAssets(directory, names, manifest.hashes, occupied);
+    await verifyAssets(directory, names, manifest.hashes, occupied, options.valid, receive);
     return true;
   }
-  return { marker, format, hasPrevious };
+  return { marker, format, verify };
 }
 
 export interface Asset {
@@ -129,15 +147,15 @@ interface Publication {
   lock: string;
   marker: string;
   format: string;
-  hasPrevious(directory: string): Promise<boolean>;
+  verify(directory: string): Promise<boolean>;
 }
 
-async function recover({ destination, marker, hasPrevious }: Publication, previous: string, scratch: string) {
+async function recover({ destination, marker, verify }: Publication, previous: string, scratch: string) {
   try {
-    if (!(await hasPrevious(previous))) {
+    if (!(await verify(previous))) {
       return;
     }
-    if (!(await hasPrevious(destination))) {
+    if (!(await verify(destination))) {
       await rename(previous, destination);
       return;
     }
@@ -157,7 +175,7 @@ async function recover({ destination, marker, hasPrevious }: Publication, previo
 }
 
 export async function publishAssets(publication: Publication, assets: ReadonlyMap<string, Asset>) {
-  const { destination, lock, marker, format, hasPrevious } = publication;
+  const { destination, lock, marker, format, verify } = publication;
   // Stage outside the lock so a dead publisher leaves only its token and backup inside.
   const scratch = await mkdtemp(join(dirname(destination), ".go-mapper-"));
   const next = join(scratch, "next");
@@ -172,7 +190,7 @@ export async function publishAssets(publication: Publication, assets: ReadonlyMa
         await recover(publication, previous, scratch);
       }
 
-      const replaced = await hasPrevious(destination);
+      const replaced = await verify(destination);
       if (assets.size) {
         await install(next, destination, replaced ? previous : undefined);
       } else if (replaced) {

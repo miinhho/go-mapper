@@ -83,9 +83,10 @@ then runs the Next.js build. It skips Next.js's duplicate type check
 only after the selected project passes. Go workers are ready for
 prerendering and [share state by default](../workers.md).
 
-- **Standard server.** Deploy `.next/`, `.go-mapper/turbopack/`,
-  `public/` if present, your Next.js config, `package.json` and installed
-  production dependencies. Run `npm start` from that directory.
+- **Standard server.** Deploy `.next/`, your Next.js config, `package.json`
+  and installed production dependencies. Include `public/` and
+  `.go-mapper/turbopack/` if present. Apps that import only Go constants
+  need no workers. Run `npm start` from that directory.
 - **Standalone server.** Set `output: "standalone"` in your wrapped
   config before building. Deploy the contents of `.next/standalone/`,
   including hidden directories. The CLI includes the Go workers, static

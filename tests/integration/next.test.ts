@@ -113,7 +113,7 @@ export default withGoMapper(async (phase, { defaultConfig }) => {
   );
   await put(
     "adapter.mjs",
-    `import { cp, mkdir, readdir, rename, rm } from "node:fs/promises";
+    `import { cp, mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 export default {
   name: "verify-next-assets",
@@ -127,7 +127,9 @@ export default {
     if (!process.env.MAPPER_TEST_DROP_WORKERS) return;
     const assets = join(projectDir, ${JSON.stringify(goAssets)});
     for (const name of await readdir(assets)) {
-      if (name.startsWith("worker-")) await rename(join(assets, name), join(projectDir, name));
+      if (!name.startsWith("worker-")) continue;
+      await rename(join(assets, name), join(projectDir, name));
+      if (process.env.MAPPER_TEST_DROP_WORKERS === "truncate") await writeFile(join(assets, name), "");
     }
   },
 };`,
@@ -298,10 +300,30 @@ export default async function Page() {
   await put("package.json", JSON.stringify(pkg));
   await verify("isolated", [1, 1, 2], "removed");
 
-  for (const standard of ["1", ""]) {
-    const failed = build({ MAPPER_TEST_DROP_WORKERS: "1", MAPPER_TEST_STANDARD: standard });
+  const next = join(directory, "node_modules/next/dist/bin/next");
+  const standardBuild = build({ MAPPER_TEST_STANDARD: "1" });
+  expect(standardBuild.status, standardBuild.stdout + standardBuild.stderr).toBe(0);
+  await withNextServer(
+    directory,
+    [next, "start", "--hostname", "127.0.0.1"],
+    { PATH: "", MAPPER_TEST_STANDARD: "1" },
+    async (url) => {
+      const response = await fetch(url + "/api/count", { signal: AbortSignal.timeout(15_000) });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual([1, 1, 2]);
+    },
+  );
+
+  for (const [standard, fault] of [
+    ["1", "remove"],
+    ["", "remove"],
+    ["", "truncate"],
+  ]) {
+    const failed = build({ MAPPER_TEST_DROP_WORKERS: fault, MAPPER_TEST_STANDARD: standard });
     expect(failed.status).toBe(1);
-    expect(failed.stderr).toMatch(/worker-/i);
+    expect(failed.stderr).toMatch(
+      fault === "truncate" ? /unexpected contents of worker-/ : /missing worker-/,
+    );
     for (const name of await readdir(directory)) {
       if (name.startsWith("worker-")) {
         await rename(join(directory, name), join(directory, goAssets, name));
@@ -349,7 +371,6 @@ export default async function Page() {
 export async function GET() { return new Response(await Label()); }
 `,
   );
-  const next = join(directory, "node_modules/next/dist/bin/next");
   await withNextServer(directory, [next, "dev", "--hostname", "127.0.0.1"], {}, async (url) => {
     const label = () => fetch(url + "/api/count", { signal: AbortSignal.timeout(15_000) });
     const initial = await label();

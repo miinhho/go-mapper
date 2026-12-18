@@ -1,5 +1,5 @@
 import { statSync } from "node:fs";
-import { cp, mkdir, readFile, lstat } from "node:fs/promises";
+import { cp, mkdir } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { publishAssets, type Asset } from "../../publication/assets.js";
 import { isWorkerFile } from "../../worker-build/filename.js";
@@ -38,21 +38,27 @@ export async function finishBuild(output: NextBuildOutput) {
   const assets = new Map<string, Asset>();
   if (manifest !== null) {
     const source = join(projectDir, assetDirectory);
-    const contents = await readFile(join(source, manifest));
-    const bindings: WorkerManifest = JSON.parse(contents.toString("utf8"));
-    const workers = new Set(Object.values(bindings).map(({ file }) => file));
-    if (!workers.size || ![...workers].every(isWorkerFile)) {
-      throw new Error("Invalid Go worker list in " + manifest);
-    }
-    assets.set(manifest, { contents, executable: false });
-    for (const name of ["mapper.node", ...workers]) {
-      const file = join(source, name);
-      if (!(await lstat(file)).isFile()) {
-        throw new Error("Expected Go build file " + file);
+    let bindings: WorkerManifest | undefined;
+    const workerFiles = new Set<string>();
+    // Hooks can change the output after compilation. Stage only the bytes we verified.
+    await goOutput.verify(source, (name, bytes) => {
+      const executable = isWorkerFile(name);
+      if (executable) {
+        workerFiles.add(name);
+      }
+      if (name === manifest) {
+        bindings = JSON.parse(bytes.toString("utf8"));
       }
       if (output.standalone) {
-        assets.set(name, { contents: await readFile(file), executable: isWorkerFile(name) });
+        assets.set(name, { contents: bytes, executable });
       }
+    });
+    if (!bindings) {
+      throw new Error("Missing Go worker manifest " + manifest);
+    }
+    const workers = new Set(Object.values(bindings).map(({ file }) => file));
+    if (workerFiles.size !== workers.size || ![...workers].every((name) => workerFiles.has(name))) {
+      throw new Error("Invalid Go worker list in " + manifest);
     }
   }
   if (!output.standalone) {

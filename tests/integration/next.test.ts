@@ -63,6 +63,7 @@ async function withNextServer(
     launchError = error;
   });
   let log = "";
+  let started = false;
   server.stdout.on("data", (data) => {
     log += data;
   });
@@ -79,8 +80,12 @@ async function withNextServer(
       );
       return ready?.ok === true && (await ready.text()) === readiness;
     }, "Next.js HTTP readiness");
+    started = true;
     await check(url);
   } catch (error) {
+    if (!started && log.includes("EADDRINUSE")) {
+      return false;
+    }
     throw new Error(log, { cause: error });
   } finally {
     const pid = server.pid;
@@ -109,6 +114,7 @@ async function withNextServer(
       clearTimeout(force);
     }
   }
+  return true;
 }
 
 async function app() {
@@ -153,7 +159,13 @@ async function app() {
       env: NodeJS.ProcessEnv,
       check: (url: string) => Promise<void>,
     ) {
-      await withNextServer(directory, command, ready, env, check);
+      // Another test can claim the port between the probe and Next binding it.
+      for (let attempt = 0; attempt < 3; attempt++) {
+        if (await withNextServer(directory, command, ready, env, check)) {
+          return;
+        }
+      }
+      throw new Error("Next.js could not bind a free port after three attempts");
     },
     next,
     async isolateJobs() {
@@ -240,10 +252,15 @@ export async function GET() { return Response.json([await api(), await api()]); 
   await checkMarkers(directory);
   const removed = join(directory, "removed-jobs-init.txt");
   await withoutGoSources(directory, () =>
-    serve(directory, [next, "start"], { ...standard, PATH: "", MAPPER_TEST_INIT: removed }, async (url) => {
-      await checkCount(url, [1, 2]);
-      await expect(readFile(removed)).rejects.toMatchObject({ code: "ENOENT" });
-    }),
+    serve(
+      directory,
+      [next, "start", "--hostname", "127.0.0.1"],
+      { ...standard, PATH: "", MAPPER_TEST_INIT: removed },
+      async (url) => {
+        await checkCount(url, [1, 2]);
+        await expect(readFile(removed)).rejects.toMatchObject({ code: "ENOENT" });
+      },
+    ),
   );
 }, 180_000);
 
@@ -285,7 +302,7 @@ test("Next.js development reloads a changed Go function", async () => {
     `import { Label } from "../../../go/api/api.go";
 export async function GET() { return new Response(await Label()); }`,
   );
-  await serve(directory, [next, "dev"], {}, async (url) => {
+  await serve(directory, [next, "dev", "--hostname", "127.0.0.1"], {}, async (url) => {
     const getLabel = () => get(url + "/api/count");
     const initial = await getLabel();
     expect(initial.status).toBe(200);

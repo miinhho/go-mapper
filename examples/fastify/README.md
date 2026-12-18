@@ -23,13 +23,6 @@ The first request returns three drinks. The second returns
 `{"id":"latte","name":"Café Latte","cents":450}`. The last returns HTTP 404
 because Go returned a nil pointer, which the handler receives as `null`.
 
-[The routes](src/main.ts) pass only the arguments declared in
-[products.go](src/products.go). Fastify supplies a request and reply to
-every handler, so the list route calls `() => GetProducts()` with mapper
-0.1.1. With a mapper build that includes
-[#277](https://github.com/miinhho/go-mapper/issues/277), you can also write
-`app.get("/products", GetProducts)`.
-
 ## Run the production build
 
 Stop the development server, then run the same requests after starting the build.

@@ -1,8 +1,8 @@
-import type { FromGo } from "go-content-mapper/types";
 import type { Product } from "../products.go";
 
 interface ProductListProps {
-  products: FromGo<Product>[];
+  // Product types cents as number. FromGo<Product> preserves the int32 brand.
+  products: Product[];
 }
 
 export function ProductList({ products }: ProductListProps) {

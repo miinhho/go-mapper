@@ -1,0 +1,14 @@
+{
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "target": "ES2024",
+    "jsx": "react-jsx",
+    "strict": true,
+    "skipLibCheck": true,
+    "types": ["node", "vite/client"],
+    "rootDirs": [".", ".react-router/types"]
+  },
+  "include": ["app", ".react-router/types/**/*", "vite.config.ts"],
+  "contentMappers": [{ "package": "go-content-mapper", "extensions": [".go"] }]
+}

@@ -1,0 +1,5 @@
+node_modules/
+build/
+.go-mapper/
+.react-router/
+package-lock.json

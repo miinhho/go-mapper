@@ -11,7 +11,6 @@ import type { WorkerDefaults } from "../settings.js";
 
 type WorkerReference =
   | { kind: "relative"; path: string }
-  | { kind: "project"; path: string }
   | { kind: "asset"; specifier: string };
 
 export type LinkWorker = (worker: {
@@ -114,6 +113,7 @@ export class WorkerBuild {
 // during rendering. Its deferred expression supplies both together.
 type BindingReference =
   | (WorkerReference & { offset: number })
+  | { kind: "manifest"; path: string; key: string }
   | { kind: "deferred"; runtime: string; expression: string };
 
 export function prebuiltSource(
@@ -122,8 +122,8 @@ export function prebuiltSource(
   defaults: WorkerDefaults,
 ) {
   const imports: string[] = [];
-  if (reference.kind === "project") {
-    imports.push('import { bindFromProject as bindPrebuilt } from "go-content-mapper/bundled-runtime";');
+  if (reference.kind === "manifest") {
+    imports.push('import { bindFromManifest as bindPrebuilt } from "go-content-mapper/bundled-runtime";');
   } else if (reference.kind === "relative") {
     imports.push('import { bindPrebuilt } from "go-content-mapper/runtime";');
   } else {
@@ -136,16 +136,17 @@ export function prebuiltSource(
     }
   }
   const path = "path" in reference ? JSON.stringify(reference.path) : "binary";
-  const binary = reference.kind === "project" ? path : `new globalThis.URL(${path}, import.meta.url)`;
-  const offset = reference.kind === "deferred" ? "offset" : String(reference.offset);
   const metadata: PrebuiltModule = {
     protocol: workerProtocol,
     rules: module.rules,
     schema: module.schema,
     signatures: module.signatures.map(({ file: _file, ...signature }) => signature),
   };
+  const options = `${JSON.stringify(metadata)}, ${JSON.stringify(defaults)}`;
   return moduleSource(module, {
     imports: imports.join("\n"),
-    expression: `bindPrebuilt(${binary}, ${JSON.stringify(metadata)}, ${offset}, ${JSON.stringify(defaults)})`,
+    expression: reference.kind === "manifest"
+      ? `bindPrebuilt(${path}, ${JSON.stringify(reference.key)}, ${options})`
+      : `bindPrebuilt(new globalThis.URL(${path}, import.meta.url), ${JSON.stringify(metadata)}, ${reference.kind === "deferred" ? "offset" : reference.offset}, ${JSON.stringify(defaults)})`,
   });
 }

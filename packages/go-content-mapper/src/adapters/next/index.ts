@@ -1,5 +1,9 @@
+import { randomUUID } from "node:crypto";
+import { mkdirSync, rmSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { compileImports } from "./production.js";
 
 interface BuildContext {
   projectDir: string;
@@ -29,15 +33,19 @@ export function withGoMapper<T extends object, Context>(
     if (rules?.["*.go"]) {
       throw new Error("withGoMapper owns the Next.js Turbopack *.go rule.");
     }
+    const build = production ? productionBuild() : undefined;
     return {
       ...config,
       ...(checkedBuild ? { typescript: { ...config.typescript, ignoreBuildErrors: true } } : {}),
-      ...(staging ? {
+      ...(build ? {
         compiler: {
           ...config.compiler,
           async runAfterProductionCompile(context: BuildContext) {
+            await compileImports(build, context.projectDir);
             await config.compiler?.runAfterProductionCompile?.(context);
-            await writeFile(staging, JSON.stringify({ ...context, tracingRoot: config.outputFileTracingRoot }));
+            if (staging) {
+              await writeFile(staging, JSON.stringify({ ...context, tracingRoot: config.outputFileTracingRoot }));
+            }
           },
         },
       } : {}),
@@ -47,11 +55,20 @@ export function withGoMapper<T extends object, Context>(
         rules: {
           ...rules,
           "*.go": {
-            loaders: [{ loader: "go-content-mapper/turbopack-loader", options: { prebuilt: production } }],
+            loaders: [{ loader: "go-content-mapper/turbopack-loader", options: build ? { build } : {} }],
             as: "*.js",
           },
         },
       },
     };
   };
+}
+
+function productionBuild() {
+  // A fresh loader option makes cached Go modules register again on each build.
+  const id = randomUUID();
+  const imports = join(tmpdir(), `go-mapper-next-imports-${id}`);
+  mkdirSync(imports, { mode: 0o700 });
+  process.once("exit", () => rmSync(imports, { recursive: true, force: true }));
+  return { imports, manifest: `bindings-${id}.json` };
 }

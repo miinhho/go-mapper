@@ -18,6 +18,7 @@ for (const path of [
   "adapters/next/assets",
   "adapters/next/build",
   "adapters/next/index",
+  "adapters/next/production",
   "adapters/next/standalone",
   "adapters/turbopack-loader",
   "cli/index",

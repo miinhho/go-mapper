@@ -15,10 +15,10 @@ npm run build
 npm start
 ```
 
-`go-mapper next build` generates Next.js route types and runs TypeScript with `--runExternalCode` before invoking Next.js. After that check passes, `withGoMapper` skips the duplicate Next.js type check in that build process. Running `next build` directly keeps the app's own type-check settings. The production build compiles a worker per imported Go package for the build platform and emits it with `mapper.node` under `.go-mapper/turbopack`. The server uses these files from its working directory and only needs Node.js at runtime.
+`go-mapper next build` generates Next.js route types and runs TypeScript with `--runExternalCode` before invoking Next.js. After that check passes, `withGoMapper` skips the duplicate Next.js type check in that build process. Running `next build` directly keeps the app's own type-check settings. The production build combines imported Go packages in one worker by default. Use `go-content-mapper.isolate` in `package.json` to give a package its own worker, as described in [Go workers](../../docs/workers.md). Next.js rebuilds the Go bindings during each production build and emits the workers, binding manifest, and `mapper.node` under `.go-mapper/turbopack`. The server uses these files from its working directory and only needs Node.js at runtime.
 
 For `next start`, deploy `.next`, `.go-mapper/turbopack`, `package.json`, `next.config.mjs`, and the installed runtime dependencies. Start the server from that deployment directory.
 
 For a standalone deployment, build with `NEXT_STANDALONE=1 npm run build`. `go-mapper next build` includes Go assets and Next.js static assets in `.next/standalone` after Next.js writes the server. Deploy that directory and run `node server.js` from it. Use the same operating system and architecture as the build.
 
-Rebuilds can leave old workers in `.go-mapper/turbopack`. Remove that generated directory before a release build to avoid deploying unused workers.
+Rebuilds can leave old workers and manifests in `.go-mapper/turbopack`. Remove that generated directory before a release build to avoid deploying unused files.

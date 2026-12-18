@@ -9,6 +9,7 @@ test("void, error-only and variadic calls work in development and prebuilt worke
 import "errors"
 var n int32
 func Set(value int32){n=value}
+func Get() int32{return n}
 func Check(value int32) error {
  if value!=n{return errors.New("wrong value")}
  return nil
@@ -24,15 +25,19 @@ func Echo(args ...[]string) [][]string {return args}
   );
   await put(
     "src/main.ts",
-    `import {Set,Check,Sum,Bytes,Echo} from "./tasks.go";
+    `import {Set,Get,Check,Sum,Bytes,Echo} from "./tasks.go";
 const v:void=await Set(42);
 const ok:void=await Check(42);
+if(await Promise.resolve({}).then(Get)!==42)throw Error("wrong callback result");
+await Promise.all([42].map(Check));
 if(v!==undefined||ok!==undefined)throw Error("expected undefined");
 await Check(40).then(()=>{throw Error("expected rejection")}, e=>{if(e.message!=="wrong value")throw e});
 if(await Sum(0)!==-1||await Sum(1,2,3)!==6)throw Error("wrong sum");
 if((await Bytes(0,255))![1]!==255 || await Bytes()!==null) throw Error("incorrect byte tail");
 if((await Echo(null,["hello"]))![1]![0]!=="hello")throw Error("nested slice");
 if(false){
+ // @ts-expect-error direct calls still use the declared parameters
+ await Get({});
  // @ts-expect-error missing required parameter
  await Sum();
  // @ts-expect-error invalid rest element

@@ -112,7 +112,7 @@ export function compileSignature(
   return {
     targets,
     encode(args: readonly unknown[]): Record<string, unknown> {
-      if (args.length < fixed || (!rest && args.length > fixed)) {
+      if (args.length < fixed) {
         throw new TypeError(
           `${name} needs ${rest ? "at least " : ""}${fixed} argument${fixed === 1 ? "" : "s"}`,
         );

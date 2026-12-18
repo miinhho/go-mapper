@@ -13,9 +13,9 @@ import (
 )
 
 type Revision struct {
-	Stamp      string   `json:"stamp"`
-	WatchFiles []string `json:"watchFiles"`
-	WatchDirs  []string `json:"watchDirs"`
+	Stamp      string
+	WatchFiles []string
+	WatchDirs  []string
 
 	// Do not read or register the same directory under multiple names.
 	aliases map[string]string

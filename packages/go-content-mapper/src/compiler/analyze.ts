@@ -1,7 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { dirname } from "node:path";
-import type { AnalyzedModule, MappedModule, RuntimeMetadata, SourceDependencies } from "../contract.js";
+import type {
+  AnalyzedModule,
+  BundleModule,
+  MappedModule,
+  RuntimeMetadata,
+  SourceDependencies,
+} from "../contract.js";
 import { analyzer, staleRevisionExitCode, goEnvironment } from "./workspace.js";
 
 interface AnalysisOptions {
@@ -16,7 +22,7 @@ export function analyze(file: string, options: AnalysisOptions = {}): MappedModu
   return invokeAnalyzer(realpathSync(file), options) as MappedModule | AnalyzedModule;
 }
 
-function invokeAnalyzer(file: string, options: AnalysisOptions & { watch?: boolean }) {
+function invokeAnalyzer(file: string, options: AnalysisOptions & { watch?: boolean; watchPaths?: boolean }) {
   const maxBuffer = 8 * 1024 * 1024;
   let output: string;
 
@@ -49,6 +55,13 @@ export function analyzeRevision(path: string) {
   return { file, module, stamp: module.stamp };
 }
 
+export function analyzeBundle(path: string) {
+  const file = realpathSync(path);
+  const module = invokeAnalyzer(file, { runtime: true, watchPaths: true }) as BundleModule;
+  return { file, module, stamp: module.stamp };
+}
+
+export type BundleRevision = ReturnType<typeof analyzeBundle>;
 export type AnalyzedRevision = ReturnType<typeof analyzeRevision>;
 export type RuntimeRevision = Omit<AnalyzedRevision, "module"> & { module: RuntimeMetadata };
 

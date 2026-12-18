@@ -11,10 +11,18 @@ import (
 )
 
 type request struct {
-	File    string
-	Content *string
-	Runtime bool
-	Watch   bool
+	File       string
+	Content    *string
+	Runtime    bool
+	Watch      bool
+	WatchPaths bool
+}
+
+type runtimeAnalysis struct {
+	workergen.Module
+	Stamp      string   `json:"stamp"`
+	WatchFiles []string `json:"watchFiles,omitempty"`
+	WatchDirs  []string `json:"watchDirs,omitempty"`
 }
 
 // A failed import has no executable module, but the development host still
@@ -56,6 +64,9 @@ func Run(input io.Reader, output io.Writer) error {
 
 func respond(req request) (any, error) {
 	if !req.Runtime {
+		if req.WatchPaths {
+			return nil, fmt.Errorf("watchPaths requires runtime analysis")
+		}
 		return declarations(new(analyzer.Loader), req.File, req.Content)
 	}
 	for range 3 {
@@ -87,10 +98,11 @@ func respond(req request) (any, error) {
 			return req.failure(err, deps, before.Stamp)
 		}
 		if before.Stamp == after.Stamp {
-			return struct {
-				workergen.Module
-				analyzer.Revision
-			}{module, after}, nil
+			result := runtimeAnalysis{Module: module, Stamp: after.Stamp}
+			if req.WatchPaths {
+				result.WatchFiles, result.WatchDirs = after.WatchFiles, after.WatchDirs
+			}
+			return result, nil
 		}
 	}
 	return nil, fmt.Errorf("sources kept changing during analysis of %s", req.File)

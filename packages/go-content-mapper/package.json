@@ -29,6 +29,7 @@
     "./esbuild": "./dist/adapters/esbuild.js",
     "./turbopack-loader": "./dist/adapters/turbopack-loader.js",
     "./source-runtime": "./dist/adapters/node/binding.js",
+    "./bundled-runtime": "./dist/runtime/prebuilt.js",
     "./vite": "./dist/adapters/vite/index.js"
   },
   "publishConfig": {

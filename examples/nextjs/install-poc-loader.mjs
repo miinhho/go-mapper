@@ -13,9 +13,11 @@ if (manifest.version !== version) {
   throw new Error(`The PoC requires go-content-mapper ${version}.`);
 }
 
-const loader = await readFile(new URL("src/adapters/turbopack-loader.ts", workspace), "utf8");
-await writeFile(new URL(workspaceExports["./turbopack-loader"], installed), stripTypeScriptTypes(loader));
-for (const name of ["./turbopack-loader", "./source-runtime"]) {
+for (const path of ["adapters/turbopack-loader", "worker-build/index", "runtime/prebuilt"]) {
+  const source = await readFile(new URL(`src/${path}.ts`, workspace), "utf8");
+  await writeFile(new URL(`dist/${path}.js`, installed), stripTypeScriptTypes(source, { mode: "transform" }));
+}
+for (const name of ["./turbopack-loader", "./source-runtime", "./bundled-runtime"]) {
   manifest.exports[name] = workspaceExports[name];
 }
 await writeFile(manifestPath, JSON.stringify(manifest, null, 2) + "\n");

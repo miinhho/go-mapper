@@ -9,7 +9,10 @@ import { digest } from "../digest.js";
 import { workerProtocol, type PrebuiltModule } from "../contract.js";
 import type { WorkerDefaults } from "../settings.js";
 
-type WorkerReference = { kind: "relative"; path: string } | { kind: "asset"; specifier: string };
+type WorkerReference =
+  | { kind: "relative"; path: string }
+  | { kind: "project"; path: string }
+  | { kind: "asset"; specifier: string };
 
 export type LinkWorker = (worker: {
   id: string;
@@ -119,7 +122,9 @@ export function prebuiltSource(
   defaults: WorkerDefaults,
 ) {
   const imports: string[] = [];
-  if (reference.kind === "relative") {
+  if (reference.kind === "project") {
+    imports.push('import { bindFromProject as bindPrebuilt } from "go-content-mapper/bundled-runtime";');
+  } else if (reference.kind === "relative") {
     imports.push('import { bindPrebuilt } from "go-content-mapper/runtime";');
   } else {
     const runtime = reference.kind === "asset" ? "#go-mapper/bundled" : reference.runtime;
@@ -130,7 +135,8 @@ export function prebuiltSource(
       imports.push(`const { path: binary, offset } = ${reference.expression};`);
     }
   }
-  const path = reference.kind === "relative" ? JSON.stringify(reference.path) : "binary";
+  const path = "path" in reference ? JSON.stringify(reference.path) : "binary";
+  const binary = reference.kind === "project" ? path : `new globalThis.URL(${path}, import.meta.url)`;
   const offset = reference.kind === "deferred" ? "offset" : String(reference.offset);
   const metadata: PrebuiltModule = {
     protocol: workerProtocol,
@@ -140,6 +146,6 @@ export function prebuiltSource(
   };
   return moduleSource(module, {
     imports: imports.join("\n"),
-    expression: `bindPrebuilt(new globalThis.URL(${path}, import.meta.url), ${JSON.stringify(metadata)}, ${offset}, ${JSON.stringify(defaults)})`,
+    expression: `bindPrebuilt(${binary}, ${JSON.stringify(metadata)}, ${offset}, ${JSON.stringify(defaults)})`,
   });
 }

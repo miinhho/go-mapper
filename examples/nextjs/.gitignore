@@ -1,2 +1,3 @@
 .next/
+.go-mapper/
 next-env.d.ts

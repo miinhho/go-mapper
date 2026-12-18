@@ -8,11 +8,17 @@ npm run setup:poc
 npm run dev
 ```
 
-`setup:poc` installs the branch's loader into the local copy of `go-content-mapper` 0.1.2, which supplies the native runtime for your platform. Run it again after reinstalling dependencies. Open the catalog, submit a product search, or request `/api/products?query=matcha`.
+`setup:poc` overlays the branch's adapter onto the local copy of `go-content-mapper` 0.1.2, which supplies the native runtime for your platform. Run it again after reinstalling dependencies. Open the catalog, submit a product search, or request `/api/products?query=matcha`.
 
 ```sh
 npm run build
 npm start
 ```
 
-The build script runs TypeScript with `--runExternalCode` before invoking Next.js. The production server still compiles workers from Go source and requires the original Go files and toolchain.
+The build script generates Next.js route types and runs TypeScript with `--runExternalCode` before invoking Next.js. The production build compiles a worker per imported Go package for the build platform and emits it with `mapper.node` under `.go-mapper/turbopack`. The server uses these files from its working directory and only needs Node.js at runtime.
+
+For `next start`, deploy `.next`, `.go-mapper/turbopack`, `package.json`, `next.config.mjs`, and the installed runtime dependencies. Start the server from that deployment directory.
+
+For a standalone deployment, build with `NEXT_STANDALONE=1 npm run build`. The example's staging script copies the Go assets and Next.js static assets into `.next/standalone`. Deploy that directory and run `node server.js` from it. Use the same operating system and architecture as the build.
+
+Rebuilds can leave old workers in `.go-mapper/turbopack`. Remove that generated directory before a release build to avoid deploying unused workers.

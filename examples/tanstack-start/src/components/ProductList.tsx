@@ -1,8 +1,7 @@
-import type { FromGo } from "go-content-mapper/types";
 import type { Product } from "../products.go";
 
 interface ProductListProps {
-  products: FromGo<Product>[];
+  products: Product[];
 }
 
 export function ProductList({ products }: ProductListProps) {

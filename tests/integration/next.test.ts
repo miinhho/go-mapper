@@ -91,8 +91,9 @@ test("an installed mapper builds and deploys the live Go imports in a Next.js ap
     "next.config.mjs",
     `import { withGoMapper } from "go-content-mapper/next";
 import { fileURLToPath } from "node:url";
-import { readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { readFile, writeFile, readdir } from "node:fs/promises";
+import { realpathSync } from "node:fs";
+import { dirname, join } from "node:path";
 export default withGoMapper(async (phase, { defaultConfig }) => {
   await readFile(new URL("./package.json", import.meta.url));
   return {
@@ -105,6 +106,15 @@ export default withGoMapper(async (phase, { defaultConfig }) => {
     compiler: {
       async runAfterProductionCompile({ projectDir }) {
         await writeFile(join(projectDir, "hook-phase.txt"), phase);
+        const root = process.env.GO_MAPPER_NEXT_BUILD;
+        const {build, isolate} = JSON.parse(await readFile(join(root, "input.json")));
+        const files = await readdir(build.imports);
+        const rows = [];
+        for (const name of files) {
+          const {file} = JSON.parse(await readFile(join(build.imports, name)));
+          rows.push({key:name.slice(-13), file, native: realpathSync.native(dirname(file))});
+        }
+        await writeFile(join(projectDir, "diagnostic.json"), JSON.stringify({rows, isolate, native:isolate.map(p=>realpathSync.native(p))}));
         if (process.env.MAPPER_TEST_FAIL_HOOK) throw new Error("Intentional consumer hook failure");
       },
     },
@@ -246,7 +256,7 @@ export default async function Page() {
       await readFile(join(moved, goAssets, manifest), "utf8"),
     );
     const workers = new Set(Object.values(bindings).map(({ file }) => file));
-    expect(workers.size).toBe(name === "isolated" ? 2 : 1);
+    expect(workers.size, (await read("diagnostic.json")) + JSON.stringify(bindings)).toBe(name === "isolated" ? 2 : 1);
     expect(names.sort()).toEqual([".go-mapper-build", manifest, "mapper.node", ...workers].sort());
 
     // A standalone server has to work with the Go files unavailable even at their build path.

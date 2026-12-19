@@ -1,14 +1,14 @@
 import type { RuntimeRevision } from "../../compiler/analyze.js";
 import { createDevelopmentSession } from "../../development/session.js";
-import type { WorkerDefaults } from "../../settings.js";
+import { projectSettings } from "../../project/settings.js";
 
 const sessions = new Map<string, ReturnType<typeof createDevelopmentSession>>();
 
-export function binding(id: string, defaults: WorkerDefaults) {
+export function binding(id: string, root: string) {
   return (revision: RuntimeRevision) => {
     let session = sessions.get(id);
     if (!session) {
-      session = createDevelopmentSession({ defaults: () => defaults });
+      session = createDevelopmentSession({ defaults: () => projectSettings(root).worker });
       sessions.set(id, session);
     }
     return session.bind(revision);

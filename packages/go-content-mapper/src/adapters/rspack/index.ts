@@ -1,7 +1,7 @@
 import type { RspackPluginInstance } from "@rspack/core";
 import { randomUUID } from "node:crypto";
 import { chmod, readFile } from "node:fs/promises";
-import { join, posix } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { BundleRevision } from "../../compiler/analyze.js";
 import { nativeDirectory } from "../../platform/platform.js";
@@ -16,24 +16,16 @@ export { closeWorkers } from "./development.js";
 const name = "go-content-mapper";
 const manifest = "go/manifest.json";
 
-interface PluginOptions {
-  /** Path from the production server's working directory to the Rspack output. */
-  outputDirectory?: string;
-}
-
 /** Compile Go imports in a Node.js server bundle. */
-export function goModulePlugin({ outputDirectory }: PluginOptions = {}): RspackPluginInstance {
+export function goModulePlugin(): RspackPluginInstance {
   return {
     apply(compiler) {
       const { target, mode, module } = compiler.options;
-      if (![target].flat().some((item) => item && /^node[\d.]*$/.test(item))) {
+      if (![target].flat().some((item) => item && /^(?:async-)?node[\d.]*$/.test(item))) {
         return;
       }
       const session = mode === "development" ? randomUUID() : undefined;
-      const options: Options = {
-        session,
-        manifest: outputDirectory === undefined ? undefined : posix.join(outputDirectory, manifest),
-      };
+      const options: Options = { session };
       const loader = fileURLToPath(new URL("./loader.js", import.meta.url));
       module.rules.push({ test: /\.go$/, type: "javascript/auto", use: [{ loader, options }] });
       if (session) {
@@ -70,6 +62,9 @@ export function goModulePlugin({ outputDirectory }: PluginOptions = {}): RspackP
             compilation.emitAsset(file, new compiler.rspack.sources.RawSource(bytes));
           }
           for (const [key, revision] of imports) {
+            if (!revision.module.names.length) {
+              continue;
+            }
             const { id, offset } = plan.binding(revision.file);
             const { fileName, contents } = await plan.artifact(id);
             const path = "go/" + fileName;
@@ -78,6 +73,9 @@ export function goModulePlugin({ outputDirectory }: PluginOptions = {}): RspackP
               executables.add(path);
             }
             bindings[key] = { file: fileName, offset };
+          }
+          if (!executables.size) {
+            return;
           }
           emit("go/mapper.node", await readFile(join(nativeDirectory(), "mapper.node")));
           emit(manifest, JSON.stringify(bindings));

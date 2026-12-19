@@ -8,6 +8,7 @@ import { openClient, type NativeClient } from "../../../packages/go-content-mapp
 import { nativeDirectory } from "../../../packages/go-content-mapper/dist/platform/platform.js";
 import { invokeWorker, protobufClient } from "../../../packages/go-content-mapper/dist/runtime/client.js";
 import * as control from "../../../packages/go-content-mapper/dist/runtime/worker-control.js";
+import { workerAssets } from "../../../packages/go-content-mapper/dist/runtime/worker-assets.js";
 import { startWorker } from "../../../packages/go-content-mapper/dist/runtime/worker-process.js";
 import { expect, test, vi } from "vitest";
 import { goProject, waitUntil } from "../../support/go-project.js";
@@ -116,7 +117,7 @@ test("native replies remain readable after cancellation and session teardown", a
   try {
     let client!: NativeClient;
     const session = await startWorker(
-      artifact.binary,
+      workerAssets(artifact.binary),
       (native) => {
         client = native;
         return protobufClient(module, native);
@@ -173,7 +174,7 @@ func Total() int32 { return calls.Load() }
   try {
     let client!: NativeClient;
     const session = await startWorker(
-      artifact.binary,
+      workerAssets(artifact.binary),
       (native) => {
         client = native;
         return protobufClient(revision.module, native);
@@ -239,13 +240,12 @@ func AwaitWait() error {
     // Release the sole client slot after the handshake. Keep the child alive
     // while a worker thread takes ownership of the listener and then exits.
     const session = await startWorker(
-      artifact.binary,
+      workerAssets(artifact.binary),
       (client) => {
         client.close();
         return protobufClient(revision.module, client);
       },
       () => {},
-      undefined,
       { concurrency },
     );
     try {

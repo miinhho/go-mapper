@@ -6,6 +6,7 @@ import type { WorkerDefaults } from "../settings.js";
 import { compileSignature } from "../types/compile.js";
 import { invokeWorker, protobufClient, type WorkerClient, type WorkerSession } from "./client.js";
 import { subscription, type Observer } from "./subscription.js";
+import { workerAssets } from "./worker-assets.js";
 import { startWorker } from "./worker-process.js";
 import type { NativeClient } from "../platform/binding.js";
 
@@ -59,7 +60,7 @@ function lifecycle(getBinary: Binary, connect: ClientFactory, native?: string, d
     const launch = async () => {
       const binary = await withAbort(signal, getBinary);
       signal.throwIfAborted();
-      return startWorker(binary, connect, forget, native, defaults, signal);
+      return startWorker(workerAssets(binary, native), connect, forget, defaults, signal);
     };
 
     // Calls arriving during shutdown share the same queued launch.

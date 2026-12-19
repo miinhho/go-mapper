@@ -90,7 +90,7 @@ test("concurrent starts share a generation until it exits or the group is closed
           },
         };
       });
-      const worker = createWorkerGroup(() => "worker");
+      const worker = createWorkerGroup(() => "worker", "native");
       let generation = 0;
       let live = false;
       for (const step of steps) {

@@ -45,7 +45,7 @@ dependencies enabled so npm can install the native package for your platform.
 
 ```sh
 npm install go-content-mapper
-npm install -D typescript@7.1.1-rc @types/node@24
+npm install -D typescript@~7.1.2 @types/node@24
 ```
 
 Add `contentMappers` alongside `compilerOptions` in the TypeScript config

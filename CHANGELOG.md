@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.3] - Unreleased
+
+### Upgrading from TypeScript 7.1.1-rc
+
+Remove any npm override you added to force the release candidate, then run
+`npm install go-content-mapper@0.1.3 typescript@~7.1.2` to upgrade both packages together.
+
 ## [0.1.2] - 2026-12-18
 
 ### Fixed

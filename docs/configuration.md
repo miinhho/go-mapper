@@ -28,6 +28,7 @@ mapper settings can therefore leave you with the built-in defaults.
 | Next.js, development or build          | Next.js app directory                                                                                                                  |
 | `go-mapper build`                      | Directory containing the selected tsconfig                                                                                             |
 | esbuild plugin                         | Directory containing the explicit `tsconfig`, otherwise esbuild's working directory (`absWorkingDir` or the process working directory) |
+| Rspack and Rsbuild                     | Rspack compiler context                                                                                                                |
 
 After changing `package.json`, restart the [development process](development.md).
 Production builds include the settings in the output. [Rebuild and redeploy](deployment.md)

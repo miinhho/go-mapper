@@ -24,6 +24,9 @@ write the output to `dist/`.
 - [esbuild](integrations/esbuild.md): send `dist/` and run `node dist/main.mjs`.
   The example bundles the JavaScript dependencies. If you exclude any from
   your bundle, install those packages on the server too.
+- [Rspack or Rsbuild](integrations/rspack.md#deploy-the-node-server): copy
+  the complete production output including `go/`. Install any dependencies
+  excluded from the bundle and run the server entry with Node.
 - [Vite SSR](integrations/vite.md#build-and-deploy-both-entries): serve
   `dist/client/` as static assets. Deploy all of `dist/server/` with your
   Node server and its production dependencies, including `go-content-mapper`.

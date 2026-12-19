@@ -1,0 +1,20 @@
+{
+  "name": "go-mapper-rspack",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev:rspack": "rspack --mode development --watch",
+    "dev:rsbuild": "rsbuild build --mode development --watch",
+    "check": "tsc --noEmit --runExternalCode",
+    "build:rspack": "npm run check && rspack --mode production",
+    "build:rsbuild": "npm run check && rsbuild build --mode production",
+    "start": "node dist/server.cjs"
+  },
+  "devDependencies": {
+    "@rsbuild/core": "2.3.10",
+    "@rspack/cli": "2.3.7",
+    "@rspack/core": "2.3.7",
+    "@types/node": "^24",
+    "typescript": "~7.1.2"
+  }
+}

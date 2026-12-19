@@ -38,6 +38,8 @@ need a framework plugin.
 
 [![Vite](https://img.shields.io/badge/Vite-242938?logo=vite&logoColor=BE99FF)](docs/integrations/vite.md)
 [![esbuild](https://img.shields.io/badge/esbuild-242938?logo=esbuild&logoColor=FFCF00)](docs/integrations/esbuild.md)
+[![Rspack](https://img.shields.io/badge/Rspack-242938)](docs/integrations/rspack.md)
+[![Rsbuild](https://img.shields.io/badge/Rsbuild-242938)](docs/integrations/rspack.md)
 [![Turbopack (Next.js)](https://img.shields.io/badge/Turbopack%20%28Next.js%29-242938?logo=turbopack&logoColor=FF648A)](docs/integrations/next.md)
 
 ## 🚀 Try it
@@ -108,6 +110,7 @@ bundle, or build both the page and server with Vite SSR.
 | -------------------------------------------------------------------------------- | ----------------------------------------------- | -------------------------------------- |
 | [TypeScript](docs/integrations/typescript.md) or [SWC](docs/integrations/swc.md) | Run `go-mapper build` after emitting JavaScript | Preload `go-content-mapper/prebuilt`   |
 | [esbuild](docs/integrations/esbuild.md)                                          | The esbuild plugin                              | Run the bundle directly                |
+| [Rspack or Rsbuild](docs/integrations/rspack.md)                                 | The Rspack plugin in production mode            | Run the bundle directly                |
 | [Vite SSR](docs/integrations/vite.md#build-and-deploy-both-entries)              | The Vite plugin during the server build         | Run your Node server                   |
 | [Next.js App Router](docs/integrations/next.md)                                  | Run `go-mapper next build`                      | `next start` or standalone `server.js` |
 | [Nuxt and Nitro](docs/integrations/nuxt.md)                                      | The Nuxt module during `nuxt build`             | `node .output/server/index.mjs`        |

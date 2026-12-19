@@ -73,7 +73,8 @@ export default defineConfig({
 ```
 
 Run `npx rsbuild build --mode development --watch` while editing.
-Build for deployment with `npx rsbuild build`.
+Build for deployment with `npx rsbuild build --mode production` so the plugin
+packages the workers even if `NODE_ENV` is set to `development`.
 
 ## Run the development bundle
 

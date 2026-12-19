@@ -7,7 +7,7 @@
     "dev:rsbuild": "rsbuild build --mode development --watch",
     "check": "tsc --noEmit --runExternalCode",
     "build:rspack": "npm run check && rspack --mode production",
-    "build:rsbuild": "npm run check && rsbuild build",
+    "build:rsbuild": "npm run check && rsbuild build --mode production",
     "start": "node dist/server.cjs"
   },
   "devDependencies": {

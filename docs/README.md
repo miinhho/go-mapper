@@ -8,6 +8,7 @@
 - [Bundle a Node server with Rspack or Rsbuild](integrations/rspack.md)
 - [Use Go in a Vite SSR app without importing it in the browser](integrations/vite.md)
 - [Call Go from Next.js Server Components, Server Actions and Route Handlers](integrations/next.md)
+- [Call Go from Electron with electron-vite, Vite or esbuild](integrations/electron.md)
 - [Know when to reload a module or restart your server](development.md)
 - [Pass values, handle errors and stream results](types.md)
 

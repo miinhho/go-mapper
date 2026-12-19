@@ -1,0 +1,23 @@
+{
+  "name": "go-mapper-electron",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsc --runExternalCode && tsc -p src/renderer",
+    "build": "node build.ts",
+    "dev": "node build.ts --dev && electron dist",
+    "package": "node build.ts --packaged && electron-packager dist Tickets --electron-version=45.8.2 --asar.unpack-dir=go --out=out --overwrite"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "@types/node": "^24",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "electron": "45.8.2",
+    "esbuild": "0.28.2",
+    "go-content-mapper": "0.2.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "~7.1.2"
+  }
+}

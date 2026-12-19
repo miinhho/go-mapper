@@ -1,0 +1,11 @@
+{
+  "compilerOptions": {
+    "module": "Preserve",
+    "target": "ES2024",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noEmit": true,
+    "types": []
+  },
+  "include": ["*.tsx", "*.d.ts"]
+}

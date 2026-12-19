@@ -1,44 +1,28 @@
-# Import Go in Node.js with Rspack or Rsbuild
+# Import Go in a Node.js server with Rspack or Rsbuild
 
-Use `goModulePlugin()` in the Node build that serves your requests. Keep
-Go imports out of browser entries and shared modules. The
-[shipping example](../../examples/rspack/) builds the same TypeScript
-server with Rspack 2.3.7 or Rsbuild 2.3.10.
+**Available in the next release.**
 
-## Install the plugin
+Use the same Rspack plugin with either builder. Import Go from server
+code and keep it out of modules shared with the browser. To try both
+builders on the same app, run the [shipping example](../../examples/rspack/).
 
-For a new project, start with the [development toolchain](../getting-started.md)
-and a Go module. When using an existing TypeScript project, add
-[`contentMappers`](../getting-started.md#add-the-mapper-to-your-project)
-to the TypeScript config that includes your server.
+## Add the plugin to your server build
 
-The published 0.2.0 package doesn't include `go-content-mapper/rspack`.
-Use a checkout with the plugin. Build the archives on the same OS and
-CPU architecture as the machine running Rspack or Rsbuild. Follow the
-[Linux setup](../../CONTRIBUTING.md#build-from-a-linux-checkout) for
-Bazelisk and Go 1.27, or see the [Windows toolchain](../../.github/actions/windows-toolchain/action.yml).
-From the checkout root, run:
+In a Node project with a [Go module and development toolchain](../getting-started.md),
+install the mapper with optional dependencies enabled.
 
 ```sh
-export GOROOT="$(go env GOROOT)"
-bazel build -c opt //:packages
+npm install -D go-content-mapper
 ```
 
-In PowerShell, use `$env:GOROOT = go env GOROOT` instead of `export`.
-From your Node project, install both archives from the same build.
-Replace `/path/to/go-mapper` with the checkout path.
+Add [`contentMappers`](../getting-started.md#add-the-mapper-to-your-project)
+to the TypeScript config that includes your server. Then choose your builder.
 
-```sh
-npm install -D /path/to/go-mapper/bazel-bin/tools/release/mapper.tgz /path/to/go-mapper/bazel-bin/tools/release/platform.tgz
-```
+### Rspack
 
-If you copied the example, [run its scripts](../../examples/rspack/README.md#run-the-server).
-Otherwise, choose the configuration for your builder.
-
-## Rspack
-
-In [rspack.config.ts](../../examples/rspack/rspack.config.ts), set
-`target: "node"` and add the plugin alongside your TypeScript loader.
+In [rspack.config.ts](../../examples/rspack/rspack.config.ts), set the
+Node target and add `goModulePlugin()` to your existing plugins. Keep
+your TypeScript loader and entry settings.
 
 ```ts
 import { goModulePlugin } from "go-content-mapper/rspack";
@@ -46,17 +30,13 @@ import { goModulePlugin } from "go-content-mapper/rspack";
 export default {
   target: "node",
   plugins: [goModulePlugin()],
-  // Keep your entry, output and loader rules.
 };
 ```
 
-Run `npx rspack --mode development --watch` during development.
-Build for deployment with `npx rspack --mode production`.
+### Rsbuild
 
-## Rsbuild
-
-Set the Node target and add the same plugin through `tools.rspack` in
-[rsbuild.config.ts](../../examples/rspack/rsbuild.config.ts).
+In [rsbuild.config.ts](../../examples/rspack/rsbuild.config.ts), set the
+Node target and add the plugin through `tools.rspack`.
 
 ```ts
 import { defineConfig } from "@rsbuild/core";
@@ -72,32 +52,37 @@ export default defineConfig({
 });
 ```
 
-Run `npx rsbuild build --mode development --watch` while editing.
-Build for deployment with `npx rsbuild build --mode production` so the plugin
-packages the workers even if `NODE_ENV` is set to `development`.
-
 ## Run the development bundle
 
-Start Node in another terminal after the first build. In the example,
-run `node dist/server.cjs`. Edit a Go function or its dependencies,
-wait for the rebuild and send another request. Restart Node after changing
-TypeScript, Go signatures or exported constants used by TypeScript.
+Start the watcher for your builder.
 
-On shutdown, stop accepting requests and let Node exit naturally. The
-[example](../../examples/rspack/src/server.ts) closes its HTTP server on
-SIGINT and SIGTERM. Calling `process.exit()` skips cleanup of temporary
-worker executables.
+| Builder | Command                                        |
+| ------- | ---------------------------------------------- |
+| Rspack  | `npx rspack --mode development --watch`        |
+| Rsbuild | `npx rsbuild build --mode development --watch` |
+
+After the first build, run the server bundle in another terminal. The
+example uses `node dist/server.cjs`. Edit a Go function or its dependencies,
+wait for the rebuild and send another request. Restart Node when you
+change TypeScript, Go signatures or exported constants used by TypeScript.
+
+To let the mapper clean up temporary workers, [close the HTTP server](../../examples/rspack/src/server.ts)
+on SIGINT and SIGTERM and let Node exit naturally.
 
 ## Deploy the Node server
 
-Stop the watcher and build in production mode on the
-[target platform](../deployment.md). Start with an empty output directory
-so you don't ship workers from earlier builds. The example clears
-`dist/` before writing each build.
+Stop the watcher. Build on the [target platform](../deployment.md) with
+a clean output directory. Select production mode explicitly so the build
+includes Go workers even when `NODE_ENV` is set to `development`.
 
-Copy the entire output directory, keeping the executable permissions
-and the `go/` directory with its manifest, workers and `mapper.node`.
-Keep these files private. Start the example with `node dist/server.cjs`.
-It runs without Go, the project sources or an installed mapper package.
-If your build leaves other Node dependencies external, install them on
-the server too.
+| Builder | Command                               |
+| ------- | ------------------------------------- |
+| Rspack  | `npx rspack --mode production`        |
+| Rsbuild | `npx rsbuild build --mode production` |
+
+Copy the entire output directory, preserving execute permissions on the
+workers. Keep `go/` and its manifest, workers and `mapper.node` private.
+Install any Node dependencies you excluded from the bundle.
+
+Start the server with Node. The example runs with `node dist/server.cjs`
+without Go, the original sources or an installed mapper package.

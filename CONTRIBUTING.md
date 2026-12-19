@@ -107,6 +107,19 @@ Run `bazel test //:unit //internal/...` for all unit tests. The recursive
 pattern picks up new Go test packages in both the root module and the
 worker module under `internal/runtime`.
 
+To run a subset of the TypeScript tests, pass a directory or file to Vitest
+with `--test_arg`. Repeat the flag to select several paths in one run.
+
+```sh
+bazel test //tests:unit --test_arg=tests/core/
+bazel test -c opt //:integration --test_arg=tests/adapters/next/
+bazel test -c opt //:integration --test_arg=tests/adapters/vite/ --test_arg=tests/adapters/esbuild/
+```
+
+Use `tests/core/` for mapper behavior, `tests/adapters/` for individual
+integrations, `tests/cli/` for command-line builds and `tests/compatibility/`
+for behavior shared across execution modes and tools.
+
 For changes to shared state, also run the Go race detector.
 
 ```sh
@@ -207,7 +220,7 @@ bazel run -c opt //:gremlins -- unleash ./internal/runtime/ipc \
 
 - Link the issue and describe how a caller can observe the change.
 - For type changes, cover the Go signature, inferred TypeScript type and runtime
-  conversion. Add Vitest type cases under `tests/types` and exercise the worker
+  conversion. Add Vitest type cases under `tests/core/types` and exercise the worker
   with a real import when behavior crosses the process boundary.
 - For performance changes, report the workload and [benchmark results](docs/benchmarks.md).
 - Record the checks you ran and any platform or packaging limitations in the

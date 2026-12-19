@@ -18,23 +18,26 @@ js_library(
 
 js_library(
     name = "unit_sources",
-    srcs = glob(["unit/**"]),
+    srcs = glob(["**/unit/**"]),
 )
 
 js_library(
     name = "type_sources",
-    srcs = glob(["types/**"], exclude = ["types/*.go"]),
+    srcs = glob(["core/types/**"], exclude = ["core/types/*.go"]),
 )
 
 # The compiler integration suite analyzes the same Go package as the type tests.
 js_library(
     name = "type_fixtures",
-    srcs = glob(["types/*.go"]),
+    srcs = glob(["core/types/*.go"]),
 )
 
 js_library(
     name = "integration_sources",
-    srcs = glob(["integration/**"]),
+    srcs = glob(
+        ["core/integration/**", "adapters/**", "cli/**", "compatibility/**"],
+        exclude = ["**/unit/**"],
+    ),
 )
 
 js_library(
@@ -78,7 +81,7 @@ _ADDON = "//native/bindings/node:mapper"
 ) for name, args, sources in [
     (
         "unit",
-        ["tests/unit"],
+        ["--config", "vitest.unit.config.ts"],
         _UNIT,
     ),
     (
@@ -88,7 +91,7 @@ _ADDON = "//native/bindings/node:mapper"
     ),
     (
         "integration",
-        ["--config", "vitest.e2e.config.ts", "tests/integration/"],
+        ["--config", "vitest.e2e.config.ts"],
         [":integration_sources", ":type_fixtures", _ADDON, "//:next_example_manifest"],
     ),
 ]]

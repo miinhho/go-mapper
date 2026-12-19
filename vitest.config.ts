@@ -10,8 +10,8 @@ export default defineConfig({
     include: ["tests/**/*.test.ts"],
     typecheck: {
       checker: "./tools/typecheck.ts",
-      tsconfig: "tests/types/tsconfig.json",
-      include: ["tests/types/**/*.test-d.ts"],
+      tsconfig: "tests/core/types/tsconfig.json",
+      include: ["tests/core/types/**/*.test-d.ts"],
     },
     testTimeout: 120_000,
     fileParallelism: false,

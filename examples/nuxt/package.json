@@ -1,0 +1,20 @@
+{
+  "name": "go-mapper-nuxt",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "nuxt dev",
+    "check": "nuxt prepare && tsc -p .nuxt/tsconfig.server.json --noEmit --runExternalCode",
+    "build": "npm run check && nuxt build --preset node-server",
+    "start": "node .output/server/index.mjs"
+  },
+  "dependencies": {
+    "go-content-mapper": "file:../../bazel-bin/packages/go-content-mapper/pkg",
+    "nuxt": "4.7.1",
+    "vue": "^3.5.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "typescript": "~7.1.2"
+  }
+}

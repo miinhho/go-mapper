@@ -7,7 +7,8 @@ import { node, npm, tar } from "./support/process.ts";
 const layer = process.argv[2];
 await using work = await mkdtempDisposable(join(tmpdir(), "mapper-install-"));
 const next = layer === "next_consumer";
-const directory = next ? join(work.path, "app") : resolve("tests/installed", layer);
+const nuxt = layer === "nuxt_consumer";
+const directory = next || nuxt ? join(work.path, "app") : resolve("tests/installed", layer);
 const manifest = join(directory, "package.json");
 const cache = join(work.path, "cache");
 const flags = ["install", "--ignore-scripts", "--no-audit", "--no-fund", "--cache", cache];
@@ -28,6 +29,9 @@ if (layer === "production") {
   ).trim();
   await writeFile(manifest, JSON.stringify({ name: "fixture", private: true, type: "module" }));
   flags.push("--omit=dev", "./" + archive);
+} else if (nuxt) {
+  execFileSync(tar, ["-xf", resolve("tests/installed/consumer.tar"), "-C", directory]);
+  flags.push("--save-dev", "nuxt@4.7.1");
 } else {
   const base = next ? "consumer" : "production";
   execFileSync(tar, ["-xf", resolve("tests/installed", base + ".tar"), "-C", directory]);

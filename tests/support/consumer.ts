@@ -7,14 +7,14 @@ import { pathToFileURL } from "node:url";
 import { expect, onTestFinished } from "vitest";
 import { npm, root, runNode, tar } from "./process.js";
 
-type Consumer = "consumer" | "next_consumer" | "isolated";
+type Consumer = "consumer" | "next_consumer" | "nuxt_consumer" | "isolated";
 
 export async function useInstallation(directory: string, name: Consumer | "production") {
   await mkdir(directory, { recursive: true });
   // Turbopack resolves dependencies inside its project root. Permission tests
   // also need a private installation so chmod cannot affect other projects.
-  if (name === "isolated" || name === "next_consumer") {
-    const archive = name === "isolated" ? "consumer.tar" : "next_consumer.tar";
+  if (name === "isolated" || name === "next_consumer" || name === "nuxt_consumer") {
+    const archive = name === "isolated" ? "consumer.tar" : name + ".tar";
     execFileSync(tar, ["-xf", join(root, "tests/installed", archive), "-C", directory]);
     return;
   }

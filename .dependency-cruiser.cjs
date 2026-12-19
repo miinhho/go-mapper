@@ -66,6 +66,13 @@ module.exports = {
       },
     },
     boundary("adapters/esbuild", ["digest", "platform/", "project/", "worker-build/"], ["esbuild"]),
+    boundary("adapters/nuxt-runtime", ["compiler/analyze", "development/", "project/"]),
+    boundary("adapters/server-bundle", ["binding/", "compiler/", "platform/", "project/", "worker-build/"]),
+    boundary(
+      "adapters/nuxt",
+      ["binding/module-source", "compiler/analyze", "adapters/server-bundle"],
+      ["vite", "rollup"],
+    ),
     boundary("adapters/turbopack-loader", [
       "adapters/next/assets",
       "adapters/next/production",
@@ -92,7 +99,7 @@ module.exports = {
     ),
     boundary(
       "adapters/vite/",
-      ["binding/", "compiler/", "development/", "digest", "platform/", "project/", "worker-build/"],
+      ["adapters/server-bundle", "binding/", "compiler/analyze", "development/", "project/"],
       ["vite"],
     ),
     boundary("bundle/", ["adapters/esbuild", "publication/"], ["esbuild"]),

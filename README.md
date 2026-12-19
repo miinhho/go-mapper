@@ -78,7 +78,8 @@ Try [Next.js App Router](examples/nextjs/), [TanStack Start](examples/tanstack-s
 [React Router Framework Mode](examples/react-router/) to render Go data
 in React and search it from the browser.
 The [SvelteKit example](examples/sveltekit/) uses a server load function
-to filter the menu by URL query.
+to filter the menu by URL query. The [Nuxt example](examples/nuxt/)
+uses `useFetch` to call a Nitro route during SSR and from the browser.
 
 For production, start with `tsc` if you don't already have a build tool.
 Keep SWC if it emits your JavaScript, use esbuild for a standalone Node
@@ -90,6 +91,7 @@ bundle, or build both the page and server with Vite SSR.
 | [esbuild](docs/integrations/esbuild.md)                                          | The esbuild plugin                              | Run the bundle directly                |
 | [Vite SSR](docs/integrations/vite.md#build-and-deploy-both-entries)              | The Vite plugin during the server build         | Run your Node server                   |
 | [Next.js App Router](docs/integrations/next.md)                                  | Run `go-mapper next build`                      | `next start` or standalone `server.js` |
+| [Nuxt and Nitro](docs/integrations/nuxt.md)                                      | The Nuxt module during `nuxt build`             | `node .output/server/index.mjs`        |
 
 See [what to deploy](docs/deployment.md) for the files and dependencies
 each path needs.

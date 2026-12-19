@@ -21,7 +21,7 @@ package uses ESM (`"type": "module"` in `package.json`). If you don't have
 
 ```sh
 npm install go-content-mapper
-npm install -D typescript@7.1.1-rc @types/node@24
+npm install -D typescript@~7.1.2 @types/node@24
 ```
 
 Keep optional dependencies enabled. npm uses them to install the Go

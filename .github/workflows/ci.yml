@@ -97,7 +97,14 @@ jobs:
               --test_env=npm_config_cache="$RUNNER_TEMP/worker-cache/npm"
               //:integration //:verify
           - name: Go race detector
-            targets: --@rules_go//go/config:race //internal/runtime/binding:binding_test //internal/runtime/codec:codec_test //internal/runtimecheck:codec_test //internal/runtime/worker:worker_test
+            targets: >-
+              --@rules_go//go/config:race
+              //internal/analyzer:analyzer_test
+              //internal/runtime/binding:binding_test
+              //internal/runtime/codec:codec_test
+              //internal/runtime/ipc:ipc_test
+              //internal/runtimecheck:codec_test
+              //internal/runtime/worker:worker_test
     steps:
       - name: Check out sources
         uses: actions/checkout@v6

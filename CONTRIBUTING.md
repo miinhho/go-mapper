@@ -135,8 +135,10 @@ For changes to shared state, also run the Go race detector.
 
 ```sh
 bazel test --@rules_go//go/config:race \
+  //internal/analyzer:analyzer_test \
   //internal/runtime/binding:binding_test \
   //internal/runtime/codec:codec_test \
+  //internal/runtime/ipc:ipc_test \
   //internal/runtimecheck:codec_test \
   //internal/runtime/worker:worker_test
 ```

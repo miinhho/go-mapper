@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { openOutput, readAsset, type Asset } from "../../publication/assets.js";
 import { isWorkerFile } from "../../worker-build/filename.js";
 import { assetDirectory, goOutput, removePublicMarkers } from "./assets.js";
-import type { WorkerManifest } from "./runtime.js";
+import type { WorkerManifest } from "../manifest.js";
 import type { BuildOutput } from "./session.js";
 import { stageStandalone, standalonePaths } from "./standalone.js";
 

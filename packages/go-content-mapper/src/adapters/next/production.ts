@@ -7,7 +7,7 @@ import { digest } from "../../digest.js";
 import { nativeDirectory } from "../../platform/platform.js";
 import { moduleSource } from "../../binding/module-source.js";
 import type { Asset } from "../../publication/assets.js";
-import type { WorkerManifest } from "./runtime.js";
+import type { WorkerManifest } from "../manifest.js";
 import type { LoaderOptions } from "./session.js";
 import { prebuiltMetadata, WorkerBuild } from "../../worker-build/index.js";
 import { assetDirectory, markerSource, publishWorkers, readMarker } from "./assets.js";

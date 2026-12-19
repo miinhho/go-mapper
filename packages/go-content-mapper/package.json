@@ -29,7 +29,7 @@
     "./esbuild": "./dist/adapters/esbuild.js",
     "./next": "./dist/adapters/next/index.js",
     "./next/development": "./dist/adapters/next/development.js",
-    "./next/runtime": "./dist/adapters/next/runtime.js",
+    "./next/runtime": "./dist/adapters/manifest.js",
     "./nuxt": "./dist/adapters/nuxt.js",
     "./rspack": "./dist/adapters/rspack/index.js",
     "./vite": "./dist/adapters/vite/index.js"

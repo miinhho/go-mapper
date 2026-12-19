@@ -38,8 +38,8 @@ need a framework plugin.
 
 [![Vite](https://img.shields.io/badge/Vite-242938?logo=vite&logoColor=BE99FF)](docs/integrations/vite.md)
 [![esbuild](https://img.shields.io/badge/esbuild-242938?logo=esbuild&logoColor=FFCF00)](docs/integrations/esbuild.md)
-[![Rspack](https://img.shields.io/badge/Rspack-242938)](docs/integrations/rspack.md#rspack)
-[![Rsbuild](https://img.shields.io/badge/Rsbuild-242938)](docs/integrations/rspack.md#rsbuild)
+[![Rspack](https://img.shields.io/badge/Rspack-242938)](docs/integrations/rspack.md)
+[![Rsbuild](https://img.shields.io/badge/Rsbuild-242938)](docs/integrations/rspack.md)
 [![Turbopack (Next.js)](https://img.shields.io/badge/Turbopack%20%28Next.js%29-242938?logo=turbopack&logoColor=FF648A)](docs/integrations/next.md)
 
 ## 🚀 Try it

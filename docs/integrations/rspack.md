@@ -13,9 +13,20 @@ and a Go module. When using an existing TypeScript project, add
 to the TypeScript config that includes your server.
 
 The published 0.2.0 package doesn't include `go-content-mapper/rspack`.
-Use a checkout with the plugin and run `bazel build -c opt //:packages`
-at the repository root. From your Node project, install both archives
-from that build. Replace `/path/to/go-mapper` with the checkout path.
+Use a checkout with the plugin. Build the archives on the same OS and
+CPU architecture as the machine running Rspack or Rsbuild. Follow the
+[Linux setup](../../CONTRIBUTING.md#build-from-a-linux-checkout) for
+Bazelisk and Go 1.27, or see the [Windows toolchain](../../.github/actions/windows-toolchain/action.yml).
+From the checkout root, run:
+
+```sh
+export GOROOT="$(go env GOROOT)"
+bazel build -c opt //:packages
+```
+
+In PowerShell, use `$env:GOROOT = go env GOROOT` instead of `export`.
+From your Node project, install both archives from the same build.
+Replace `/path/to/go-mapper` with the checkout path.
 
 ```sh
 npm install -D /path/to/go-mapper/bazel-bin/tools/release/mapper.tgz /path/to/go-mapper/bazel-bin/tools/release/platform.tgz

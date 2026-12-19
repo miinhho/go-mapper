@@ -9,7 +9,7 @@
     "start": "node .output/server/index.mjs"
   },
   "dependencies": {
-    "go-content-mapper": "file:../../bazel-bin/packages/go-content-mapper/pkg",
+    "go-content-mapper": "^0.2.0",
     "nuxt": "4.7.1",
     "vue": "^3.5.0"
   },

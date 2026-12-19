@@ -11,7 +11,7 @@
   "dependencies": {
     "@react-router/node": "8.5.5",
     "@react-router/serve": "8.5.5",
-    "go-content-mapper": "^0.1.1",
+    "go-content-mapper": "^0.2.0",
     "isbot": "^5",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

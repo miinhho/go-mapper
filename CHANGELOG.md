@@ -1,11 +1,17 @@
 # Changelog
 
-## [0.1.3] - Unreleased
+## [0.2.0] - 2026-12-20
 
-### Upgrading from TypeScript 7.1.1-rc
+### Upgrading from 0.1.x
 
-Remove any npm override you added to force the release candidate, then run
-`npm install go-content-mapper@0.1.3 typescript@~7.1.2` to upgrade both packages together.
+TypeScript users need `~7.1.2`. Remove any npm override that pins
+`7.1.1-rc`, then run `npm install go-content-mapper@0.2.0 typescript@~7.1.2`
+and restart your editor's TypeScript server.
+
+### Added
+
+- Import Go in [Next.js App Router](docs/integrations/next.md) Server Components, Server Actions and Route Handlers with Turbopack. Use `go-mapper next build` for standard and standalone Node.js deployments.
+- Import Go in [Nuxt](docs/integrations/nuxt.md) server-only plugins and Nitro routes. The Nuxt module configures TypeScript for both and packages Go workers with the Node.js server.
 
 ## [0.1.2] - 2026-12-18
 
@@ -84,6 +90,7 @@ workers and generated bindings together. The worker protocol has changed.
 
 Initial beta with typed Go imports and native execution in Node.js.
 
+[0.2.0]: https://github.com/miinhho/go-mapper/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/miinhho/go-mapper/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/miinhho/go-mapper/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/miinhho/go-mapper/compare/v0.1.0-beta.2...v0.1.0

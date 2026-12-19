@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "fastify": "^5.12.10",
-    "go-content-mapper": "^0.1.1"
+    "go-content-mapper": "^0.2.0"
   },
   "devDependencies": {
     "@types/node": "^24",

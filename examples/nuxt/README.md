@@ -1,13 +1,12 @@
 # Search a Go catalog with Nuxt
 
-Use the [local build toolchain](../../CONTRIBUTING.md#build-from-a-linux-checkout).
-On Node.js 24, use 24.15.0 or later. From the repository root, build
-the mapper and install it into the example.
+Copy this directory into a new folder. Use Node.js 24.15.0 or later, Go 1.26
+or later and a [C compiler for cgo](../../docs/getting-started.md#install-a-c-compiler).
+Keep npm's optional dependencies enabled so the mapper can install its
+native package.
 
 ```sh
-bazel build //:pkg
-cd examples/nuxt
-npm install --install-links
+npm install
 npm run check
 npm run dev
 ```

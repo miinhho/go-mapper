@@ -124,6 +124,7 @@ expand_template(
     substitutions = {
         'src="docs/': 'src="https://raw.githubusercontent.com/miinhho/go-mapper/main/docs/',
         "](template/": "](https://github.com/miinhho/go-mapper/tree/main/template/",
+        "](examples/": "](https://github.com/miinhho/go-mapper/tree/main/examples/",
         "](docs/": "](https://github.com/miinhho/go-mapper/blob/main/docs/",
         "](CONTRIBUTING.md)": "](https://github.com/miinhho/go-mapper/blob/main/CONTRIBUTING.md)",
     },

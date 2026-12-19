@@ -31,8 +31,6 @@ console.log(message);
 [![Fastify](https://img.shields.io/badge/Fastify-242938?logo=fastify&logoColor=white)](examples/fastify/)
 [![Electron](https://img.shields.io/badge/Electron-242938?logo=electron&logoColor=9FEAF9)](examples/electron/)
 
-Already have an Electron app? [Configure your main build and package the Go worker](docs/integrations/electron.md).
-
 You can use other frameworks too. If you run Express or another ESM app
 directly in Node.js, follow the [Node.js guide](docs/node.md). You don't
 need a framework plugin.
@@ -109,7 +107,7 @@ For production, start with `tsc` if you don't already have a build tool.
 Keep SWC if it emits your JavaScript, use esbuild for a standalone Node
 bundle, or build both the page and server with Vite SSR.
 
-| Build with                                                                       | Who builds the Go workers?                      | How to start Node                      |
+| Build with                                                                       | Who builds the Go workers?                      | How to start your app                  |
 | -------------------------------------------------------------------------------- | ----------------------------------------------- | -------------------------------------- |
 | [TypeScript](docs/integrations/typescript.md) or [SWC](docs/integrations/swc.md) | Run `go-mapper build` after emitting JavaScript | Preload `go-content-mapper/prebuilt`   |
 | [esbuild](docs/integrations/esbuild.md)                                          | The esbuild plugin                              | Run the bundle directly                |
@@ -117,6 +115,7 @@ bundle, or build both the page and server with Vite SSR.
 | [Vite SSR](docs/integrations/vite.md#build-and-deploy-both-entries)              | The Vite plugin during the server build         | Run your Node server                   |
 | [Next.js App Router](docs/integrations/next.md)                                  | Run `go-mapper next build`                      | `next start` or standalone `server.js` |
 | [Nuxt and Nitro](docs/integrations/nuxt.md)                                      | The Nuxt module during `nuxt build`             | `node .output/server/index.mjs`        |
+| [Electron](docs/integrations/electron.md)                                        | The Vite or esbuild plugin for the main process | Launch the packaged app                |
 
 See [what to deploy](docs/deployment.md) for the files and dependencies
 each path needs.

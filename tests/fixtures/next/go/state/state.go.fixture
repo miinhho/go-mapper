@@ -1,0 +1,7 @@
+package state
+
+import "sync/atomic"
+
+var value atomic.Int32
+
+func Next() int32 { return value.Add(1) }

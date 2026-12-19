@@ -89,7 +89,7 @@ _ADDON = "//native/bindings/node:mapper"
     (
         "integration",
         ["--config", "vitest.e2e.config.ts", "tests/integration/"],
-        [":integration_sources", ":type_fixtures", _ADDON],
+        [":integration_sources", ":type_fixtures", _ADDON, "//:next_example_manifest"],
     ),
 ]]
 

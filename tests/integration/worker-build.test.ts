@@ -5,6 +5,23 @@ import { WorkerBuild, type LinkWorker } from "../../packages/go-content-mapper/d
 import { goProject } from "../support/go-project.js";
 import { runNode } from "../support/process.js";
 
+test.runIf(process.platform === "win32")("worker isolation matches Windows directory aliases", async () => {
+  const { directory, put } = await goProject();
+  await put("jobs/api.go", "package jobs\nfunc Run() {}\n");
+  const build = new WorkerBuild({ isolate: new Set([join(directory, "JOBS")]), worker: {} }, [
+    join(directory, "jobs/api.go"),
+    join(directory, "api.go"),
+  ]);
+  const ids = new Set<string>();
+  for (const name of ["jobs/api.go", "api.go"]) {
+    await build.module(join(directory, name), ({ id }) => {
+      ids.add(id);
+      return { kind: "relative", path: "./worker.exe" };
+    });
+  }
+  expect(ids.size).toBe(2);
+});
+
 test("bindings requested in reverse order route to the same compiled methods", async () => {
   const { directory, put } = await goProject();
   const files = ["left", "right"].map((name) => join(directory, name, "api.go"));

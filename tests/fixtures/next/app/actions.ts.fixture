@@ -1,0 +1,8 @@
+"use server";
+
+import { cookies } from "next/headers";
+import { Label } from "../go/api/api.go";
+
+export async function save() {
+  (await cookies()).set("mapper", (await Label()).replace(" ", "-"));
+}

@@ -5,6 +5,7 @@ import { analyzeBundle, checkRevision, type BundleRevision } from "../compiler/a
 import { moduleSource } from "../binding/module-source.js";
 import { buildGroup } from "../compiler/worker-build.js";
 import { executable } from "../compiler/workspace.js";
+import { workerFile } from "./filename.js";
 import { digest } from "../digest.js";
 import { workerProtocol, type PrebuiltModule } from "../contract.js";
 import type { WorkerDefaults } from "../settings.js";
@@ -22,15 +23,24 @@ interface Binding {
   offset: number;
 }
 
+// Windows loaders can expand an 8.3 path that Node preserved in the CLI's cwd.
+// Canonicalize only the grouping key; bindings still use the analyzer's source path.
+function packageKey(directory: string) {
+  return process.platform === "win32" ? realpathSync.native(directory) : directory;
+}
+
 export class WorkerBuild {
   private readonly bindings = new Map<string, Binding>();
   private readonly groups = new Map<string, BundleRevision[]>();
+  private readonly artifacts = new Map<string, Promise<{ fileName: string; contents: Uint8Array }>>();
 
   constructor(
     private readonly settings: { isolate: ReadonlySet<string>; worker: WorkerDefaults },
     inputs: Iterable<string | BundleRevision>,
   ) {
     const packages = new Map<string, Binding>();
+    const isolated =
+      process.platform === "win32" ? new Set(Array.from(settings.isolate, packageKey)) : settings.isolate;
     const counts = new Map<string, number>();
     // The Go dispatcher appends every method in package order, independent
     // of the order in which the bundler requests individual source files.
@@ -47,12 +57,12 @@ export class WorkerBuild {
     }
     for (const file of [...files].sort()) {
       const revision = collected.get(file) ?? analyzeBundle(file);
-      const directory = dirname(file);
+      const directory = packageKey(dirname(file));
       const previous = packages.get(directory);
       if (previous && previous.revision.stamp !== revision.stamp) {
         throw new Error("Go sources changed between imports of " + previous.revision.file + " and " + file);
       }
-      const id = settings.isolate.has(directory) ? digest(directory) : "app";
+      const id = isolated.has(directory) ? digest(directory) : "app";
       const offset = previous?.offset ?? counts.get(id) ?? 0;
       const binding = { revision, id, offset };
       this.bindings.set(file, binding);
@@ -93,6 +103,19 @@ export class WorkerBuild {
     return { contents, watchFiles, watchDirs: module.watchDirs };
   }
 
+  // File-based adapters share names and compile each group once. esbuild hashes its own assets.
+  artifact(id: string) {
+    let pending = this.artifacts.get(id);
+    if (!pending) {
+      pending = this.compile(id).then((contents) => ({
+        fileName: workerFile(contents),
+        contents,
+      }));
+      this.artifacts.set(id, pending);
+    }
+    return pending;
+  }
+
   async compile(id: string) {
     const group = this.groups.get(id);
     if (!group) {
@@ -130,16 +153,20 @@ export function prebuiltSource(
       imports.push(`const { path: binary, offset } = ${reference.expression};`);
     }
   }
-  const path = reference.kind === "relative" ? JSON.stringify(reference.path) : "binary";
-  const offset = reference.kind === "deferred" ? "offset" : String(reference.offset);
+  const path = "path" in reference ? JSON.stringify(reference.path) : "binary";
+  const offset = reference.kind === "deferred" ? "offset" : reference.offset;
+  return moduleSource(module, {
+    imports: imports.join("\n"),
+    expression: `bindPrebuilt(new globalThis.URL(${path}, import.meta.url), ${prebuiltMetadata(module)}, ${offset}, ${JSON.stringify(defaults)})`,
+  });
+}
+
+export function prebuiltMetadata(module: BundleRevision["module"]) {
   const metadata: PrebuiltModule = {
     protocol: workerProtocol,
     rules: module.rules,
     schema: module.schema,
     signatures: module.signatures.map(({ file: _file, ...signature }) => signature),
   };
-  return moduleSource(module, {
-    imports: imports.join("\n"),
-    expression: `bindPrebuilt(new globalThis.URL(${path}, import.meta.url), ${JSON.stringify(metadata)}, ${offset}, ${JSON.stringify(defaults)})`,
-  });
+  return JSON.stringify(metadata);
 }

@@ -28,6 +28,10 @@ write the output to `dist/`.
   `dist/client/` as static assets. Deploy all of `dist/server/` with your
   Node server and its production dependencies, including `go-content-mapper`.
   Start your server as usual, without a mapper preload.
+- [Next.js](integrations/next.md#build-and-deploy): build with `go-mapper next build`.
+  For `next start`, ship `.next/` and include `.go-mapper/turbopack/` if generated.
+  For standalone output, deploy the contents of `.next/standalone/`
+  and run `node server.js` from the deployed app directory.
 
 Before deploying, check whether your Go packages rely on separate copies of
 shared state. The development server runs one worker per Go package, but a

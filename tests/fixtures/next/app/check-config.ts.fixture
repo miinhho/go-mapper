@@ -1,0 +1,6 @@
+import type { NextConfig } from "next";
+import { withGoMapper } from "go-content-mapper/next";
+
+const config: NextConfig = { output: "standalone", turbopack: { rules: { "*.txt": { type: "text" } } } };
+const configured = withGoMapper(config);
+export const resolved: Promise<NextConfig> = configured("phase-development-server", { defaultConfig: config });

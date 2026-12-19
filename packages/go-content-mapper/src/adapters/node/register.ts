@@ -1,7 +1,7 @@
 import { registerHooks } from "node:module";
 import { fileURLToPath } from "node:url";
 import { analyzeRevision } from "../../compiler/analyze.js";
-import { moduleSource } from "../../binding/module-source.js";
+import { developmentSource } from "../../binding/module-source.js";
 import { pinConstants } from "./constants.js";
 
 const runtime = new URL("./binding.js", import.meta.url).href;
@@ -14,21 +14,11 @@ registerHooks({
     }
 
     const path = fileURLToPath(file);
-    const {
-      file: sourceFile,
-      stamp,
-      module: { names, constants, unsupported, stamp: _stamp, ...module },
-    } = analyzeRevision(path);
-    if (constants?.length && module.constantDigest) {
+    const { file: sourceFile, stamp, module } = analyzeRevision(path);
+    if (module.constants?.length && module.constantDigest) {
       pinConstants(sourceFile, module.constantDigest);
     }
-    const source = moduleSource(
-      { names, constants, unsupported },
-      {
-        imports: `import { bind } from ${JSON.stringify(runtime)};`,
-        expression: `bind(${JSON.stringify({ path, stamp, module })})`,
-      },
-    );
+    const source = developmentSource(module, { path }, stamp, runtime);
     return { format: "module", shortCircuit: true, source };
   },
 });

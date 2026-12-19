@@ -1,0 +1,23 @@
+{
+  "name": "go-mapper-nextjs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "check": "next typegen && tsc --noEmit --runExternalCode",
+    "build": "go-mapper next build",
+    "start": "next start"
+  },
+  "dependencies": {
+    "go-content-mapper": "file:../../bazel-bin/packages/go-content-mapper/pkg",
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "typescript": "7.1.1-rc"
+  }
+}

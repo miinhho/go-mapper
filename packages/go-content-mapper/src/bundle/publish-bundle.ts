@@ -1,5 +1,5 @@
-import { mkdir, readFile, realpath } from "node:fs/promises";
-import { existingFiles, publishAssets, verifyAssets, type Asset } from "../publication/assets.js";
+import { mkdir, realpath } from "node:fs/promises";
+import { type OutputFormat, publishAssets, type Asset } from "../publication/assets.js";
 import { basename, dirname, join, relative } from "node:path";
 import type { OutputFile } from "esbuild";
 
@@ -11,34 +11,14 @@ function isRuntimeAsset(name: string) {
   return workerAsset.test(name) || name === "mapper.node";
 }
 
-async function hasPreviousBundle(directory: string) {
-  const occupied = new Error(`Bundle output contains files Go Content Mapper does not manage: ${directory}`);
-  const files = await existingFiles(directory, occupied);
-  if (!files) {
-    return false;
-  }
-  if (!files.length) {
-    return true;
-  }
-  if (!files.includes("app.mjs") || !files.includes(marker)) {
-    throw occupied;
-  }
-
-  const assets = files.filter((name) => name !== "app.mjs" && name !== marker);
-  const text = await readFile(join(directory, marker), "utf8");
-  let manifest: { format?: unknown; hashes?: unknown } | null;
-  try {
-    manifest = JSON.parse(text);
-  } catch (error) {
-    throw new Error(occupied.message, { cause: error });
-  }
-  if (manifest?.format !== bundleFormat || !assets.every(isRuntimeAsset)) {
-    throw occupied;
-  }
-
-  await verifyAssets(directory, ["app.mjs", ...assets], manifest.hashes, occupied);
-  return true;
-}
+const output: OutputFormat = {
+  marker,
+  format: bundleFormat,
+  allowEmpty: true,
+  occupied: (directory) => "Bundle output contains files Go Content Mapper does not manage: " + directory,
+  valid: (names) =>
+    names.includes("app.mjs") && names.every((name) => name === "app.mjs" || isRuntimeAsset(name)),
+};
 
 export async function publishBundle(outDir: string, files: readonly OutputFile[]) {
   if (outDir === dirname(outDir)) {
@@ -64,9 +44,7 @@ export async function publishBundle(outDir: string, files: readonly OutputFile[]
     {
       destination,
       lock: destination + ".go-mapper-lock",
-      marker,
-      format: bundleFormat,
-      hasPrevious: hasPreviousBundle,
+      ...output,
     },
     outputs,
   );

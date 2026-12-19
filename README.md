@@ -74,7 +74,7 @@ or [import Go in Vite SSR](docs/integrations/vite.md). Both build Go
 workers on demand. Use `npx tsc --noEmit --runExternalCode` to check types
 without running the app.
 
-Try [TanStack Start](examples/tanstack-start/) or
+Try [Next.js App Router](examples/nextjs/), [TanStack Start](examples/tanstack-start/) or
 [React Router Framework Mode](examples/react-router/) to render Go data
 in React and search it from the browser.
 The [SvelteKit example](examples/sveltekit/) uses a server load function
@@ -84,11 +84,12 @@ For production, start with `tsc` if you don't already have a build tool.
 Keep SWC if it emits your JavaScript, use esbuild for a standalone Node
 bundle, or build both the page and server with Vite SSR.
 
-| Build with                                                                       | Who builds the Go workers?                      | How to start Node                    |
-| -------------------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------------ |
-| [TypeScript](docs/integrations/typescript.md) or [SWC](docs/integrations/swc.md) | Run `go-mapper build` after emitting JavaScript | Preload `go-content-mapper/prebuilt` |
-| [esbuild](docs/integrations/esbuild.md)                                          | The esbuild plugin                              | Run the bundle directly              |
-| [Vite SSR](docs/integrations/vite.md#build-and-deploy-both-entries)              | The Vite plugin during the server build         | Run your Node server                 |
+| Build with                                                                       | Who builds the Go workers?                      | How to start Node                      |
+| -------------------------------------------------------------------------------- | ----------------------------------------------- | -------------------------------------- |
+| [TypeScript](docs/integrations/typescript.md) or [SWC](docs/integrations/swc.md) | Run `go-mapper build` after emitting JavaScript | Preload `go-content-mapper/prebuilt`   |
+| [esbuild](docs/integrations/esbuild.md)                                          | The esbuild plugin                              | Run the bundle directly                |
+| [Vite SSR](docs/integrations/vite.md#build-and-deploy-both-entries)              | The Vite plugin during the server build         | Run your Node server                   |
+| [Next.js App Router](docs/integrations/next.md)                                  | Run `go-mapper next build`                      | `next start` or standalone `server.js` |
 
 See [what to deploy](docs/deployment.md) for the files and dependencies
 each path needs.

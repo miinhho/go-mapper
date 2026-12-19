@@ -1,0 +1,6 @@
+package api
+
+import "example.org/service/go/state"
+
+func Next() int32   { return state.Next() }
+func Label() string { return "Go prerender" }

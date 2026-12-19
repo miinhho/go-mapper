@@ -6,6 +6,7 @@
 
 - [Run TypeScript and Go directly in Node.js](node.md)
 - [Use Go in a Vite SSR app without importing it in the browser](integrations/vite.md)
+- [Call Go from Next.js Server Components, Server Actions and Route Handlers](integrations/next.md)
 - [Know when to reload a module or restart your server](development.md)
 - [Pass values, handle errors and stream results](types.md)
 
@@ -13,7 +14,8 @@
 
 [Compare deployment options](deployment.md) or go straight to your build tool:
 [TypeScript](integrations/typescript.md), [SWC](integrations/swc.md),
-[esbuild](integrations/esbuild.md) or [Vite SSR](integrations/vite.md#build-and-deploy-both-entries).
+[esbuild](integrations/esbuild.md), [Vite SSR](integrations/vite.md#build-and-deploy-both-entries)
+or [Next.js](integrations/next.md#build-and-deploy).
 
 ## Run a service
 

@@ -4,7 +4,6 @@ import { WorkerBuild, type LinkWorker } from "../worker-build/index.js";
 import { discover } from "./imports.js";
 import { projectInputs, type BuildOptions } from "./inputs.js";
 import { registrationSource } from "./registration.js";
-import { digest } from "../digest.js";
 import { registrationName } from "../prebuilt.js";
 import type { Asset } from "../publication/assets.js";
 import { publishProject } from "./output.js";
@@ -15,17 +14,10 @@ async function compile(bindings: Map<string, string>, root: string) {
     projectSettings(root),
     Array.from(bindings.values(), (path) => resolve(root, path)),
   );
-  const binaries = new Map<string, string>();
-
-  const link: LinkWorker = async ({ id, extension }) => {
-    let binary = binaries.get(id);
-    if (!binary) {
-      const data = await workers.compile(id);
-      binary = "worker-" + digest(data) + extension;
-      assets.set(binary, { contents: data, executable: true });
-      binaries.set(id, binary);
-    }
-    return { kind: "relative", path: "./" + binary };
+  const link: LinkWorker = async ({ id }) => {
+    const { fileName, contents } = await workers.artifact(id);
+    assets.set(fileName, { contents, executable: true });
+    return { kind: "relative", path: "./" + fileName };
   };
 
   for (const [name, path] of bindings) {

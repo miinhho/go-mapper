@@ -27,6 +27,9 @@
     "./prebuilt": "./dist/adapters/node/prebuilt.js",
     "./register": "./dist/adapters/node/register.js",
     "./esbuild": "./dist/adapters/esbuild.js",
+    "./next": "./dist/adapters/next/index.js",
+    "./next/development": "./dist/adapters/next/development.js",
+    "./next/runtime": "./dist/adapters/next/runtime.js",
     "./vite": "./dist/adapters/vite/index.js"
   },
   "publishConfig": {
@@ -39,10 +42,14 @@
   },
   "peerDependencies": {
     "esbuild": "0.28.2",
+    "next": "^16.5.3",
     "typescript": "7.1.1-rc",
     "vite": "^8.4.2"
   },
   "peerDependenciesMeta": {
+    "next": {
+      "optional": true
+    },
     "esbuild": {
       "optional": true
     },

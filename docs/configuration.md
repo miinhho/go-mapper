@@ -25,6 +25,7 @@ mapper settings can therefore leave you with the built-in defaults.
 | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | Node with `go-content-mapper/register` | Directory of the Node entry file, or the working directory if there's no entry file                                                    |
 | Vite SSR, development or build         | Vite project root                                                                                                                      |
+| Next.js, development or build          | Next.js app directory                                                                                                                  |
 | `go-mapper build`                      | Directory containing the selected tsconfig                                                                                             |
 | esbuild plugin                         | Directory containing the explicit `tsconfig`, otherwise esbuild's working directory (`absWorkingDir` or the process working directory) |
 

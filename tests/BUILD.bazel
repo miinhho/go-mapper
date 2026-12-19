@@ -89,6 +89,7 @@ _INTEGRATION = {
     "compatibility": (glob(["compatibility/**"]), [":consumer"]),
     "node": (glob(["adapters/node/**"]), [":consumer"]),
     "nuxt": (glob(["adapters/nuxt/**"]), [":nuxt_consumer"]),
+    "rspack": (glob(["adapters/rspack/**"]), [":consumer"]),
     "esbuild": (glob(["adapters/esbuild/**"]), []),
     "vite_dev": (["adapters/vite/development.test.ts"], []),
     "vite_ssr": (

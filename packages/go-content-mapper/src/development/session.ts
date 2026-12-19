@@ -24,6 +24,7 @@ export function createDevelopmentSession(options: SessionOptions) {
   // Replaced workers remain reachable until their calls finish and cleanup settles.
   const revisions = new Set<Revision>();
   let generation = 0;
+  let waiting = 0;
   let closed = false;
   const builds = new Map<string, Promise<WorkerArtifact>>();
 
@@ -98,7 +99,7 @@ export function createDevelopmentSession(options: SessionOptions) {
     staleBuild?: StaleRevisionError;
     private readonly exports: Map<string, { file: string; iterator: boolean }>;
     private artifact?: Promise<WorkerArtifact>;
-    private active = 0;
+    active = 0;
     private retired = false;
     private closing?: Promise<void>;
 
@@ -200,7 +201,13 @@ export function createDevelopmentSession(options: SessionOptions) {
       if (current.ready) {
         const ready = current.ready;
         const signal = callSignal(observer);
-        const error = signal ? await withAbort(signal, () => ready) : await ready;
+        let error: void | Error;
+        waiting++;
+        try {
+          error = signal ? await withAbort(signal, () => ready) : await ready;
+        } finally {
+          waiting--;
+        }
         if (error) {
           current.invalidate();
           throw error;
@@ -227,6 +234,20 @@ export function createDevelopmentSession(options: SessionOptions) {
       }
     }
     throw new Error("Go sources changed while preparing " + file);
+  }
+
+  function resetIfIdle() {
+    // Another beforeExit listener may already be dispatching a call or
+    // waiting for the watcher's initial revision check.
+    if (waiting) {
+      return;
+    }
+    for (const revision of revisions) {
+      if (revision.active) {
+        return;
+      }
+    }
+    return reset();
   }
 
   async function reset() {
@@ -304,5 +325,5 @@ export function createDevelopmentSession(options: SessionOptions) {
     closed = true;
     return reset();
   }
-  return { bind, prepare, close, reset, watcher };
+  return { bind, prepare, close, reset, resetIfIdle, watcher };
 }

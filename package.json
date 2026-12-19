@@ -5,6 +5,7 @@
   "type": "module",
   "devDependencies": {
     "@bufbuild/protobuf": "2.17.0",
+    "@rspack/core": "2.3.7",
     "@stryker-mutator/core": "^10.1.1",
     "@stryker-mutator/vitest-runner": "^10.1.1",
     "@swc/cli": "0.8.2",

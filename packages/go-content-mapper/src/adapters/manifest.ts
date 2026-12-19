@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { PrebuiltModule } from "../../contract.js";
-import { bindBundled } from "../../runtime/prebuilt.js";
-import type { WorkerDefaults } from "../../settings.js";
+import type { PrebuiltModule } from "../contract.js";
+import { bindBundled } from "../runtime/prebuilt.js";
+import type { WorkerDefaults } from "../settings.js";
 
 export type WorkerManifest = Record<string, { file: string; offset: number }>;
 

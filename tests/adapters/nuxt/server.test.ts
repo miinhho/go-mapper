@@ -1,4 +1,4 @@
-import { glob, mkdtempDisposable, readFile, readdir, rename } from "node:fs/promises";
+import { glob, mkdtempDisposable, readFile, readdir, realpath, rename } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { expect, test } from "vitest";
@@ -8,7 +8,9 @@ import { waitUntil } from "../../support/go-project.js";
 import { runNode } from "../../support/process.js";
 
 test("Nitro routes and Nuxt SSR reload Go and deploy together on Node", async () => {
-  const { directory, put, read, tsc } = await consumer("nuxt_consumer");
+  const { directory: fixture, put, read, tsc } = await consumer("nuxt_consumer");
+  // Vite checks resolved paths, but Windows TEMP can contain a short name such as RUNNER~1.
+  const directory = await realpath(fixture);
   const cli = join(directory, "node_modules/nuxt/bin/nuxt.mjs");
   const env = { NUXT_TELEMETRY_DISABLED: "1", NODE_OPTIONS: "" };
   const ready = basename(directory);

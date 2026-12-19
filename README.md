@@ -29,6 +29,7 @@ console.log(message);
 [![TanStack Start](https://img.shields.io/badge/TanStack%20Start-242938?logo=tanstack&logoColor=FFBD41)](examples/tanstack-start/)
 [![React Router](https://img.shields.io/badge/React%20Router-242938?logo=reactrouter&logoColor=FF6471)](examples/react-router/)
 [![Fastify](https://img.shields.io/badge/Fastify-242938?logo=fastify&logoColor=white)](examples/fastify/)
+[![Electron](https://img.shields.io/badge/Electron-242938?logo=electron&logoColor=9FEAF9)](examples/electron/)
 
 You can use other frameworks too. If you run Express or another ESM app
 directly in Node.js, follow the [Node.js guide](docs/node.md). You don't

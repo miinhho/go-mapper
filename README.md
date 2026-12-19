@@ -40,7 +40,7 @@ need a framework plugin.
 [![esbuild](https://img.shields.io/badge/esbuild-242938?logo=esbuild&logoColor=FFCF00)](docs/integrations/esbuild.md)
 [![Turbopack (Next.js)](https://img.shields.io/badge/Turbopack%20%28Next.js%29-242938?logo=turbopack&logoColor=FF648A)](docs/integrations/next.md)
 
-## Try it
+## 🚀 Try it
 
 Local development requires Node.js 24.13.1 or later, Go 1.26 or later
 and a [C compiler for cgo](docs/getting-started.md#install-a-c-compiler).
@@ -60,7 +60,7 @@ npm run check
 npm start
 ```
 
-## Installation
+## 🛠️ Installation
 
 For [Next.js App Router](docs/integrations/next.md) or [Nuxt](docs/integrations/nuxt.md),
 follow the framework guide. The Nuxt module adds `contentMappers` automatically.
@@ -93,7 +93,7 @@ Use your existing Go module or run `go mod init example.com/app` at the
 project root. For a project with source files under `src/`, see
 [Getting started](docs/getting-started.md).
 
-## Choose how to run your app
+## ⚙️ Choose how to run your app
 
 For local development, [run TypeScript directly in Node](docs/node.md)
 or [import Go in Vite SSR](docs/integrations/vite.md). Both build Go
@@ -115,7 +115,7 @@ bundle, or build both the page and server with Vite SSR.
 See [what to deploy](docs/deployment.md) for the files and dependencies
 each path needs.
 
-## Documentation
+## 📚 Documentation
 
 - [Pass values and handle Go errors](docs/types.md)
 - [Pick up Go edits without restarting your server](docs/development.md)

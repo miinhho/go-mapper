@@ -21,12 +21,37 @@ const message = await Greet();
 console.log(message);
 ```
 
+## 🧩 Framework Examples
+
+[![Next.js App Router](https://img.shields.io/badge/Next.js%20App%20Router-242938?logo=nextdotjs&logoColor=white)](examples/nextjs/)
+[![Nuxt](https://img.shields.io/badge/Nuxt-242938?logo=nuxt&logoColor=00DC82)](examples/nuxt/)
+[![SvelteKit](https://img.shields.io/badge/SvelteKit-242938?logo=svelte&logoColor=FF633E)](examples/sveltekit/)
+[![TanStack Start](https://img.shields.io/badge/TanStack%20Start-242938?logo=tanstack&logoColor=FFBD41)](examples/tanstack-start/)
+[![React Router](https://img.shields.io/badge/React%20Router-242938?logo=reactrouter&logoColor=FF6471)](examples/react-router/)
+[![Fastify](https://img.shields.io/badge/Fastify-242938?logo=fastify&logoColor=white)](examples/fastify/)
+
+You can use other frameworks too. If you run Express or another ESM app
+directly in Node.js, follow the [Node.js guide](docs/node.md). You don't
+need a framework plugin.
+
+## 📦 Bundler Guides
+
+[![Vite](https://img.shields.io/badge/Vite-242938?logo=vite&logoColor=BE99FF)](docs/integrations/vite.md)
+[![esbuild](https://img.shields.io/badge/esbuild-242938?logo=esbuild&logoColor=FFCF00)](docs/integrations/esbuild.md)
+[![Turbopack (Next.js)](https://img.shields.io/badge/Turbopack%20%28Next.js%29-242938?logo=turbopack&logoColor=FF648A)](docs/integrations/next.md)
+
 ## Try it
 
-Use Linux x64 (glibc), macOS arm64 or Windows x64. Local development
-requires Node.js 24.13.1 or later, Go 1.26 or later with cgo support,
-and a C compiler. Copy the contents of the
-[basic template](template/basic/) into a new directory. From that directory,
+Local development requires Node.js 24.13.1 or later, Go 1.26 or later
+and a [C compiler for cgo](docs/getting-started.md#install-a-c-compiler).
+
+| Platform                | Recommended compiler                          |
+| ----------------------- | --------------------------------------------- |
+| Linux x64 (glibc 2.28+) | GCC                                           |
+| macOS arm64             | Apple Clang from the Xcode Command Line Tools |
+| Windows x64             | MinGW-w64 GCC from MSYS2 UCRT64               |
+
+Copy the [basic template](template/basic/) into a new directory. From that directory,
 install the dependencies, check the types and run the example.
 
 ```sh
@@ -35,9 +60,10 @@ npm run check
 npm start
 ```
 
-For a working HTTP API, try the [Fastify example](examples/fastify/).
-
 ## Installation
+
+For [Next.js App Router](docs/integrations/next.md) or [Nuxt](docs/integrations/nuxt.md),
+follow the framework guide. The Nuxt module adds `contentMappers` automatically.
 
 Use a Node.js ESM package (`"type": "module"` in `package.json`).
 Install the mapper and the TypeScript version it supports. Keep optional
@@ -73,13 +99,6 @@ For local development, [run TypeScript directly in Node](docs/node.md)
 or [import Go in Vite SSR](docs/integrations/vite.md). Both build Go
 workers on demand. Use `npx tsc --noEmit --runExternalCode` to check types
 without running the app.
-
-Try [Next.js App Router](examples/nextjs/), [TanStack Start](examples/tanstack-start/) or
-[React Router Framework Mode](examples/react-router/) to render Go data
-in React and search it from the browser.
-The [SvelteKit example](examples/sveltekit/) uses a server load function
-to filter the menu by URL query. The [Nuxt example](examples/nuxt/)
-uses `useFetch` to call a Nitro route during SSR and from the browser.
 
 For production, start with `tsc` if you don't already have a build tool.
 Keep SWC if it emits your JavaScript, use esbuild for a standalone Node

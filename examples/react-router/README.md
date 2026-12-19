@@ -1,8 +1,9 @@
 # Search a Go catalog with React Router Framework Mode
 
 Copy this directory into a new folder. Use Node.js 24.13.1 or later, Go 1.26
-or later with cgo enabled, and a C compiler. Keep npm's optional dependencies
-enabled so the mapper can install its native package.
+or later and a [C compiler for cgo](../../docs/getting-started.md#install-a-c-compiler).
+Keep npm's optional dependencies enabled so the mapper can install its
+native package.
 
 ```sh
 npm install

@@ -8,8 +8,11 @@ plugins. For a working app, see the [catalog example](../../examples/nuxt/).
 
 Start in the Nuxt project root with the [development toolchain](../getting-started.md)
 and a Go module. On Node.js 24, Nuxt 4.7.1 requires 24.15.0 or later.
-[Install the local mapper](../../CONTRIBUTING.md#build-from-a-linux-checkout)
-in `dependencies` and run `npm install -D typescript@~7.1.2`.
+
+```sh
+npm install "go-content-mapper@^0.2.0"
+npm install -D typescript@~7.1.2
+```
 
 Add `go-content-mapper/nuxt` to the existing `modules` array in
 `nuxt.config.ts`. Remove `goModulePlugin()` from `vite.plugins` if you

@@ -9,7 +9,7 @@
     "start": "node build/index.js"
   },
   "dependencies": {
-    "go-content-mapper": "^0.1.1"
+    "go-content-mapper": "^0.2.0"
   },
   "devDependencies": {
     "@sveltejs/adapter-node": "^6.0.7",

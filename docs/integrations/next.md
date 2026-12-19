@@ -6,10 +6,13 @@ and a Go module. For a working app, see the [catalog example](../../examples/nex
 
 ## Configure an existing app
 
-Build the mapper with `bazel build //:pkg` from this checkout and
-install [the local package](../../CONTRIBUTING.md#build-from-a-linux-checkout)
-in your app. Keep the mapper in `dependencies` and install the supported
-TypeScript version with `npm install -D typescript@~7.1.2`.
+Install the mapper in your app's `dependencies` so the Node.js server
+can load it in production.
+
+```sh
+npm install "go-content-mapper@^0.2.0"
+npm install -D typescript@~7.1.2
+```
 
 Add this top-level entry to the TypeScript config used by Next.js, alongside
 `compilerOptions`. Keep your Next.js compiler settings and route includes.

@@ -8,7 +8,7 @@ Use Vite 8.4.2 or a later 8.x release. Install the mapper and add the
 plugin to `vite.config.ts` alongside your existing plugins.
 
 ```sh
-npm install "go-content-mapper@^0.1.1"
+npm install "go-content-mapper@^0.2.0"
 ```
 
 ```ts

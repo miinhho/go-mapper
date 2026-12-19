@@ -1,8 +1,27 @@
 # Call Go from TypeScript
 
-You'll need Node.js 24.13.1 or later, Go 1.26 or later with cgo enabled,
-and a C compiler. Use Linux x64 with glibc 2.28 or later, macOS arm64 or Windows x64.
-On Windows, use a cgo-compatible compiler such as MinGW-w64 GCC.
+You'll need Node.js 24.13.1 or later and Go 1.26 or later. The mapper
+uses cgo to build Go workers, so your development machine needs a C compiler.
+
+## Install a C compiler
+
+If you already have a working compiler for cgo, skip to
+[project setup](#add-the-mapper-to-your-project).
+
+- **Linux x64 (glibc 2.28 or later)** – Install GCC and the C development
+  headers. On Debian or Ubuntu, run `sudo apt update` and
+  `sudo apt install build-essential`.
+- **macOS arm64** – Run `xcode-select --install` to install Apple Clang
+  with the [Command Line Tools for Xcode](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools/).
+- **Windows x64** – Install [MSYS2](https://www.msys2.org/), open its
+  UCRT64 terminal and run `pacman -S mingw-w64-ucrt-x86_64-gcc`.
+  If you run Node.js from PowerShell or Command Prompt, add
+  `C:\msys64\ucrt64\bin` to your user `PATH` for the default installation
+  and open a new terminal.
+
+In the terminal you use for Node.js, run `go env CC` to see which compiler
+Go selects. Run `gcc --version` or `clang --version` for that compiler
+to check that the terminal can find it.
 
 ## Add the mapper to your project
 

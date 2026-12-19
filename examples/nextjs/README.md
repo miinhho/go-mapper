@@ -1,12 +1,13 @@
 # Search a Go catalog with Next.js
 
-Use the [local build toolchain](../../CONTRIBUTING.md#build-from-a-linux-checkout).
-From the repository root, build the mapper and install it into this example:
+Copy this directory into a new folder. Use Node.js 24.13.1 or later, Go 1.26
+or later and a [C compiler for cgo](../../docs/getting-started.md#install-a-c-compiler).
+Keep npm's optional dependencies enabled so the mapper can install its
+native package.
 
 ```sh
-bazel build //:pkg
-cd examples/nextjs
-npm install --install-links
+npm install
+npm run check
 npm run dev
 ```
 

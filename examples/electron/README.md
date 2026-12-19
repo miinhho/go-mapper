@@ -1,5 +1,8 @@
 # Issue tickets with Go, Electron and React
 
+This example builds the main process with esbuild. If your app already uses
+Vite or electron-vite, follow the [Electron guide](https://github.com/miinhho/go-mapper/blob/main/docs/integrations/electron.md).
+
 Copy this directory to a new folder. Use Node.js 24.13.1 or later, Go 1.26
 or later and a [C compiler for cgo](https://github.com/miinhho/go-mapper/blob/main/docs/getting-started.md#install-a-c-compiler).
 Keep npm’s optional dependencies enabled for the native mapper package.
@@ -29,5 +32,4 @@ Copy the entire `out/Tickets-<platform>-<arch>/` folder outside the project
 and launch the app. On Windows x64, run `Tickets.exe`. You can issue tickets
 without Go or the project sources.
 
-See the [Electron guide](https://github.com/miinhho/go-mapper/blob/main/docs/integrations/electron.md) to adapt
-[the build](build.ts) to your own ASAR layout.
+The [build script](build.ts) changes the worker path only for ASAR packaging.

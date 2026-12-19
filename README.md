@@ -31,6 +31,8 @@ console.log(message);
 [![Fastify](https://img.shields.io/badge/Fastify-242938?logo=fastify&logoColor=white)](examples/fastify/)
 [![Electron](https://img.shields.io/badge/Electron-242938?logo=electron&logoColor=9FEAF9)](examples/electron/)
 
+Already have an Electron app? [Configure your main build and package the Go worker](docs/integrations/electron.md).
+
 You can use other frameworks too. If you run Express or another ESM app
 directly in Node.js, follow the [Node.js guide](docs/node.md). You don't
 need a framework plugin.

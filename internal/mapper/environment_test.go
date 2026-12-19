@@ -56,7 +56,12 @@ func TestEnvironmentFindsDefaultGoConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(dir, "go"), 0700); err != nil {
+	// The telemetry child can outlive go env and hold files open during cleanup.
+	telemetry := filepath.Join(dir, "go", "telemetry")
+	if err := os.MkdirAll(telemetry, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(telemetry, "mode"), []byte("off\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "go", "env"), []byte("GOFLAGS=-tags=local\n"), 0600); err != nil {

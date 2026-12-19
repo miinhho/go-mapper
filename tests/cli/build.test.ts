@@ -1,11 +1,11 @@
 import { readdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { consumer } from "../support/consumer.js";
+import { consumer, copyInstallation } from "../support/consumer.js";
 import { runNode } from "../support/process.js";
 
 test("incremental tsc and the installed CLI produce a movable Node ESM application", async () => {
-  const { directory, put, tsc, run, read, build, npm } = await consumer();
+  const { directory, put, tsc, run, read, build } = await consumer();
   const config = "tsconfig.app.json";
   await put(
     config,
@@ -70,23 +70,8 @@ test("incremental tsc and the installed CLI produce a movable Node ESM applicati
   expect(() => link()).toThrow(/unmanaged/);
   expect(await read("dist/.go/keep")).toBe("mine");
   await rm(join(directory, "dist/.go/keep"));
-  // A fresh production install receives the tarball and compiled files only.
-  await put("deploy/package.json", JSON.stringify({ type: "module" }));
   const deploy = join(directory, "deploy");
-  const archive = (await readdir(directory)).find((n) => n.endsWith(".tgz"));
-  run(
-    [
-      npm,
-      "install",
-      "--omit=dev",
-      "--ignore-scripts",
-      "--prefer-offline",
-      "--no-audit",
-      "--no-fund",
-      "../" + archive,
-    ],
-    deploy,
-  );
+  await copyInstallation(deploy, "production");
   await rename(join(directory, "dist"), join(deploy, "app"));
   await rm(join(directory, "node_modules"), { recursive: true, force: true });
   await rm(join(directory, "src"), { recursive: true, force: true });

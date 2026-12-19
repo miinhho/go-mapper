@@ -105,23 +105,8 @@ async function withNextServer(
 }
 
 export async function app() {
-  const project = await consumer();
-  const { directory, npm, put, read, run } = project;
-  const { dependencies, devDependencies } = JSON.parse(
-    await readFile(join(root, "examples/nextjs/package.json"), "utf8"),
-  );
-  const versions = { ...dependencies, ...devDependencies };
-  run([
-    npm,
-    "install",
-    "--ignore-scripts",
-    "--no-audit",
-    "--no-fund",
-    "--prefer-offline",
-    ...["next", "react", "react-dom", "@types/react", "@types/react-dom"].map(
-      (name) => `${name}@${versions[name]}`,
-    ),
-  ]);
+  const project = await consumer("next_consumer");
+  const { directory, put, read } = project;
   const fixture = join(root, "tests/adapters/next/fixtures");
   for await (const file of glob("**/*.*", { cwd: fixture })) {
     await put(file.replace(/\.fixture$/, ""), await readFile(join(fixture, file), "utf8"));

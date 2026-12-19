@@ -1,13 +1,18 @@
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { inject, expect, onTestFinished } from "vitest";
-import { installConsumer } from "./installed-consumer.js";
-import { npm, runNode } from "./process.js";
+import { expect, onTestFinished } from "vitest";
+import { npm, root, runNode } from "./process.js";
 
-export async function consumer() {
+export async function copyInstallation(directory: string, name: "production" | "consumer" | "next_consumer") {
+  await mkdir(directory, { recursive: true });
+  execFileSync("tar", ["-xf", join(root, "tests/installed", name + ".tar"), "-C", directory]);
+}
+
+export async function consumer(name: "consumer" | "next_consumer" = "consumer") {
   const directory = await mkdtemp(join(tmpdir(), "go mapper consumer-"));
   onTestFinished(() => rm(directory, { recursive: true, force: true, maxRetries: 4 }));
   const put = async (name: string, source: string) => {
@@ -20,13 +25,7 @@ export async function consumer() {
     expect(result.status, result.stdout + result.stderr).toBe(0);
     return result.stdout.trim();
   };
-  const installed = inject("installedConsumer");
-  if (installed) {
-    await cp(installed, directory, { recursive: true, verbatimSymlinks: true });
-  } else {
-    // Direct Vitest runs can select one file without the E2E global setup.
-    await installConsumer(directory);
-  }
+  await copyInstallation(directory, name);
   await put(
     "tsconfig.json",
     JSON.stringify({
@@ -48,7 +47,6 @@ export async function consumer() {
   return {
     directory,
     put,
-    npm,
     async goModulePlugin() {
       const plugin: typeof import("go-content-mapper/esbuild") = await import(
         pathToFileURL(require.resolve("go-content-mapper/esbuild")).href

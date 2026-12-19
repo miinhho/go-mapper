@@ -8,7 +8,6 @@ export default mergeConfig(
       exclude: ["tests/**/unit/**", "tests/release/**", "bench/tests/**"],
       fileParallelism: true,
       maxWorkers: 2,
-      globalSetup: ["./tests/support/installed-consumer.ts"],
     },
   }),
 );

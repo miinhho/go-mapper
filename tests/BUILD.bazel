@@ -1,9 +1,32 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library", "js_run_binary")
 load("@npm//:@stryker-mutator/core/package_json.bzl", stryker = "bin")
 load("@npm//:typescript/package_json.bzl", typescript = "bin")
 load("@npm//:vitest/package_json.bzl", vitest = "bin")
 
 package(default_visibility = ["//:__pkg__"])
+
+js_binary(
+    name = "install",
+    entry_point = "install.ts",
+    data = ["support/process.ts"],
+    include_npm = True,
+)
+
+# Each layer extends a private copy of the previous installation.
+[js_run_binary(
+    name = name,
+    tool = ":install",
+    srcs = inputs,
+    args = [name],
+    outs = ["installed/" + name + ".tar"],
+    execution_requirements = {"requires-network": "1"},
+    mnemonic = "InstallConsumer",
+    progress_message = "Installing %s test dependencies" % name,
+) for name, inputs in [
+    ("production", ["//packages/go-content-mapper:pkg"]),
+    ("consumer", [":production", "//:consumer_manifest"]),
+    ("next_consumer", [":consumer", "//:next_example_manifest"]),
+]]
 
 js_library(
     name = "arithmetic",
@@ -33,14 +56,6 @@ js_library(
 )
 
 js_library(
-    name = "integration_sources",
-    srcs = glob(
-        ["core/integration/**", "adapters/**", "cli/**", "compatibility/**"],
-        exclude = ["**/unit/**"],
-    ),
-)
-
-js_library(
     name = "release_sources",
     srcs = glob(["release/**/*.ts"]),
 )
@@ -66,13 +81,55 @@ _UNIT = [
 
 _ADDON = "//native/bindings/node:mapper"
 
+# Vitest discovers only the files in each target's runfiles. Keep tests that
+# run against the workspace independent of the installed package.
+_INTEGRATION = {
+    "core": (glob(["core/integration/**"]), [":type_fixtures", ":consumer"]),
+    "cli": (glob(["cli/**"]), [":consumer", ":production"]),
+    "compatibility": (glob(["compatibility/**"]), [":consumer"]),
+    "node": (glob(["adapters/node/**"]), [":consumer"]),
+    "esbuild": (glob(["adapters/esbuild/**"]), []),
+    "vite_dev": (["adapters/vite/development.test.ts"], []),
+    "vite_ssr": (
+        glob(["adapters/vite/**"], exclude = ["adapters/vite/development.test.ts"]),
+        [":consumer", ":production"],
+    ),
+    "next_revision": (["adapters/next/revision.test.ts"], []),
+    "next_app": (
+        glob(["adapters/next/**"], exclude = ["adapters/next/unit/**", "adapters/next/revision.test.ts"]),
+        [":next_consumer"],
+    ),
+}
+
+[js_library(
+    name = name + "_sources",
+    srcs = files,
+) for name, (files, _) in _INTEGRATION.items()]
+
+_INTEGRATION_SOURCES = [":" + name + "_sources" for name in _INTEGRATION]
+
+test_suite(
+    name = "integration",
+    tests = [":" + name for name in _INTEGRATION],
+)
+
+test_suite(
+    name = "vite",
+    tests = [":vite_dev", ":vite_ssr"],
+)
+
+test_suite(
+    name = "next",
+    tests = [":next_app", ":next_revision"],
+)
+
 [vitest.vitest_test(
     name = name,
     size = "large",
     timeout = "long",
     args = ["run"] + args,
     data = _TEST_DATA + sources,
-    include_npm = name == "integration",
+    include_npm = name in ["core", "cli", "compatibility"],
     include_transitive_types = True,
     include_types = True,
     tags = ["requires-network"],
@@ -87,11 +144,9 @@ _ADDON = "//native/bindings/node:mapper"
         ["--typecheck.only"],
         [":type_sources", ":type_fixtures"],
     ),
-    (
-        "integration",
-        ["--config", "vitest.e2e.config.ts"],
-        [":integration_sources", ":type_fixtures", _ADDON, "//:next_example_manifest"],
-    ),
+] + [
+    (name, ["--config", "vitest.e2e.config.ts"], [":" + name + "_sources", _ADDON] + deps)
+    for name, (_, deps) in _INTEGRATION.items()
 ]]
 
 stryker.stryker_binary(
@@ -112,7 +167,7 @@ stryker.stryker_binary(
 vitest.vitest_binary(
     name = "property",
     args = ["run", "property.test.ts"],
-    data = _TEST_DATA + _UNIT + [":integration_sources", _ADDON],
+    data = _TEST_DATA + _UNIT + _INTEGRATION_SOURCES + [_ADDON],
     tags = ["manual"],
 )
 
@@ -122,9 +177,9 @@ typescript.tsc_test(
         "--noEmit",
         "--runExternalCode",
     ],
-    data = _TEST_DATA + _UNIT + [
+    data = _TEST_DATA + _UNIT + _INTEGRATION_SOURCES + [
         "//bench:test_sources",
-        ":integration_sources",
+        "install.ts",
         ":release_sources",
     ],
     include_transitive_types = True,

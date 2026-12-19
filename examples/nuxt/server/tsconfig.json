@@ -1,4 +1,0 @@
-{
-  "extends": "../.nuxt/tsconfig.server.json",
-  "contentMappers": [{ "package": "go-content-mapper", "extensions": [".go"] }]
-}

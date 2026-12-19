@@ -40,32 +40,21 @@ and pass only the result to the client.
 Run `npx nuxt dev`. After editing Go, request the route again or reload
 the page to rerun a server plugin.
 
-## Check server types
+## Check Go imports with TypeScript
 
-Nuxt regenerates the files under `.nuxt/`. For Nitro routes, extend
-the generated server config in `server/tsconfig.json`. If you already
-have a server config, add the top-level `contentMappers` entry there.
-
-```json
-{
-  "extends": "../.nuxt/tsconfig.server.json",
-  "contentMappers": [{ "package": "go-content-mapper", "extensions": [".go"] }]
-}
-```
-
-If your root `tsconfig.json` uses project references, change the server
-reference from `./.nuxt/tsconfig.server.json` to `./server/tsconfig.json`.
-Generate Nuxt's types before checking the routes.
+Keep Nuxt's default project references. The module adds `contentMappers`
+to the generated app and server configs. Run `npx nuxt prepare` after
+adding the module, then check the project that imports Go.
 
 ```sh
-npx nuxt prepare
-npx tsc -p server/tsconfig.json --noEmit --runExternalCode
+# Nitro routes under server/
+npx tsc -p .nuxt/tsconfig.server.json --noEmit --runExternalCode
+
+# Server-only plugins under app/
+npx tsc -p .nuxt/tsconfig.app.json --noEmit --runExternalCode
 ```
 
-For plugins under `app/`, use the same setup in `app/tsconfig.json`
-with `"extends": "../.nuxt/tsconfig.app.json"`. Update the app reference
-and pass `-p app/tsconfig.json` to `tsc`. These commands check TypeScript
-files. Keep your existing Vue template checks.
+These commands check TypeScript files. Keep your existing Vue template checks.
 
 ## Deploy on Node.js
 

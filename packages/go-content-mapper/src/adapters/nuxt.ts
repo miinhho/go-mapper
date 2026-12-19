@@ -91,8 +91,19 @@ function serverImports(): Plugin {
   };
 }
 
+interface TypeConfig {
+  contentMappers?: { package: string; extensions?: string[] }[];
+}
+
+function addGoMapper(config: TypeConfig) {
+  const mappers = config.contentMappers ?? [];
+  if (!mappers.some((mapper) => mapper.package === "go-content-mapper")) {
+    config.contentMappers = [...mappers, { package: "go-content-mapper", extensions: [".go"] }];
+  }
+}
+
 interface Nitro {
-  options: { node: boolean; plugins: string[] };
+  options: { node: boolean; plugins: string[]; typescript: { tsConfig: TypeConfig } };
   hooks: {
     hook(name: "rollup:before", setup: (nitro: unknown, config: { plugins: unknown[] }) => void): void;
   };
@@ -100,11 +111,13 @@ interface Nitro {
 
 interface Nuxt {
   options: { rootDir: string; dev: boolean; vite: { plugins?: unknown[] } };
+  hook(name: "prepare:types", setup: (context: { tsConfig: TypeConfig }) => void): void;
   hook(name: "nitro:init", setup: (nitro: Nitro) => void): void;
 }
 
 export default function goMapper(_: unknown, nuxt: Nuxt) {
   const { rootDir, dev, vite } = nuxt.options;
+  nuxt.hook("prepare:types", ({ tsConfig }) => addGoMapper(tsConfig));
   vite.plugins ??= [];
   vite.plugins.push({
     name: "go-content-mapper:nuxt",
@@ -127,6 +140,8 @@ export default function goMapper(_: unknown, nuxt: Nuxt) {
     if (!nitro.options.node) {
       throw new Error("Go imports require a Nitro Node.js deployment.");
     }
+    // Nitro 2 writes tsconfig.server.json independently of Nuxt's prepare:types hook.
+    addGoMapper(nitro.options.typescript.tsConfig);
     if (dev) {
       nitro.options.plugins.push(runtime);
     }

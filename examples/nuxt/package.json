@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "nuxt dev",
-    "check": "nuxt prepare && tsc -p server/tsconfig.json --noEmit --runExternalCode",
+    "check": "nuxt prepare && tsc -p .nuxt/tsconfig.server.json --noEmit --runExternalCode",
     "build": "npm run check && nuxt build --preset node-server",
     "start": "node .output/server/index.mjs"
   },

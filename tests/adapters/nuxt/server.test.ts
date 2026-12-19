@@ -8,7 +8,7 @@ import { waitUntil } from "../../support/go-project.js";
 import { runNode } from "../../support/process.js";
 
 test("Nitro routes and Nuxt SSR reload Go and deploy together on Node", async () => {
-  const { directory, put, read, mod } = await consumer("nuxt_consumer");
+  const { directory, put, read, tsc } = await consumer("nuxt_consumer");
   const cli = join(directory, "node_modules/nuxt/bin/nuxt.mjs");
   const env = { NUXT_TELEMETRY_DISABLED: "1", NODE_OPTIONS: "" };
   const ready = basename(directory);
@@ -22,7 +22,14 @@ test("Nitro routes and Nuxt SSR reload Go and deploy together on Node", async ()
     modules: ["go-content-mapper/nuxt"]
   })`,
   );
-  await put("go.mod", mod);
+  // Replace the consumer's manual mapper configuration with Nuxt's project references.
+  await put(
+    "tsconfig.json",
+    JSON.stringify({
+      files: [],
+      references: [{ path: "./.nuxt/tsconfig.app.json" }, { path: "./.nuxt/tsconfig.server.json" }],
+    }),
+  );
   const update = (label: string) =>
     put(
       "server/products.go",
@@ -57,6 +64,11 @@ const label = useState<string>("catalog-label")
 </script>
 <template><p>{{ label }}</p></template>`,
   );
+
+  const prepare = runNode([cli, "prepare"], { cwd: directory, env: { ...process.env, ...env } });
+  expect(prepare.status, prepare.stdout + prepare.stderr).toBe(0);
+  tsc("--noEmit", "-p", ".nuxt/tsconfig.server.json");
+  tsc("--noEmit", "-p", ".nuxt/tsconfig.app.json");
 
   async function check(url: string, label: string) {
     const route = await get(url + "/api/products", { signal: AbortSignal.timeout(60_000) });

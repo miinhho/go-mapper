@@ -5,6 +5,7 @@
 ## Work on your app
 
 - [Run TypeScript and Go directly in Node.js](node.md)
+- [Bundle a Node server with Rspack or Rsbuild](integrations/rspack.md)
 - [Use Go in a Vite SSR app without importing it in the browser](integrations/vite.md)
 - [Call Go from Next.js Server Components, Server Actions and Route Handlers](integrations/next.md)
 - [Know when to reload a module or restart your server](development.md)

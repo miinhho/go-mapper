@@ -25,6 +25,6 @@ export async function closeSession(id: string) {
 // usable if another beforeExit listener schedules more work.
 process.on("beforeExit", () => {
   for (const session of sessions.values()) {
-    session.reset().catch((error) => process.emitWarning(error));
+    session.resetIfIdle()?.catch((error) => process.emitWarning(error));
   }
 });

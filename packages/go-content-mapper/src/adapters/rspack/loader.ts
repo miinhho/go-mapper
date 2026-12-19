@@ -51,7 +51,7 @@ const bind = createRequire(${runtime})(${runtime}).binding(${JSON.stringify(sess
   }
   const defaults = JSON.stringify(settings.worker);
   const runtime = fileURLToPath(new URL("../manifest.js", import.meta.url));
-  const path = 'fileURLToPath(new globalThis.URL("go/manifest.json", __webpack_base_uri__))';
+  const path = 'fileURLToPath(new globalThis.URL("go/manifest.json", import.meta.rspackBaseUri))';
   return moduleSource(module, {
     imports: `import { fileURLToPath } from "node:url";
 import { bindFromManifest } from ${JSON.stringify(runtime)};`,

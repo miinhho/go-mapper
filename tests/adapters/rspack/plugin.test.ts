@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { rspack, type Compiler, type Stats } from "@rspack/core";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 import { consumer } from "../../support/consumer.js";
 import { waitUntil } from "../../support/go-project.js";
 import { runNode } from "../../support/process.js";
@@ -101,6 +101,9 @@ test("a packaged Rspack plugin deploys repeated imports from two Go packages in 
 
 test("Rspack watch follows Go dependency edits and reverts, retiring temporary workers", async () => {
   const { compiler, output, put, edit, require } = await project("development");
+  let closing: Promise<void> | undefined;
+  const close = () => (closing ??= promisify(compiler.close.bind(compiler))());
+  onTestFinished(close);
   const entry = join(output, "server/main.cjs");
   await put("dep/value.go", "package dep\ntype Text =\n");
   let build = Promise.withResolvers<Stats>();
@@ -113,30 +116,27 @@ test("Rspack watch follows Go dependency edits and reverts, retiring temporary w
       build.resolve(stats);
     }
   });
-  try {
-    expect((await build.promise).hasErrors()).toBe(true);
-    for (const label of ["first", "second", "first"]) {
-      build = Promise.withResolvers<Stats>();
-      await edit(label);
-      const stats = await build.promise;
-      expect(stats.hasErrors(), stats.toString({ all: false, errors: true })).toBe(false);
-      delete require.cache[require.resolve(entry)];
-      const bundle = require(entry);
-      expect(bundle.Snapshot).toBe(label);
-      expect(await bundle.read()).toEqual(["a-" + label, "b", "a-" + label]);
-      otherPids.add(await bundle.otherPID());
-      const pid = await bundle.PID();
-      const path = await bundle.Path();
-      expect(existsSync(path)).toBe(true);
-      for (const previous of workers) {
-        await waitUntil(() => !existsSync(previous.path), "previous executable cleanup");
-        expect(() => process.kill(previous.pid, 0)).toThrow(expect.objectContaining({ code: "ESRCH" }));
-      }
-      workers.push({ pid, path });
+  expect((await build.promise).hasErrors()).toBe(true);
+  for (const label of ["first", "second", "first"]) {
+    build = Promise.withResolvers<Stats>();
+    await edit(label);
+    const stats = await build.promise;
+    expect(stats.hasErrors(), stats.toString({ all: false, errors: true })).toBe(false);
+    delete require.cache[require.resolve(entry)];
+    const bundle = require(entry);
+    expect(bundle.Snapshot).toBe(label);
+    expect(await bundle.read()).toEqual(["a-" + label, "b", "a-" + label]);
+    otherPids.add(await bundle.otherPID());
+    const pid = await bundle.PID();
+    const path = await bundle.Path();
+    expect(existsSync(path)).toBe(true);
+    for (const previous of workers) {
+      await waitUntil(() => !existsSync(previous.path), "previous executable cleanup");
+      expect(() => process.kill(previous.pid, 0)).toThrow(expect.objectContaining({ code: "ESRCH" }));
     }
-  } finally {
-    await promisify(compiler.close.bind(compiler))();
+    workers.push({ pid, path });
   }
+  await close();
   expect(otherPids.size).toBe(1);
   for (const pid of otherPids) {
     expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: "ESRCH" }));
@@ -145,6 +145,18 @@ test("Rspack watch follows Go dependency edits and reverts, retiring temporary w
     expect(existsSync(path)).toBe(false);
     expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: "ESRCH" }));
   }
+
+  // A separate server can start its last call before the mapper sees beforeExit.
+  const server = runNode([
+    "-e",
+    `process.once("beforeExit", async () => console.log(await app.Path()));
+     const app = require(${JSON.stringify(entry)});
+     app.Path().then(console.log);`,
+  ]);
+  expect(server.status, server.stderr).toBe(0);
+  const [first, last] = server.stdout.trim().split(/\r?\n/);
+  expect(last).toBe(first);
+  expect(existsSync(last)).toBe(false);
 });
 
 test("a web compiler keeps an existing .go rule and emits no native assets", async () => {

@@ -98,7 +98,7 @@ export function createDevelopmentSession(options: SessionOptions) {
     staleBuild?: StaleRevisionError;
     private readonly exports: Map<string, { file: string; iterator: boolean }>;
     private artifact?: Promise<WorkerArtifact>;
-    private active = 0;
+    active = 0;
     private retired = false;
     private closing?: Promise<void>;
 
@@ -229,6 +229,22 @@ export function createDevelopmentSession(options: SessionOptions) {
     throw new Error("Go sources changed while preparing " + file);
   }
 
+  function resetIfIdle() {
+    // Another beforeExit listener may already be dispatching a call or
+    // waiting for the watcher's initial revision check.
+    for (const entry of packages.values()) {
+      if (entry.ready) {
+        return;
+      }
+    }
+    for (const revision of revisions) {
+      if (revision.active) {
+        return;
+      }
+    }
+    return reset();
+  }
+
   async function reset() {
     generation++;
     packages.clear();
@@ -304,5 +320,5 @@ export function createDevelopmentSession(options: SessionOptions) {
     closed = true;
     return reset();
   }
-  return { bind, prepare, close, reset, watcher };
+  return { bind, prepare, close, reset, resetIfIdle, watcher };
 }

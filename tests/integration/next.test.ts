@@ -102,7 +102,7 @@ async function withNextServer(
         try {
           process.kill(-pid, "SIGKILL");
         } catch {
-          // The process group already exited.
+          // The process group may have exited before the timeout fired.
         }
       } else {
         server.kill("SIGKILL");

@@ -15,7 +15,7 @@ export async function cleanMarkers(output: BuildOutput, prefix: string) {
   }
 }
 
-// Hooks can modify the output after compilation. Only deploy the bytes we verified.
+// The app's build hook can change worker files after compilation.
 async function verifyWorkers(directory: string, manifest: string, standalone: boolean) {
   const hashes = await openOutput(directory, goOutput);
   const hash = hashes?.get(manifest);

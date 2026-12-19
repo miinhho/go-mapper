@@ -50,7 +50,6 @@ export async function readMarker(path: string, prefix: string) {
   }
 }
 
-// Scan on exit too: a failed compile can leave markers before the Next hook ever runs.
 export async function removePublicMarkers(distDir: string, prefix: string) {
   for await (const name of glob("**/*.gomarker", { cwd: join(distDir, "static") })) {
     const file = join(distDir, "static", name);

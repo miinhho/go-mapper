@@ -33,8 +33,7 @@ export interface OutputFormat {
   allowEmpty?: boolean;
 }
 
-// Validate the directory before opening individual files. Callers can consume the
-// checked bytes without re-reading a file that may have changed since verification.
+// Check the directory against the manifest. readAsset verifies each file's contents when read.
 export async function openOutput(directory: string, policy: OutputFormat) {
   const occupied = new Error(policy.occupied(directory));
   const files = await existingFiles(directory, occupied);

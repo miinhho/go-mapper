@@ -24,8 +24,7 @@ export interface BuildOutput {
   manifest: string | null;
 }
 
-// The CLI and Next's config can run in different processes. Each invocation owns
-// one directory, including loader registrations, until the Next process exits.
+// The CLI and Next.js share build state across processes through these files.
 export function sessionFiles(directory: string) {
   return {
     project: join(directory, "project"),

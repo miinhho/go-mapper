@@ -21,11 +21,10 @@ export async function closeSession(id: string) {
   await session?.close();
 }
 
-/** Release development workers in a server process that runs separately from the compiler. */
-export async function closeWorkers() {
-  await Promise.all(Array.from(sessions.keys(), closeSession));
-}
-
+// A development server can run independently of the compiler. Keep bindings
+// usable if another beforeExit listener schedules more work.
 process.on("beforeExit", () => {
-  closeWorkers().catch((error) => process.emitWarning(error));
+  for (const session of sessions.values()) {
+    session.reset().catch((error) => process.emitWarning(error));
+  }
 });

@@ -11,8 +11,6 @@ import type { WorkerManifest } from "../manifest.js";
 import { closeSession } from "./development.js";
 import type { Options } from "./loader.js";
 
-export { closeWorkers } from "./development.js";
-
 const name = "go-content-mapper";
 const manifest = "go/manifest.json";
 

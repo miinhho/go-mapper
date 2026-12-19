@@ -24,8 +24,11 @@ async function makeReadOnly(directory: string) {
   }
 }
 
-async function application(mode: string) {
-  const project = await consumer();
+async function application(mode: string, { readOnly = false } = {}) {
+  const project = await consumer(readOnly ? "isolated" : "consumer");
+  if (readOnly) {
+    await makeReadOnly(join(project.directory, "node_modules/go-content-mapper"));
+  }
   const { put } = project;
   await put(
     "src/state/state.go",
@@ -102,12 +105,10 @@ test.each([
 ])(
   "%s groups unrelated internal packages and isolates only the configured worker",
   async (mode, workerDirectory) => {
-    const { directory, put, read, compile, start } = await application(mode);
-    const prebuilt = mode === "prebuilt";
     // The installed CLI must build without modifying its bundled runtime.
-    if (prebuilt && process.platform !== "win32") {
-      await makeReadOnly(join(directory, "node_modules/go-content-mapper"));
-    }
+    const { directory, put, read, compile, start } = await application(mode, {
+      readOnly: mode === "prebuilt" && process.platform !== "win32",
+    });
 
     const output = join(directory, "dist");
     const deploy = join(directory, "deploy");

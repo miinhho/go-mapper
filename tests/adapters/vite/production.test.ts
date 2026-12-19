@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build } from "vite";
 import { expect, onTestFinished, test } from "vitest";
-import { consumer, copyInstallation } from "../../support/consumer.js";
+import { consumer, useInstallation } from "../../support/consumer.js";
 import { goProject } from "../../support/go-project.js";
 import { root, runNode } from "../../support/process.js";
 
@@ -38,7 +38,7 @@ console.log(await a.Value(), await z.Value(), await a.PID() === await z.PID());`
   });
   const deploy = await mkdtemp(join(tmpdir(), "vite-deploy-"));
   onTestFinished(() => rm(deploy, { recursive: true, force: true, maxRetries: 4 }));
-  await copyInstallation(deploy, "production");
+  await useInstallation(deploy, "production");
   const installed = await readdir(join(deploy, "node_modules"));
   expect(installed).not.toContain("vite");
   expect(installed).not.toContain("typescript");

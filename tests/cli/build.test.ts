@@ -1,7 +1,7 @@
-import { readdir, rename, rm } from "node:fs/promises";
+import { readdir, rename, rm, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { consumer, copyInstallation } from "../support/consumer.js";
+import { consumer, useInstallation } from "../support/consumer.js";
 import { runNode } from "../support/process.js";
 
 test("incremental tsc and the installed CLI produce a movable Node ESM application", async () => {
@@ -71,9 +71,9 @@ test("incremental tsc and the installed CLI produce a movable Node ESM applicati
   expect(await read("dist/.go/keep")).toBe("mine");
   await rm(join(directory, "dist/.go/keep"));
   const deploy = join(directory, "deploy");
-  await copyInstallation(deploy, "production");
+  await useInstallation(deploy, "production");
   await rename(join(directory, "dist"), join(deploy, "app"));
-  await rm(join(directory, "node_modules"), { recursive: true, force: true });
+  await unlink(join(directory, "node_modules"));
   await rm(join(directory, "src"), { recursive: true, force: true });
   for (const dependency of ["typescript", "esbuild"]) {
     await expect(readdir(join(deploy, "node_modules", dependency))).rejects.toMatchObject({ code: "ENOENT" });

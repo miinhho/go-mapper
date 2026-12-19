@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -7,12 +7,25 @@ import { pathToFileURL } from "node:url";
 import { expect, onTestFinished } from "vitest";
 import { npm, root, runNode, tar } from "./process.js";
 
-export async function copyInstallation(directory: string, name: "production" | "consumer" | "next_consumer") {
+type Consumer = "consumer" | "next_consumer" | "isolated";
+
+export async function useInstallation(directory: string, name: Consumer | "production") {
   await mkdir(directory, { recursive: true });
-  execFileSync(tar, ["-xf", join(root, "tests/installed", name + ".tar"), "-C", directory]);
+  // Turbopack resolves dependencies inside its project root. Permission tests
+  // also need a private installation so chmod cannot affect other projects.
+  if (name === "isolated" || name === "next_consumer") {
+    const archive = name === "isolated" ? "consumer.tar" : "next_consumer.tar";
+    execFileSync(tar, ["-xf", join(root, "tests/installed", archive), "-C", directory]);
+    return;
+  }
+  const source = join(root, "tests/installed", name);
+  for (const file of ["package.json", "package-lock.json"]) {
+    await writeFile(join(directory, file), await readFile(join(source, file)));
+  }
+  await symlink(join(source, "node_modules"), join(directory, "node_modules"), "junction");
 }
 
-export async function consumer(name: "consumer" | "next_consumer" = "consumer") {
+export async function consumer(name: Consumer = "consumer") {
   const directory = await mkdtemp(join(tmpdir(), "go mapper consumer-"));
   onTestFinished(() => rm(directory, { recursive: true, force: true, maxRetries: 4 }));
   const put = async (name: string, source: string) => {
@@ -25,7 +38,7 @@ export async function consumer(name: "consumer" | "next_consumer" = "consumer") 
     expect(result.status, result.stdout + result.stderr).toBe(0);
     return result.stdout.trim();
   };
-  await copyInstallation(directory, name);
+  await useInstallation(directory, name);
   await put(
     "tsconfig.json",
     JSON.stringify({

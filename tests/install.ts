@@ -1,22 +1,24 @@
 import { execFileSync } from "node:child_process";
-import { cp, mkdir, mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtempDisposable, readFile, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { node, npm, tar } from "./support/process.ts";
 
 const layer = process.argv[2];
 await using work = await mkdtempDisposable(join(tmpdir(), "mapper-install-"));
-const directory = join(work.path, "app");
+const next = layer === "next_consumer";
+const directory = next ? join(work.path, "app") : resolve("tests/installed", layer);
 const manifest = join(directory, "package.json");
 const cache = join(work.path, "cache");
 const flags = ["install", "--ignore-scripts", "--no-audit", "--no-fund", "--cache", cache];
-await mkdir(directory);
+await mkdir(directory, { recursive: true });
 
+let archive: string | undefined;
 if (layer === "production") {
   // npm pack skips the symlinks Bazel uses for sandbox inputs.
   const source = join(work.path, "pkg");
   await cp("packages/go-content-mapper/pkg", source, { recursive: true, dereference: true });
-  const archive = execFileSync(
+  archive = execFileSync(
     node,
     [npm, "pack", "--ignore-scripts", "--cache", cache, "--pack-destination", directory],
     {
@@ -27,7 +29,6 @@ if (layer === "production") {
   await writeFile(manifest, JSON.stringify({ name: "fixture", private: true, type: "module" }));
   flags.push("--omit=dev", "./" + archive);
 } else {
-  const next = layer === "next_consumer";
   const base = next ? "consumer" : "production";
   execFileSync(tar, ["-xf", resolve("tests/installed", base + ".tar"), "-C", directory]);
   const source = next ? "examples/nextjs/package.json" : "package.json";
@@ -45,6 +46,9 @@ if (layer === "production") {
 }
 
 execFileSync(node, [npm, ...flags], { cwd: directory, stdio: "inherit" });
+if (archive) {
+  await unlink(join(directory, archive));
+}
 // Bazel materializes directory inputs as symlinks. Preserve npm's relative
 // bin links and executable modes in a single relocatable artifact instead.
 execFileSync(tar, [

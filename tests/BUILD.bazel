@@ -18,14 +18,15 @@ js_binary(
     tool = ":install",
     srcs = inputs,
     args = [name],
+    out_dirs = [] if name == "next_consumer" else ["installed/" + name],
     outs = ["installed/" + name + ".tar"],
     execution_requirements = {"requires-network": "1"},
     mnemonic = "InstallConsumer",
     progress_message = "Installing %s test dependencies" % name,
 ) for name, inputs in [
     ("production", ["//packages/go-content-mapper:pkg"]),
-    ("consumer", [":production", "//:consumer_manifest"]),
-    ("next_consumer", [":consumer", "//:next_example_manifest"]),
+    ("consumer", [":installed/production.tar", "//:consumer_manifest"]),
+    ("next_consumer", [":installed/consumer.tar", "//:next_example_manifest"]),
 ]]
 
 js_library(

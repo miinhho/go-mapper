@@ -5,11 +5,11 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, onTestFinished } from "vitest";
-import { npm, root, runNode } from "./process.js";
+import { npm, root, runNode, tar } from "./process.js";
 
 export async function copyInstallation(directory: string, name: "production" | "consumer" | "next_consumer") {
   await mkdir(directory, { recursive: true });
-  execFileSync("tar", ["-xf", join(root, "tests/installed", name + ".tar"), "-C", directory]);
+  execFileSync(tar, ["-xf", join(root, "tests/installed", name + ".tar"), "-C", directory]);
 }
 
 export async function consumer(name: "consumer" | "next_consumer" = "consumer") {

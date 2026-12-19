@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { cp, mkdir, mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { node, npm } from "./support/process.ts";
+import { node, npm, tar } from "./support/process.ts";
 
 const layer = process.argv[2];
 await using work = await mkdtempDisposable(join(tmpdir(), "mapper-install-"));
@@ -29,7 +29,7 @@ if (layer === "production") {
 } else {
   const next = layer === "next_consumer";
   const base = next ? "consumer" : "production";
-  execFileSync("tar", ["-xf", resolve("tests/installed", base + ".tar"), "-C", directory]);
+  execFileSync(tar, ["-xf", resolve("tests/installed", base + ".tar"), "-C", directory]);
   const source = next ? "examples/nextjs/package.json" : "package.json";
   const { dependencies, devDependencies } = JSON.parse(await readFile(source, "utf8"));
   const versions = { ...dependencies, ...devDependencies };
@@ -47,7 +47,7 @@ if (layer === "production") {
 execFileSync(node, [npm, ...flags], { cwd: directory, stdio: "inherit" });
 // Bazel materializes directory inputs as symlinks. Preserve npm's relative
 // bin links and executable modes in a single relocatable artifact instead.
-execFileSync("tar", [
+execFileSync(tar, [
   "-cf",
   resolve("tests/installed", layer + ".tar"),
   "-C",

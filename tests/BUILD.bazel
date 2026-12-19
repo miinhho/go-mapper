@@ -81,8 +81,6 @@ _UNIT = [
 
 _ADDON = "//native/bindings/node:mapper"
 
-# Vitest discovers only the files in each target's runfiles. Keep tests that
-# run against the workspace independent of the installed package.
 _INTEGRATION = {
     "core": (glob(["core/integration/**"]), [":type_fixtures", ":consumer"]),
     "cli": (glob(["cli/**"]), [":consumer", ":production"]),
@@ -129,6 +127,11 @@ test_suite(
     timeout = "long",
     args = ["run"] + args,
     data = _TEST_DATA + sources,
+    # Windows can run Vitest in the shared output tree. Limit discovery even
+    # when files from other targets are visible, before applying --test_arg.
+    env = {
+        "GO_MAPPER_TEST_FILES": ",".join(["tests/" + f for f in _INTEGRATION[name][0] if f.endswith(".test.ts")]),
+    } if name in _INTEGRATION else {},
     include_npm = name in ["core", "cli", "compatibility"],
     include_transitive_types = True,
     include_types = True,
@@ -145,7 +148,7 @@ test_suite(
         [":type_sources", ":type_fixtures"],
     ),
 ] + [
-    (name, ["--config", "vitest.e2e.config.ts"], [":" + name + "_sources", _ADDON] + deps)
+    (name, [], [":" + name + "_sources", _ADDON] + deps)
     for name, (_, deps) in _INTEGRATION.items()
 ]]
 

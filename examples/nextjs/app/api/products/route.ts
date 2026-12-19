@@ -1,6 +1,9 @@
 import { SearchProducts } from "../../../catalog/products.go";
 
 export async function GET(request: Request) {
-  const query = new URL(request.url).searchParams.get("query") ?? "";
-  return Response.json((await SearchProducts(query)) ?? []);
+  const url = new URL(request.url);
+  const query = url.searchParams.get("query") ?? "";
+  const products = await SearchProducts(query);
+
+  return Response.json(products ?? []);
 }

@@ -1,12 +1,20 @@
-# Call Go from Nuxt on Node.js
+# Import Go in Nuxt
 
-Use Nuxt 4.7.1 with Vite and Nitro 2's Node server preset. Start in the
-Nuxt project root with the [development toolchain](../getting-started.md)
-and a Go module. Build and [install the local mapper](../../CONTRIBUTING.md#build-from-a-linux-checkout).
+Use `go-content-mapper/nuxt` with Nuxt 4.7.1, Vite and Nitro 2's Node
+server preset. You can call Go in Nitro routes and server-only Nuxt
+plugins. For a working app, see the [catalog example](../../examples/nuxt/).
 
-Add the module to `nuxt.config.ts`. If you already added `goModulePlugin()`
-to `vite.plugins`, remove it. The Nuxt module configures both Vite SSR
-and Nitro, which builds the API routes and the final server.
+## Configure an existing app
+
+Start in the Nuxt project root with the [development toolchain](../getting-started.md)
+and a Go module. On Node.js 24, Nuxt 4.7.1 requires 24.15.0 or later.
+[Install the local mapper](../../CONTRIBUTING.md#build-from-a-linux-checkout)
+in `dependencies` and run `npm install -D typescript@~7.1.2`.
+
+Add `go-content-mapper/nuxt` to the existing `modules` array in
+`nuxt.config.ts`. Remove `goModulePlugin()` from `vite.plugins` if you
+added it earlier. The Nuxt module configures both Vite SSR and Nitro,
+which builds the API routes and packages the server.
 
 ```ts
 export default defineNuxtConfig({
@@ -14,41 +22,50 @@ export default defineNuxtConfig({
 });
 ```
 
-## Call Go from an API route or during SSR
+## Choose where to call Go
 
-Save this function in `server/products.go`.
+- For data a page needs on the initial request and after browser
+  interactions, import Go in a [Nitro route](../../examples/nuxt/server/api/products.get.ts).
+  Call the route with `useFetch` in your page. Nuxt passes the initial
+  result to the browser during hydration.
+- For data you need when initializing the app on the server, import Go
+  in `app/plugins/*.server.ts`. Use `useState` to share the result with
+  the browser. The plugin won't run again on client-side navigation.
 
-```go
-package products
+Keep runtime imports out of Vue components and shared composables.
+If the client build reports a Go import, check for shared modules that
+re-export Go functions. Move the call into the route or server plugin
+and pass only the result to the client.
 
-func CatalogLabel() string { return "Go menu" }
+Run `npx nuxt dev`. After editing Go, request the route again or reload
+the page to rerun a server plugin.
+
+## Check server types
+
+Nuxt regenerates the files under `.nuxt/`. For Nitro routes, extend
+the generated server config in `server/tsconfig.json`. If you already
+have a server config, add the top-level `contentMappers` entry there.
+
+```json
+{
+  "extends": "../.nuxt/tsconfig.server.json",
+  "contentMappers": [{ "package": "go-content-mapper", "extensions": [".go"] }]
+}
 ```
 
-To let the browser request the label, add `server/api/products.get.ts`.
+If your root `tsconfig.json` uses project references, change the server
+reference from `./.nuxt/tsconfig.server.json` to `./server/tsconfig.json`.
+Generate Nuxt's types before checking the routes.
 
-```ts
-import { CatalogLabel } from "../products.go";
-
-export default defineEventHandler(() => CatalogLabel());
+```sh
+npx nuxt prepare
+npx tsc -p server/tsconfig.json --noEmit --runExternalCode
 ```
 
-To use the label while rendering a page, add `app/plugins/catalog.server.ts`.
-The `.server.ts` suffix keeps the Go import out of the browser bundle.
-
-```ts
-import { CatalogLabel } from "../../server/products.go";
-
-export default defineNuxtPlugin(async () => {
-  const label = useState("catalog-label", () => "");
-  label.value = await CatalogLabel();
-});
-```
-
-Read `useState<string>("catalog-label")` in your page to share the value
-with the browser during hydration. Keep Go imports in server-only files.
-
-Run `npx nuxt dev` from the project root. Visit `/api/products` or load the
-page, change the label in Go, then refresh to see the new value.
+For plugins under `app/`, use the same setup in `app/tsconfig.json`
+with `"extends": "../.nuxt/tsconfig.app.json"`. Update the app reference
+and pass `-p app/tsconfig.json` to `tsc`. These commands check TypeScript
+files. Keep your existing Vue template checks.
 
 ## Deploy on Node.js
 

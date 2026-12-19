@@ -8,7 +8,7 @@ import { waitUntil } from "../../support/go-project.js";
 import { runNode } from "../../support/process.js";
 
 test("Nitro routes and Nuxt SSR reload Go and deploy together on Node", async () => {
-  const { directory, put, mod } = await consumer("nuxt_consumer");
+  const { directory, put, read, mod } = await consumer("nuxt_consumer");
   const cli = join(directory, "node_modules/nuxt/bin/nuxt.mjs");
   const env = { NUXT_TELEMETRY_DISABLED: "1", NODE_OPTIONS: "" };
   const ready = basename(directory);
@@ -27,13 +27,14 @@ test("Nitro routes and Nuxt SSR reload Go and deploy together on Node", async ()
     put(
       "server/products.go",
       `package products
+const Source = "import.meta.url process.env.NODE_ENV typeof window"
 func CatalogLabel() string { return "${label}" }`,
     );
   await update("Go menu");
   await put(
     "server/api/products.get.ts",
-    `import { CatalogLabel } from "../products.go";
-export default defineEventHandler(() => CatalogLabel());`,
+    `import { CatalogLabel, Source } from "../products.go";
+export default defineEventHandler(async () => Source + ": " + await CatalogLabel());`,
   );
   await put(
     "catalog/title.go",
@@ -59,20 +60,38 @@ const label = useState<string>("catalog-label")
 
   async function check(url: string, label: string) {
     const route = await get(url + "/api/products", { signal: AbortSignal.timeout(60_000) });
-    expect(await route.text()).toBe(label);
+    expect(await route.text()).toBe(`import.meta.url process.env.NODE_ENV typeof window: ${label}`);
     for (let i = 0; i < 2; i++) {
       const page = await get(url);
       expect(await page.text()).toContain(`<p>SSR ${label}</p>`);
     }
   }
 
-  await serve(directory, [cli, "dev", "--no-fork"], {}, async (url) => {
+  await using work = await mkdtempDisposable(join(tmpdir(), "nuxt-workers-"));
+  const workers = async () =>
+    (await readdir(work.path)).filter((name) => name.startsWith("go-mapper-worker-"));
+  // Nitro skips graceful worker shutdown in CI and test mode. Exercise the
+  // development lifecycle that awaits the close hooks before termination.
+  const dev = {
+    TMPDIR: work.path,
+    TEMP: work.path,
+    TMP: work.path,
+    NODE_ENV: "development",
+    TEST: "",
+    CI: "",
+    GITHUB_ACTIONS: "",
+  };
+  await serve(directory, [cli, "dev", "--no-fork"], dev, async (url) => {
+    await check(url, "Go menu");
+    expect(await workers()).toHaveLength(2);
+    // Reload Nitro without invalidating either Go package. Only the old
+    // server's close hook can retire both sets of worker files.
+    const route = "server/api/products.get.ts";
+    await put(route, (await read(route)) + "\n// Reload Nitro\n");
+    await waitUntil(async () => (await workers()).length === 0, "previous Nitro worker cleanup");
     await check(url, "Go menu");
     await update("New menu");
-    await waitUntil(async () => {
-      const response = await get(url + "/api/products").catch(() => undefined);
-      return response?.ok === true && (await response.text()) === "New menu";
-    }, "updated Nitro route");
+    await waitUntil(async () => (await workers()).length === 0, "Go revision invalidation");
     await check(url, "New menu");
   });
 
@@ -84,6 +103,7 @@ const label = useState<string>("catalog-label")
   await using deploy = await mkdtempDisposable(join(tmpdir(), "nuxt-deploy-"));
   const output = join(deploy.path, ".output");
   await rename(join(directory, ".output"), output);
+  await rename(directory, join(deploy.path, "source"));
   const assets = await readdir(join(output, "server/go"));
   expect(assets).toContain("mapper.node");
   expect(assets.some((name) => name.startsWith("worker-"))).toBe(true);

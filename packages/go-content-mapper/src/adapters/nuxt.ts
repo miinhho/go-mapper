@@ -1,30 +1,75 @@
 import { fileURLToPath, pathToFileURL } from "node:url";
+import type { Plugin as RollupPlugin } from "rollup";
 import type { Plugin } from "vite";
 import { developmentSource } from "../binding/module-source.js";
 import { analyzeBundle } from "../compiler/analyze.js";
-import { production } from "./vite/production.js";
+import { serverBundle } from "./server-bundle.js";
 
-// Nuxt runs SSR in a separate worker. Bind there instead of looking up
-// a function in the Vite dev server's module registry.
-const runtime = new URL("./development.js", import.meta.url).href;
+const runtime = new URL("./nuxt-runtime.js", import.meta.url).href;
 
-function development(): Plugin {
+function analyzeNuxt(id: string) {
+  const revision = analyzeBundle(id);
+  // Nitro replaces import.meta, process.env and typeof window even inside
+  // quoted literals, including during renderChunk. Escape the separators.
+  for (const constant of revision.module.constants ?? []) {
+    if (constant.literal.startsWith('"')) {
+      constant.literal = constant.literal
+        .replaceAll(".", "\\u002e")
+        .replaceAll(" ", "\\u0020")
+        .replaceAll("_", "\\u005f");
+    }
+  }
+  return revision;
+}
+
+function development(root: string) {
+  // Vite's SSR runner can evaluate the same ESM file again in Nitro's worker.
+  // Use Node's module cache so both paths share the session Nitro closes.
+  const path = JSON.stringify(fileURLToPath(runtime));
+  const imports = `import { createRequire } from "node:module";
+const { bind } = createRequire(${path})(${path});`;
   return {
     name: "go-content-mapper:nuxt-dev",
-    resolveId(id) {
+    resolveId(id: string) {
       if (id === runtime) {
         return { id, external: true };
       }
     },
-    load(id) {
+    load(this: { addWatchFile(path: string): void }, id: string) {
       if (!id.endsWith(".go")) {
         return;
       }
-      const { module, file, stamp } = analyzeBundle(id);
+      const { module, file, stamp } = analyzeNuxt(id);
       for (const path of [...module.watchFiles, ...module.watchDirs]) {
         this.addWatchFile(path);
       }
-      return developmentSource(module, { file }, stamp, runtime);
+      return developmentSource(module, { file, root }, stamp, { imports });
+    },
+  };
+}
+
+function nitroBuild(root: string): RollupPlugin {
+  // Nitro resolves import.meta.url against the server entry even in lazy chunks.
+  const bundle = serverBundle((_, file) => file);
+  return {
+    name: "go-content-mapper:nitro",
+    ...bundle.hooks,
+    buildStart() {
+      bundle.start(root, true);
+    },
+    load(id) {
+      if (id.endsWith(".go")) {
+        return "";
+      }
+    },
+    // Introduce Rollup file references after Nitro rewrites import.meta.
+    transform: {
+      order: "post",
+      async handler(_, id) {
+        if (id.endsWith(".go")) {
+          return { code: await bundle.load(this, id, analyzeNuxt(id)), map: null };
+        }
+      },
     },
   };
 }
@@ -47,14 +92,14 @@ function serverImports(): Plugin {
 }
 
 interface Nitro {
-  options: { node: boolean };
+  options: { node: boolean; plugins: string[] };
   hooks: {
-    hook(name: "rollup:before", setup: (nitro: unknown, config: { plugins: Plugin[] }) => void): void;
+    hook(name: "rollup:before", setup: (nitro: unknown, config: { plugins: unknown[] }) => void): void;
   };
 }
 
 interface Nuxt {
-  options: { rootDir: string; dev: boolean; vite: { plugins?: Plugin[] } };
+  options: { rootDir: string; dev: boolean; vite: { plugins?: unknown[] } };
   hook(name: "nitro:init", setup: (nitro: Nitro) => void): void;
 }
 
@@ -66,7 +111,7 @@ export default function goMapper(_: unknown, nuxt: Nuxt) {
     enforce: "pre",
     applyToEnvironment(environment) {
       if (environment.name === "ssr") {
-        return dev ? development() : serverImports();
+        return dev ? development(rootDir) : serverImports();
       }
       return {
         name: "go-content-mapper:nuxt-client",
@@ -77,10 +122,13 @@ export default function goMapper(_: unknown, nuxt: Nuxt) {
         },
       };
     },
-  });
+  } satisfies Plugin);
   nuxt.hook("nitro:init", (nitro) => {
     if (!nitro.options.node) {
       throw new Error("Go imports require a Nitro Node.js deployment.");
+    }
+    if (dev) {
+      nitro.options.plugins.push(runtime);
     }
     nitro.hooks.hook("rollup:before", (_, config) => {
       config.plugins.unshift(
@@ -91,8 +139,8 @@ export default function goMapper(_: unknown, nuxt: Nuxt) {
               return fileURLToPath(id);
             }
           },
-        },
-        dev ? development() : production(rootDir),
+        } satisfies RollupPlugin,
+        (dev ? development(rootDir) : nitroBuild(rootDir)) satisfies RollupPlugin,
       );
     });
   });

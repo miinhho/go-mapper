@@ -31,9 +31,9 @@ export function moduleSource(
 
 export function developmentSource(
   module: ModuleExports & RuntimeMetadata,
-  location: { path: string } | { file: string },
+  location: { path: string } | { file: string; root?: string },
   stamp: string,
-  runtime: string,
+  runtime: string | { imports: string },
 ) {
   if (!module.names.length) {
     return moduleSource(module);
@@ -42,7 +42,8 @@ export function developmentSource(
   const { rules, schema, signatures, constantDigest, package: pkg, dependencies } = module;
   const metadata: RuntimeMetadata = { rules, schema, signatures, constantDigest, package: pkg, dependencies };
   return moduleSource(module, {
-    imports: `import { bind } from ${JSON.stringify(runtime)};`,
+    imports:
+      typeof runtime === "string" ? `import { bind } from ${JSON.stringify(runtime)};` : runtime.imports,
     expression: `bind(${JSON.stringify({ ...location, stamp, module: metadata })})`,
   });
 }

@@ -4,24 +4,40 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { rspack, type Stats } from "@rspack/core";
+import { rspack, type Compiler, type Stats } from "@rspack/core";
 import { expect, test } from "vitest";
 import { consumer } from "../../support/consumer.js";
 import { waitUntil } from "../../support/go-project.js";
 import { runNode } from "../../support/process.js";
 
-async function project(mode: "development" | "production") {
+async function app() {
   const { directory, put } = await consumer();
   const require = createRequire(join(directory, "package.json"));
   const { goModulePlugin }: typeof import("go-content-mapper/rspack") = require("go-content-mapper/rspack");
+  return { directory, put, require, goModulePlugin };
+}
+
+async function build(compiler: Compiler) {
+  try {
+    const stats = await promisify(compiler.run.bind(compiler))();
+    expect(stats?.hasErrors(), stats?.toString({ all: false, errors: true })).toBe(false);
+  } finally {
+    await promisify(compiler.close.bind(compiler))();
+  }
+}
+
+async function project(mode: "development" | "production") {
+  const { directory, put, require, goModulePlugin } = await app();
   const output = join(directory, "dist");
-  const edit = (value: string) => put("dep/value.go", `package dep\nconst Label = "${value}"\n`);
+  const edit = (value: string) =>
+    put("dep/value.go", `package dep\ntype Text = string\nconst Label = "${value}"\n`);
   await edit("first");
   await put(
     "a/api.go",
     `package a
 import "example.org/service/dep"
-func Value() string { return "a-" + dep.Label }
+const Snapshot = dep.Label
+func Value() dep.Text { return "a-" + dep.Label }
 `,
   );
   await put(
@@ -32,13 +48,18 @@ func PID() int32 { return int32(os.Getpid()) }
 func Path() (string, error) { return os.Executable() }
 `,
   );
-  await put("b/api.go", 'package b\nfunc Value() string { return "b" }\n');
+  await put(
+    "b/api.go",
+    'package b\nimport "os"\nfunc Value() string { return "b" }\nfunc PID() int32 { return int32(os.Getpid()) }\n',
+  );
   await put("again.js", 'export { Value } from "./a/api.go";');
   await put(
     "entry.js",
-    `import { Value as a } from "./a/api.go";
+    `export { Snapshot } from "./a/api.go";
+import { Value as a } from "./a/api.go";
 import { Value as b } from "./b/api.go";
 import { Value as again } from "./again.js";
+export { PID as otherPID } from "./b/api.go";
 export { PID, Path } from "./a/worker.go";
 export function read() { return Promise.all([a(), b(), again()]); }
 `,
@@ -48,31 +69,27 @@ export function read() { return Promise.all([a(), b(), again()]); }
     context: directory,
     target: "node",
     entry: "./entry.js",
-    output: { path: output, filename: "main.cjs", library: { type: "commonjs2" } },
+    output: { path: output, filename: "server/main.cjs", library: { type: "commonjs2" } },
     plugins: [goModulePlugin()],
   });
-  return { directory, edit, output, compiler, require };
+  return { directory, put, edit, output, compiler, require };
 }
 
 test("a packaged Rspack plugin deploys repeated imports from two Go packages in one worker", async () => {
   const { compiler, output, directory } = await project("production");
-  try {
-    const stats = await promisify(compiler.run.bind(compiler))();
-    expect(stats?.hasErrors(), stats?.toString({ all: false, errors: true })).toBe(false);
-  } finally {
-    await promisify(compiler.close.bind(compiler))();
-  }
+  await build(compiler);
   await using deployed = await mkdtempDisposable(join(tmpdir(), "mapper-rspack-"));
-  await cp(output, deployed.path, { recursive: true });
+  const dist = join(deployed.path, "dist");
+  await cp(output, dist, { recursive: true });
   await rm(directory, { recursive: true, force: true });
-  const files = await readdir(deployed.path, { recursive: true });
+  const files = await readdir(dist, { recursive: true });
   expect(files.filter((name) => name.endsWith(".node"))).toEqual([join("go", "mapper.node")]);
   const workers = files.filter((name) => name.startsWith(join("go", "worker-")));
   expect(workers).toHaveLength(1);
-  const worker = await stat(join(deployed.path, workers[0]));
+  const worker = await stat(join(dist, workers[0]));
   expect(worker.mode & 0o111).toBe(process.platform === "win32" ? 0 : 0o111);
   const result = runNode(
-    ["-e", 'require("./main.cjs").read().then(values => console.log(values.join(",")))'],
+    ["-e", 'require("./dist/server/main.cjs").read().then(values => console.log(values.join(",")))'],
     {
       cwd: deployed.path,
       env: { PATH: "", SystemRoot: process.env.SystemRoot },
@@ -83,33 +100,31 @@ test("a packaged Rspack plugin deploys repeated imports from two Go packages in 
 });
 
 test("Rspack watch follows Go dependency edits and reverts, retiring temporary workers", async () => {
-  const { compiler, output, edit, require } = await project("development");
-  const entry = join(output, "main.cjs");
-  const revisions: Stats[] = [];
-  let failure: Error | null = null;
+  const { compiler, output, put, edit, require } = await project("development");
+  const entry = join(output, "server/main.cjs");
+  await put("dep/value.go", "package dep\ntype Text =\n");
+  let build = Promise.withResolvers<Stats>();
   const workers: { pid: number; path: string }[] = [];
+  const otherPids = new Set<number>();
   compiler.watch({}, (error, stats) => {
     if (error) {
-      failure = error;
+      build.reject(error);
     } else if (stats) {
-      revisions.push(stats);
+      build.resolve(stats);
     }
   });
   try {
+    expect((await build.promise).hasErrors()).toBe(true);
     for (const label of ["first", "second", "first"]) {
-      if (workers.length) {
-        revisions.length = 0;
-        await edit(label);
-      }
-      await waitUntil(() => !!failure || revisions.length > 0, "Rspack rebuild for " + label);
-      if (failure) {
-        throw failure;
-      }
-      const stats = revisions[0];
+      build = Promise.withResolvers<Stats>();
+      await edit(label);
+      const stats = await build.promise;
       expect(stats.hasErrors(), stats.toString({ all: false, errors: true })).toBe(false);
       delete require.cache[require.resolve(entry)];
       const bundle = require(entry);
+      expect(bundle.Snapshot).toBe(label);
       expect(await bundle.read()).toEqual(["a-" + label, "b", "a-" + label]);
+      otherPids.add(await bundle.otherPID());
       const pid = await bundle.PID();
       const path = await bundle.Path();
       expect(existsSync(path)).toBe(true);
@@ -122,8 +137,29 @@ test("Rspack watch follows Go dependency edits and reverts, retiring temporary w
   } finally {
     await promisify(compiler.close.bind(compiler))();
   }
+  expect(otherPids.size).toBe(1);
+  for (const pid of otherPids) {
+    expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: "ESRCH" }));
+  }
   for (const { pid, path } of workers) {
     expect(existsSync(path)).toBe(false);
     expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: "ESRCH" }));
   }
+});
+
+test("a web compiler keeps an existing .go rule and emits no native assets", async () => {
+  const { directory, put, goModulePlugin } = await app();
+  await put("snippet.go", "plain text for the browser");
+  await put("browser.js", 'import text from "./snippet.go"; console.log(text);');
+  const compiler = rspack({
+    context: directory,
+    mode: "production",
+    target: "web",
+    entry: "./browser.js",
+    output: { path: join(directory, "dist") },
+    module: { rules: [{ test: /\.go$/, type: "asset/source" }] },
+    plugins: [goModulePlugin()],
+  });
+  await build(compiler);
+  expect(await readdir(join(directory, "dist"))).toEqual(["main.js"]);
 });

@@ -8,13 +8,18 @@ import {
   FieldDescriptorProto_Type,
   FileDescriptorProtoSchema,
 } from "@bufbuild/protobuf/wkt";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { WorkerModule } from "../../../packages/go-content-mapper/src/contract.js";
 import type { NativeClient } from "../../../packages/go-content-mapper/src/platform/binding.js";
 import { createListener, withOptions } from "../../../packages/go-content-mapper/src/runtime/options.js";
 import { bindBundled, bindPrebuilt } from "../../../packages/go-content-mapper/src/runtime/prebuilt.js";
+import * as platform from "../../../packages/go-content-mapper/src/platform/platform.js";
 import * as processManager from "../../../packages/go-content-mapper/src/runtime/worker-process.js";
 import { createWorkerGroup } from "../../../packages/go-content-mapper/src/runtime/worker-session.js";
+
+beforeEach(() => {
+  vi.spyOn(platform, "nativeDirectory").mockReturnValue("installed");
+});
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -245,10 +250,9 @@ test.each([
     await expect(Promise.all([left("Echo", [7]), right("Echo", ["x"])])).resolves.toEqual([7, "x"]);
     expect(start).toHaveBeenCalledOnce();
     expect(start).toHaveBeenCalledWith(
-      binary,
+      { binary, native: mode === "bundled" ? dirname(binary) : "installed" },
       expect.any(Function),
       expect.any(Function),
-      mode === "bundled" ? dirname(binary) : undefined,
       defaults,
       expect.any(AbortSignal),
     );

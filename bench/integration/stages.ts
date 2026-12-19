@@ -10,6 +10,7 @@ import {
   protobufClient,
   type WorkerClient,
 } from "../../packages/go-content-mapper/dist/runtime/client.js";
+import { workerAssets } from "../../packages/go-content-mapper/dist/runtime/worker-assets.js";
 import { startWorker } from "../../packages/go-content-mapper/dist/runtime/worker-process.js";
 
 import type { Sampling } from "../core/runner.ts";
@@ -53,7 +54,7 @@ export async function stages(binary: string, module: WorkerModule, sampling: Sam
   // Replay identical request bytes through the same session and deadlines.
   // Both paths include native scheduling, protobuf decoding and Go execution.
   const worker = await startWorker<WorkerClient>(
-    binary,
+    workerAssets(binary),
     (native) => {
       const client = protobufClient(module, native);
       return async (name, input, signal) => {

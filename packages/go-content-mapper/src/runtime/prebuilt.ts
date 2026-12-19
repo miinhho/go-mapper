@@ -1,4 +1,4 @@
-import { dirname } from "node:path";
+import { bundledAssets } from "./worker-assets.js";
 import { fileURLToPath } from "node:url";
 import { workerProtocol, type PrebuiltModule } from "../contract.js";
 import type { WorkerDefaults } from "../settings.js";
@@ -11,8 +11,8 @@ export function bindPrebuilt(url: URL, module: PrebuiltModule, offset: number, d
 }
 
 export function bindBundled(url: URL, module: PrebuiltModule, offset: number, defaults: WorkerDefaults) {
-  const binary = fileURLToPath(url);
-  return bind(binary, module, offset, defaults, dirname(binary));
+  const { binary, native } = bundledAssets(url);
+  return bind(binary, module, offset, defaults, native);
 }
 
 function bind(

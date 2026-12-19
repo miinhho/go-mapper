@@ -2,7 +2,7 @@ import { resolveWorkerSettings, type WorkerDefaults } from "../settings.js";
 import { spawn } from "node:child_process";
 import { addAbortListener } from "node:events";
 import { openClient, type NativeClient } from "../platform/binding.js";
-import { nativeDirectory } from "../platform/platform.js";
+import type { WorkerAssets } from "./worker-assets.js";
 import { openControl, serviceName } from "./worker-control.js";
 
 // The factory is part of startup so synchronous setup failures and timeouts
@@ -84,10 +84,9 @@ function watchStartup(controller: AbortController, timeoutMs: number, closing?: 
 }
 
 export async function startWorker<Send>(
-  binary: string,
+  { binary, native }: WorkerAssets,
   createClient: (client: NativeClient) => Send,
   onExit: () => void,
-  native = nativeDirectory(),
   defaults?: WorkerDefaults,
   closing?: AbortSignal,
 ): Promise<WorkerProcess<Send>> {

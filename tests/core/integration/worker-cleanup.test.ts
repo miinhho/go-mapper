@@ -1,11 +1,15 @@
 import { readFile } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
 import { join } from "node:path";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { analyzeRevision } from "../../../packages/go-content-mapper/dist/compiler/analyze.js";
 import { buildWorker } from "../../../packages/go-content-mapper/dist/compiler/worker-build.js";
 import * as control from "../../../packages/go-content-mapper/dist/runtime/worker-control.js";
+import { workerProtocol } from "../../../packages/go-content-mapper/dist/contract.js";
+import { bindBundled } from "../../../packages/go-content-mapper/dist/runtime/prebuilt.js";
+import * as assets from "../../../packages/go-content-mapper/dist/runtime/worker-assets.js";
+import * as sessions from "../../../packages/go-content-mapper/dist/runtime/worker-session.js";
 import { startWorker } from "../../../packages/go-content-mapper/dist/runtime/worker-process.js";
-import { createWorker } from "../../../packages/go-content-mapper/dist/runtime/worker-session.js";
 import { goProject, waitUntil } from "../../support/go-project.js";
 import { runNode } from "../../support/process.js";
 
@@ -34,13 +38,31 @@ func init() {
   return { artifact, revision, path };
 }
 
+test("bundled module URLs resolving to one executable reuse its running worker", async () => {
+  const { artifact, revision, path } = await trackedWorker();
+  using resolve = vi.spyOn(assets, "bundledAssets").mockReturnValue(assets.workerAssets(artifact.binary));
+  using groups = vi.spyOn(sessions, "createWorkerGroup");
+  try {
+    const module = { ...revision.module, protocol: workerProtocol } as const;
+    const bind = (file: string) => bindBundled(pathToFileURL(join(path, file)), module, 0, {});
+    const first = await bind("one")("PID", []);
+    expect(first).toBeGreaterThan(0);
+    expect(first).toBe(Number(await readFile(path, "utf8")));
+    expect(await bind("two")("PID", [])).toBe(first);
+    expect(resolve).toHaveBeenCalledTimes(2);
+  } finally {
+    await Promise.all(groups.mock.results.map(({ value }) => value.stop()));
+    await artifact.remove();
+  }
+});
+
 test("only a successful startup reports process exit to the session owner", async () => {
   const { artifact, path } = await trackedWorker();
   try {
     const failure = new Error("client setup failed");
     const onExit = vi.fn<() => void>();
     const opening = startWorker(
-      artifact.binary,
+      assets.workerAssets(artifact.binary),
       () => {
         throw failure;
       },
@@ -51,7 +73,11 @@ test("only a successful startup reports process exit to the session owner", asyn
     const pid = Number(await readFile(path, "utf8"));
     expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: "ESRCH" }));
 
-    const session = await startWorker(artifact.binary, () => async () => undefined, onExit);
+    const session = await startWorker(
+      assets.workerAssets(artifact.binary),
+      () => async () => undefined,
+      onExit,
+    );
     await Promise.all([session.stop(), session.stop()]);
     expect(onExit).toHaveBeenCalledOnce();
   } finally {
@@ -61,7 +87,7 @@ test("only a successful startup reports process exit to the session owner", asyn
 
 test("closing during init cancels all first calls and reaps the child", async () => {
   const { artifact, revision, path } = await trackedWorker(true);
-  const worker = createWorker(() => artifact.binary, revision.module, undefined, {
+  const worker = sessions.createWorker(() => artifact.binary, revision.module, undefined, {
     startup: 30000,
     shutdown: 500,
   });
@@ -142,7 +168,7 @@ test.each([
     const artifact = await buildWorker(revision);
     onTestFinished(() => artifact.remove());
 
-    const worker = createWorker(() => artifact.binary, revision.module);
+    const worker = sessions.createWorker(() => artifact.binary, revision.module);
     onTestFinished(() => worker.stop());
 
     const open = control.openControl;

@@ -11,6 +11,7 @@ import {
 } from "../../../packages/go-content-mapper/src/adapters/node/binding.js";
 import * as analyzer from "../../../packages/go-content-mapper/src/compiler/analyze.js";
 import * as builder from "../../../packages/go-content-mapper/src/compiler/worker-build.js";
+import * as platform from "../../../packages/go-content-mapper/src/platform/platform.js";
 import * as processManager from "../../../packages/go-content-mapper/src/runtime/worker-process.js";
 import { realpathSync } from "node:fs";
 
@@ -71,6 +72,7 @@ function fixture(iterator = false, initial: Promise<void | Error> = Promise.reso
   const build = vi
     .spyOn(builder, "buildWorker")
     .mockResolvedValue({ remove, binary: "worker", buildMs: 1, binaryBytes: 2 });
+  vi.spyOn(platform, "nativeDirectory").mockReturnValue("installed");
   const start = vi.spyOn(processManager, "startWorker").mockImplementation(async () => ({
     send: async () => undefined,
     signal: new AbortController().signal,
@@ -286,7 +288,7 @@ test("an edit followed by a revert discards a successful build before any caller
   await Promise.all([pending, next]);
   expect(remove).toHaveBeenCalledOnce();
   expect(build).toHaveBeenCalledTimes(2);
-  expect(start.mock.calls.map(([binary]) => binary)).toEqual(["worker"]);
+  expect(start.mock.calls.map(([{ binary }]) => binary)).toEqual(["worker"]);
   await closeWorkers();
   expect(remove).toHaveBeenCalledOnce();
 });

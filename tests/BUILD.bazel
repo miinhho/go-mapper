@@ -1,9 +1,33 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library", "js_run_binary")
 load("@npm//:@stryker-mutator/core/package_json.bzl", stryker = "bin")
 load("@npm//:typescript/package_json.bzl", typescript = "bin")
 load("@npm//:vitest/package_json.bzl", vitest = "bin")
 
 package(default_visibility = ["//:__pkg__"])
+
+js_binary(
+    name = "install",
+    entry_point = "install.ts",
+    data = ["support/process.ts"],
+    include_npm = True,
+)
+
+# Each layer extends a private copy of the previous installation.
+[js_run_binary(
+    name = name,
+    tool = ":install",
+    srcs = inputs,
+    args = [name],
+    out_dirs = [] if name == "next_consumer" else ["installed/" + name],
+    outs = ["installed/" + name + ".tar"],
+    execution_requirements = {"requires-network": "1"},
+    mnemonic = "InstallConsumer",
+    progress_message = "Installing %s test dependencies" % name,
+) for name, inputs in [
+    ("production", ["//packages/go-content-mapper:pkg"]),
+    ("consumer", [":installed/production.tar", "//:consumer_manifest"]),
+    ("next_consumer", [":installed/consumer.tar", "//:next_example_manifest"]),
+]]
 
 js_library(
     name = "arithmetic",
@@ -18,23 +42,18 @@ js_library(
 
 js_library(
     name = "unit_sources",
-    srcs = glob(["unit/**"]),
+    srcs = glob(["**/unit/**"]),
 )
 
 js_library(
     name = "type_sources",
-    srcs = glob(["types/**"], exclude = ["types/*.go"]),
+    srcs = glob(["core/types/**"], exclude = ["core/types/*.go"]),
 )
 
 # The compiler integration suite analyzes the same Go package as the type tests.
 js_library(
     name = "type_fixtures",
-    srcs = glob(["types/*.go"]),
-)
-
-js_library(
-    name = "integration_sources",
-    srcs = glob(["integration/**"]),
+    srcs = glob(["core/types/*.go"]),
 )
 
 js_library(
@@ -56,14 +75,52 @@ filegroup(
 
 _TEST_DATA = ["//:runtime", "//:test_configs", ":test_support"]
 
-# Unit tests exercise benchmark reporting and suite selection.
 _UNIT = [
     ":unit_sources",
-    "//bench:sources",
     "//packages/go-content-mapper:test_sources",
 ]
 
 _ADDON = "//native/bindings/node:mapper"
+
+_INTEGRATION = {
+    "core": (glob(["core/integration/**"]), [":type_fixtures", ":consumer"]),
+    "cli": (glob(["cli/**"]), [":consumer", ":production"]),
+    "compatibility": (glob(["compatibility/**"]), [":consumer"]),
+    "node": (glob(["adapters/node/**"]), [":consumer"]),
+    "esbuild": (glob(["adapters/esbuild/**"]), []),
+    "vite_dev": (["adapters/vite/development.test.ts"], []),
+    "vite_ssr": (
+        glob(["adapters/vite/**"], exclude = ["adapters/vite/development.test.ts"]),
+        [":consumer", ":production"],
+    ),
+    "next_revision": (["adapters/next/revision.test.ts"], []),
+    "next_app": (
+        glob(["adapters/next/**"], exclude = ["adapters/next/unit/**", "adapters/next/revision.test.ts"]),
+        [":next_consumer"],
+    ),
+}
+
+[js_library(
+    name = name + "_sources",
+    srcs = files,
+) for name, (files, _) in _INTEGRATION.items()]
+
+_INTEGRATION_SOURCES = [":" + name + "_sources" for name in _INTEGRATION]
+
+test_suite(
+    name = "integration",
+    tests = [":" + name for name in _INTEGRATION],
+)
+
+test_suite(
+    name = "vite",
+    tests = [":vite_dev", ":vite_ssr"],
+)
+
+test_suite(
+    name = "next",
+    tests = [":next_app", ":next_revision"],
+)
 
 [vitest.vitest_test(
     name = name,
@@ -71,26 +128,29 @@ _ADDON = "//native/bindings/node:mapper"
     timeout = "long",
     args = ["run"] + args,
     data = _TEST_DATA + sources,
-    include_npm = name == "integration",
+    # Windows can run Vitest in the shared output tree. Limit discovery even
+    # when files from other targets are visible, before applying --test_arg.
+    env = {
+        "GO_MAPPER_TEST_FILES": ",".join(["tests/" + f for f in _INTEGRATION[name][0] if f.endswith(".test.ts")]),
+    } if name in _INTEGRATION else {},
+    include_npm = name in ["core", "cli", "compatibility"],
     include_transitive_types = True,
     include_types = True,
     tags = ["requires-network"],
 ) for name, args, sources in [
     (
         "unit",
-        ["tests/unit"],
-        _UNIT,
+        ["--config", "vitest.unit.config.ts"],
+        _UNIT + ["//bench:test_sources"],
     ),
     (
         "types",
         ["--typecheck.only"],
         [":type_sources", ":type_fixtures"],
     ),
-    (
-        "integration",
-        ["--config", "vitest.e2e.config.ts", "tests/integration/"],
-        [":integration_sources", ":type_fixtures", _ADDON, "//:next_example_manifest"],
-    ),
+] + [
+    (name, [], [":" + name + "_sources", _ADDON] + deps)
+    for name, (_, deps) in _INTEGRATION.items()
 ]]
 
 stryker.stryker_binary(
@@ -111,7 +171,7 @@ stryker.stryker_binary(
 vitest.vitest_binary(
     name = "property",
     args = ["run", "property.test.ts"],
-    data = _TEST_DATA + _UNIT + [":integration_sources", _ADDON],
+    data = _TEST_DATA + _UNIT + _INTEGRATION_SOURCES + [_ADDON],
     tags = ["manual"],
 )
 
@@ -121,8 +181,9 @@ typescript.tsc_test(
         "--noEmit",
         "--runExternalCode",
     ],
-    data = _TEST_DATA + _UNIT + [
-        ":integration_sources",
+    data = _TEST_DATA + _UNIT + _INTEGRATION_SOURCES + [
+        "//bench:test_sources",
+        "install.ts",
         ":release_sources",
     ],
     include_transitive_types = True,

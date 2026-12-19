@@ -22,7 +22,7 @@ Compose keeps dependencies and caches in named volumes between runs.
 ## Build from a Linux checkout
 
 For the full test suite, use Linux x64 with glibc. Install Git, a C/C++
-toolchain, Go 1.27 with cgo, Node.js 24.13.1 or later, npm and Bazelisk.
+toolchain, Go 1.27 with cgo, Node.js 24.13.1 or later, npm, tar and Bazelisk.
 Run Bazelisk as `bazel` so it picks up the version in `.bazelversion`.
 Use the pnpm version in `package.json` for linting and editor tooling.
 
@@ -106,6 +106,29 @@ and `//:integration` to check the value that reaches Node.
 Run `bazel test //:unit //internal/...` for all unit tests. The recursive
 pattern picks up new Go test packages in both the root module and the
 worker module under `internal/runtime`.
+
+Choose one or more integration targets to run only the relevant tests.
+Use `//tests:core`, `//tests:cli` or `//tests:compatibility` for mapper behavior,
+command-line builds or comparisons across execution modes. The adapter
+targets are `//tests:node`, `//tests:esbuild`, `//tests:vite` and `//tests:next`.
+
+```sh
+bazel test -c opt //tests:next
+bazel test -c opt //tests:vite //tests:esbuild
+```
+
+Bazel prepares and caches the installed packages each target needs.
+Run `//tests:vite_dev`, `//tests:next_revision` or `//tests:esbuild` to
+exercise workspace code without installing a consumer app.
+
+To filter files, pass `--test_arg` to a single Vitest target. For Vite SSR
+and Next.js app tests, use `//tests:vite_ssr` and `//tests:next_app`.
+
+```sh
+bazel test //tests:unit --test_arg=tests/core/
+bazel test //tests:unit --test_arg=bench/tests/
+bazel test -c opt //tests:next_app --test_arg=development.test.ts
+```
 
 For changes to shared state, also run the Go race detector.
 
@@ -207,7 +230,7 @@ bazel run -c opt //:gremlins -- unleash ./internal/runtime/ipc \
 
 - Link the issue and describe how a caller can observe the change.
 - For type changes, cover the Go signature, inferred TypeScript type and runtime
-  conversion. Add Vitest type cases under `tests/types` and exercise the worker
+  conversion. Add Vitest type cases under `tests/core/types` and exercise the worker
   with a real import when behavior crosses the process boundary.
 - For performance changes, report the workload and [benchmark results](docs/benchmarks.md).
 - Record the checks you ran and any platform or packaging limitations in the

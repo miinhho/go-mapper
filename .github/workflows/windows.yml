@@ -42,4 +42,5 @@ jobs:
         shell: pwsh
         run: |
           $env:GOROOT = go env GOROOT
-          bazel test --keep_going -c opt //:unit //internal/... //:check //:types //:integration //:verify
+          # iceoryx2 scans a machine-wide node registry during worker startup and cleanup.
+          bazel test --local_test_jobs=1 --keep_going -c opt //:unit //internal/... //:check //:types //:integration //:verify

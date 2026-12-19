@@ -4,6 +4,9 @@ import { fileURLToPath } from "node:url";
 
 // Deployment tests run with an empty PATH. Bazel's Node wrapper needs a shell.
 export const node = process.env.JS_BINARY__NODE_BINARY ?? process.execPath;
+// MSYS tar treats drive letters in absolute archive paths as remote hosts.
+export const tar =
+  process.platform === "win32" ? join(process.env.SystemRoot ?? "C:/Windows", "System32/tar.exe") : "tar";
 // Use the npm CLI bundled with Node, bypassing the Windows npm.cmd wrapper.
 export const npm = join(
   dirname(node),

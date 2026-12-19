@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, expect, onTestFinished } from "vitest";
-import { collect } from "../../../bench/ipc/trace.ts";
+import { collect } from "../ipc/trace.ts";
 
 function fixture(count = 2) {
   const dir = mkdtempSync(join(tmpdir(), "mapper-test-clock-"));

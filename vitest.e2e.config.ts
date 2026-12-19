@@ -5,7 +5,7 @@ export default mergeConfig(
   config,
   defineConfig({
     test: {
-      exclude: ["tests/**/unit/**", "tests/release/**"],
+      exclude: ["tests/**/unit/**", "tests/release/**", "bench/tests/**"],
       fileParallelism: true,
       maxWorkers: 2,
       globalSetup: ["./tests/support/installed-consumer.ts"],

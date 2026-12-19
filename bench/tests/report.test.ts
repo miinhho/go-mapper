@@ -1,6 +1,6 @@
-import { parseGo } from "../../../bench/core/go-output.ts";
+import { parseGo } from "../core/go-output.ts";
 import { expect, test } from "vitest";
-import { summarize, type Report } from "../../../bench/core/report.ts";
+import { summarize, type Report } from "../core/report.ts";
 
 const baseline: Report = {
   version: 1,

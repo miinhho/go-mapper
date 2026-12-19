@@ -7,7 +7,7 @@ if (process.platform === "darwin" && process.env.TEST_TMPDIR) {
 
 export default defineConfig({
   test: {
-    include: ["tests/**/*.test.ts"],
+    include: ["tests/**/*.test.ts", "bench/tests/**/*.test.ts"],
     typecheck: {
       checker: "./tools/typecheck.ts",
       tsconfig: "tests/core/types/tsconfig.json",

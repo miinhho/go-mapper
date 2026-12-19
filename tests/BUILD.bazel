@@ -59,10 +59,8 @@ filegroup(
 
 _TEST_DATA = ["//:runtime", "//:test_configs", ":test_support"]
 
-# Unit tests exercise benchmark reporting and suite selection.
 _UNIT = [
     ":unit_sources",
-    "//bench:sources",
     "//packages/go-content-mapper:test_sources",
 ]
 
@@ -82,7 +80,7 @@ _ADDON = "//native/bindings/node:mapper"
     (
         "unit",
         ["--config", "vitest.unit.config.ts"],
-        _UNIT,
+        _UNIT + ["//bench:test_sources"],
     ),
     (
         "types",
@@ -125,6 +123,7 @@ typescript.tsc_test(
         "--runExternalCode",
     ],
     data = _TEST_DATA + _UNIT + [
+        "//bench:test_sources",
         ":integration_sources",
         ":release_sources",
     ],

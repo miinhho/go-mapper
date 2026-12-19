@@ -4,6 +4,6 @@ import config from "./vitest.config.js";
 export default defineConfig({
   test: {
     ...config.test,
-    include: ["tests/**/unit/**/*.test.ts"],
+    include: ["tests/**/unit/**/*.test.ts", "bench/tests/**/*.test.ts"],
   },
 });

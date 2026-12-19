@@ -112,6 +112,7 @@ with `--test_arg`. Repeat the flag to select several paths in one run.
 
 ```sh
 bazel test //tests:unit --test_arg=tests/core/
+bazel test //tests:unit --test_arg=bench/tests/
 bazel test -c opt //:integration --test_arg=tests/adapters/next/
 bazel test -c opt //:integration --test_arg=tests/adapters/vite/ --test_arg=tests/adapters/esbuild/
 ```

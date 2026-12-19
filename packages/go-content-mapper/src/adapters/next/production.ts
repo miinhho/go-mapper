@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { glob, link, readFile, rm, writeFile } from "node:fs/promises";
+import { glob, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join, posix, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { BundleRevision } from "../../compiler/analyze.js";
@@ -13,16 +13,19 @@ import { prebuiltMetadata, WorkerBuild } from "../../worker-build/index.js";
 import { assetDirectory, markerSource, publishWorkers, readMarker } from "./assets.js";
 
 async function writeRegistration(path: string, revision: BundleRevision) {
-  const contents = JSON.stringify(revision);
+  const contents = Buffer.from(JSON.stringify(revision));
   const temporary = `${path}.${randomUUID()}.tmp`;
   try {
     await writeFile(temporary, contents, { mode: 0o600, flag: "wx" });
-    // Turbopack can run the same loader in several processes. Publish the
-    // complete file once without replacing a registration another loader owns.
     try {
-      await link(temporary, path);
+      await rename(temporary, path);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST" || (await readFile(path, "utf8")) !== contents) {
+      // Windows can deny replacement when another Turbopack loader just published the same revision.
+      if ((error as NodeJS.ErrnoException).code !== "EPERM") {
+        throw error;
+      }
+      const published = await readFile(path).catch(() => undefined);
+      if (!published?.equals(contents)) {
         throw error;
       }
     }

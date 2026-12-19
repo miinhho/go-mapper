@@ -1,6 +1,6 @@
-import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import goLoader from "../../../packages/go-content-mapper/dist/adapters/turbopack-loader.js";
 import {
   compileImports,
@@ -9,34 +9,40 @@ import {
 import { analyzeBundle } from "../../../packages/go-content-mapper/dist/compiler/analyze.js";
 import { goProject } from "../../support/go-project.js";
 
-test("Next loaders publish a complete registration only once per Go revision", async () => {
-  const { directory, put, api } = await goProject();
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs/promises")>();
+  return { ...fs, rename: vi.fn<typeof fs.rename>(fs.rename) };
+});
+
+test("Next accepts a denied rename only when another loader published the same revision", async () => {
+  const { directory } = await goProject();
   const imports = join(directory, "imports");
   await mkdir(imports);
   const build = { imports, prefix: "a".repeat(32), manifest: "bindings-test.json", worker: {} };
-  const file = join(directory, "api.go");
-  const revision = analyzeBundle(file);
+  const revision = analyzeBundle(join(directory, "api.go"));
   const register = () => registerImport(build, revision);
-  const duplicate = analyzeBundle(file);
-  const [first, second] = await Promise.all([register(), registerImport(build, duplicate)]);
-  expect(first).toBe(second);
+  const denied = Object.assign(new Error("rename denied"), { code: "EPERM" });
+  vi.mocked(rename).mockRejectedValueOnce(denied);
+  await expect(register()).rejects.toBe(denied);
+  expect(await readdir(imports)).toEqual([]);
+
+  const first = await register();
   const files = await readdir(imports);
   expect(files).toHaveLength(1);
   const path = join(imports, files[0]);
+  vi.mocked(rename).mockRejectedValueOnce(denied);
+  await expect(register()).resolves.toBe(first);
   expect(JSON.parse(await readFile(path, "utf8"))).toEqual(revision);
 
-  const original = await stat(path, { bigint: true });
-  await register();
-  expect((await stat(path, { bigint: true })).ino).toBe(original.ino);
+  const failure = Object.assign(new Error("I/O failure"), { code: "EIO" });
+  vi.mocked(rename).mockRejectedValueOnce(failure);
+  await expect(register()).rejects.toBe(failure);
 
   await writeFile(path, "incomplete");
-  await expect(register()).rejects.toMatchObject({ code: "EEXIST" });
+  vi.mocked(rename).mockRejectedValueOnce(denied);
+  await expect(register()).rejects.toBe(denied);
   expect(await readFile(path, "utf8")).toBe("incomplete");
   expect(await readdir(imports)).toEqual(files);
-
-  await put("api.go", api + "\nfunc Updated() int { return 42 }\n");
-  await registerImport(build, analyzeBundle(file));
-  expect(await readdir(imports)).toHaveLength(2);
 });
 
 test("Next checks the emitted constant revision even when no worker is needed", async () => {

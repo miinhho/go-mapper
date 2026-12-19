@@ -90,6 +90,7 @@ bundle, or build both the page and server with Vite SSR.
 | [esbuild](docs/integrations/esbuild.md)                                          | The esbuild plugin                              | Run the bundle directly                |
 | [Vite SSR](docs/integrations/vite.md#build-and-deploy-both-entries)              | The Vite plugin during the server build         | Run your Node server                   |
 | [Next.js App Router](docs/integrations/next.md)                                  | Run `go-mapper next build`                      | `next start` or standalone `server.js` |
+| [Nuxt and Nitro](docs/integrations/nuxt.md)                                      | The Nuxt module during `nuxt build`             | `node .output/server/index.mjs`        |
 
 See [what to deploy](docs/deployment.md) for the files and dependencies
 each path needs.

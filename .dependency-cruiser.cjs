@@ -66,6 +66,12 @@ module.exports = {
       },
     },
     boundary("adapters/esbuild", ["digest", "platform/", "project/", "worker-build/"], ["esbuild"]),
+    boundary("adapters/development", ["development/", "project/"]),
+    boundary(
+      "adapters/nuxt",
+      ["binding/module-source", "compiler/analyze", "adapters/vite/production"],
+      ["vite"],
+    ),
     boundary("adapters/turbopack-loader", [
       "adapters/next/assets",
       "adapters/next/production",

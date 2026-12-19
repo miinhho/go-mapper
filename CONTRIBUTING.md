@@ -110,7 +110,8 @@ worker module under `internal/runtime`.
 Choose one or more integration targets to run only the relevant tests.
 Use `//tests:core`, `//tests:cli` or `//tests:compatibility` for mapper behavior,
 command-line builds or comparisons across execution modes. The adapter
-targets are `//tests:node`, `//tests:esbuild`, `//tests:vite` and `//tests:next`.
+targets are `//tests:node`, `//tests:esbuild`, `//tests:vite`, `//tests:next`
+and `//tests:nuxt`.
 
 ```sh
 bazel test -c opt //tests:next

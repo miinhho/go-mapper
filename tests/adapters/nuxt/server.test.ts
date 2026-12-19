@@ -1,0 +1,101 @@
+import { glob, mkdtempDisposable, readFile, readdir, rename } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
+import { expect, test } from "vitest";
+import { appServer, get } from "../../support/app-server.js";
+import { consumer } from "../../support/consumer.js";
+import { waitUntil } from "../../support/go-project.js";
+import { runNode } from "../../support/process.js";
+
+test("Nitro routes and Nuxt SSR reload Go and deploy together on Node", async () => {
+  const { directory, put, mod } = await consumer("nuxt_consumer");
+  const cli = join(directory, "node_modules/nuxt/bin/nuxt.mjs");
+  const env = { NUXT_TELEMETRY_DISABLED: "1", NODE_OPTIONS: "" };
+  const ready = basename(directory);
+  const serve = appServer(ready, env);
+  await put("public/ready.txt", ready);
+  await put(
+    "nuxt.config.ts",
+    `export default defineNuxtConfig({
+    compatibilityDate: "2026-01-01",
+    devtools: { enabled: false },
+    modules: ["go-content-mapper/nuxt"]
+  })`,
+  );
+  await put("go.mod", mod);
+  const update = (label: string) =>
+    put(
+      "server/products.go",
+      `package products
+func CatalogLabel() string { return "${label}" }`,
+    );
+  await update("Go menu");
+  await put(
+    "server/api/products.get.ts",
+    `import { CatalogLabel } from "../products.go";
+export default defineEventHandler(() => CatalogLabel());`,
+  );
+  await put(
+    "catalog/title.go",
+    `package catalog
+import "example.org/service/server"
+func PageTitle() string { return "SSR " + products.CatalogLabel() }`,
+  );
+  await put(
+    "app/plugins/catalog.server.ts",
+    `import { PageTitle } from "../../catalog/title.go";
+export default defineNuxtPlugin(async () => {
+  const label = useState("catalog-label", () => "");
+  label.value = await PageTitle();
+});`,
+  );
+  await put(
+    "app/app.vue",
+    `<script setup lang="ts">
+const label = useState<string>("catalog-label")
+</script>
+<template><p>{{ label }}</p></template>`,
+  );
+
+  async function check(url: string, label: string) {
+    const route = await get(url + "/api/products", { signal: AbortSignal.timeout(60_000) });
+    expect(await route.text()).toBe(label);
+    for (let i = 0; i < 2; i++) {
+      const page = await get(url);
+      expect(await page.text()).toContain(`<p>SSR ${label}</p>`);
+    }
+  }
+
+  await serve(directory, [cli, "dev", "--no-fork"], {}, async (url) => {
+    await check(url, "Go menu");
+    await update("New menu");
+    await waitUntil(async () => {
+      const response = await get(url + "/api/products").catch(() => undefined);
+      return response?.ok === true && (await response.text()) === "New menu";
+    }, "updated Nitro route");
+    await check(url, "New menu");
+  });
+
+  const build = runNode([cli, "build", "--preset", "node-server"], {
+    cwd: directory,
+    env: { ...process.env, ...env },
+  });
+  expect(build.status, build.stdout + build.stderr).toBe(0);
+  await using deploy = await mkdtempDisposable(join(tmpdir(), "nuxt-deploy-"));
+  const output = join(deploy.path, ".output");
+  await rename(join(directory, ".output"), output);
+  const assets = await readdir(join(output, "server/go"));
+  expect(assets).toContain("mapper.node");
+  expect(assets.some((name) => name.startsWith("worker-"))).toBe(true);
+  const cwd = join(output, "public");
+  for await (const file of glob("**/*", { cwd, withFileTypes: true })) {
+    if (!file.isFile()) {
+      continue;
+    }
+    expect(file.name).not.toMatch(/\.node$|^worker-|\.go$/);
+    expect(await readFile(join(file.parentPath, file.name), "utf8")).not.toMatch(
+      /CatalogLabel|PageTitle|mapper\.node/,
+    );
+  }
+  await serve(output, ["server/index.mjs"], { PATH: "" }, (url) => check(url, "New menu"));
+}, 180_000);

@@ -1,7 +1,7 @@
-import { createDevelopmentSession } from "../../development/session.js";
-import { projectSettings } from "../../project/settings.js";
+import { createDevelopmentSession } from "../development/session.js";
+import { projectSettings } from "../project/settings.js";
 
-// Next starts the server through its own package entry point. Read settings from the app.
+// Framework CLIs start the server through their own package entry points.
 const session = createDevelopmentSession({ defaults: () => projectSettings(process.cwd()).worker });
 export const { bind } = session;
 

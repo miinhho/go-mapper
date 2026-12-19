@@ -32,6 +32,9 @@ write the output to `dist/`.
   For `next start`, ship `.next/` and include `.go-mapper/turbopack/` if generated.
   For standalone output, deploy the contents of `.next/standalone/`
   and run `node server.js` from the deployed app directory.
+- [Nuxt](integrations/nuxt.md#deploy-on-nodejs) with Nitro's Node server preset
+  needs the entire `.output/` directory. Run `node .output/server/index.mjs`
+  and serve only `.output/public/` as static files.
 
 Before deploying, check whether your Go packages rely on separate copies of
 shared state. The development server runs one worker per Go package, but a

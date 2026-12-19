@@ -28,8 +28,9 @@
     "./register": "./dist/adapters/node/register.js",
     "./esbuild": "./dist/adapters/esbuild.js",
     "./next": "./dist/adapters/next/index.js",
-    "./next/development": "./dist/adapters/next/development.js",
+    "./next/development": "./dist/adapters/development.js",
     "./next/runtime": "./dist/adapters/next/runtime.js",
+    "./nuxt": "./dist/adapters/nuxt.js",
     "./vite": "./dist/adapters/vite/index.js"
   },
   "publishConfig": {

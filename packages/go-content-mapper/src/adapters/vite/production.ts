@@ -11,14 +11,15 @@ import { prebuiltSource, WorkerBuild } from "../../worker-build/index.js";
 const runtime = "virtual:go-content-mapper/runtime";
 const addon = "go/mapper.node";
 
-export function production(): Plugin {
+export function production(nitroRoot?: string): Plugin {
   const modules = new Map<string, BundleRevision>();
   const workers = new Map<string, { fileName: string; source: Uint8Array }>();
   let native: Promise<Uint8Array> | undefined;
   const links = new Map<string, { fileName: string; offset: number }>();
   let reference: string | undefined;
   let settings: ReturnType<typeof projectSettings>;
-  return {
+  let emitAssets: boolean;
+  const plugin = {
     name: "go-content-mapper:build",
     apply: "build",
     applyToEnvironment: (environment) => environment.name === "ssr",
@@ -29,7 +30,8 @@ export function production(): Plugin {
       reference = undefined;
       native = undefined;
       links.clear();
-      settings = projectSettings(this.environment.config.root);
+      settings = projectSettings(nitroRoot ?? this.environment.config.root);
+      emitAssets = nitroRoot !== undefined || this.environment.config.build.emitAssets;
     },
     resolveId(id) {
       if (id === runtime) {
@@ -52,7 +54,7 @@ export function production(): Plugin {
       if (!module.names.length) {
         return moduleSource(module);
       }
-      // Rolldown retains the originating module ID for a file reference until
+      // Rollup and Rolldown retain the originating module ID for a file reference until
       // rendering, when we know both the dispatch order and the chunk path.
       native ??= readFile(join(nativeDirectory(), "mapper.node"));
       const source = await native;
@@ -60,7 +62,7 @@ export function production(): Plugin {
         type: "asset",
         name: "mapper.node",
         source,
-        fileName: this.environment.config.build.emitAssets ? addon : undefined,
+        fileName: emitAssets ? addon : undefined,
       });
       return prebuiltSource(
         revision,
@@ -102,7 +104,8 @@ export function production(): Plugin {
       if (!link) {
         this.error("Missing Go worker binding for " + moduleId);
       }
-      const path = posix.relative(posix.dirname(chunkId), link.fileName);
+      // Nitro resolves import.meta.url against its server entry, even in lazy chunks.
+      const path = nitroRoot ? link.fileName : posix.relative(posix.dirname(chunkId), link.fileName);
       return `({path:${JSON.stringify(path)},offset:${link.offset}})`;
     },
     generateBundle: {
@@ -113,7 +116,7 @@ export function production(): Plugin {
         }
         const assets = [...workers.values()];
         // Vite drops ordinary assets from SSR output before post hooks run.
-        if (!this.environment.config.build.emitAssets) {
+        if (!emitAssets) {
           assets.push({ fileName: addon, source: await native });
         }
         for (const asset of assets) {
@@ -130,6 +133,25 @@ export function production(): Plugin {
           await chmod(resolve(dir, fileName), 0o755);
         }
       }
+    },
+  } satisfies Plugin;
+  if (!nitroRoot) {
+    return plugin;
+  }
+  // Nitro replaces import.meta during transform. Introduce Rollup's file
+  // references afterwards so resolveFileUrl can still link each Go import.
+  return {
+    ...plugin,
+    load(id) {
+      if (id.endsWith(".go")) {
+        return "";
+      }
+    },
+    transform: {
+      order: "post",
+      handler(_, id) {
+        return plugin.load.call(this, id);
+      },
     },
   };
 }

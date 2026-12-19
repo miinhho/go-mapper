@@ -82,6 +82,26 @@ function fixture(iterator = false, initial: Promise<void | Error> = Promise.reso
   return { change, watch, analyze, build, start, remove, revision, call: bind({ path, ...revision() }) };
 }
 
+test("idle cleanup waits for callers but ignores a failed unused watch", async () => {
+  const { revision, remove } = fixture();
+  const session = createDevelopmentSession({ defaults: () => ({}) });
+  const pending = Promise.withResolvers<void>();
+  vi.spyOn(session.watcher, "watchRevision")
+    .mockReturnValueOnce({ ready: Promise.resolve(new Error("unused")), cancel() {} })
+    .mockReturnValueOnce({ ready: pending.promise, cancel() {} });
+  try {
+    session.bind({ ...revision(), file: join("unused", "other.go") });
+    const call = session.bind(revision())("Run", []);
+    expect(session.resetIfIdle()).toBeUndefined();
+    pending.resolve();
+    await call;
+    await session.resetIfIdle();
+    expect(remove).toHaveBeenCalledOnce();
+  } finally {
+    await session.close();
+  }
+});
+
 test("concurrent closes wait for the same worker artifact cleanup", async () => {
   const { call, remove } = fixture();
   await call("Run", []);

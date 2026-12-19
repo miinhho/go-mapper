@@ -24,6 +24,7 @@ export function createDevelopmentSession(options: SessionOptions) {
   // Replaced workers remain reachable until their calls finish and cleanup settles.
   const revisions = new Set<Revision>();
   let generation = 0;
+  let waiting = 0;
   let closed = false;
   const builds = new Map<string, Promise<WorkerArtifact>>();
 
@@ -200,7 +201,13 @@ export function createDevelopmentSession(options: SessionOptions) {
       if (current.ready) {
         const ready = current.ready;
         const signal = callSignal(observer);
-        const error = signal ? await withAbort(signal, () => ready) : await ready;
+        let error: void | Error;
+        waiting++;
+        try {
+          error = signal ? await withAbort(signal, () => ready) : await ready;
+        } finally {
+          waiting--;
+        }
         if (error) {
           current.invalidate();
           throw error;
@@ -232,10 +239,8 @@ export function createDevelopmentSession(options: SessionOptions) {
   function resetIfIdle() {
     // Another beforeExit listener may already be dispatching a call or
     // waiting for the watcher's initial revision check.
-    for (const entry of packages.values()) {
-      if (entry.ready) {
-        return;
-      }
+    if (waiting) {
+      return;
     }
     for (const revision of revisions) {
       if (revision.active) {

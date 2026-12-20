@@ -2,12 +2,15 @@ import { execFileSync } from "node:child_process";
 import { cp, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, onTestFinished, test } from "vitest";
+import { afterAll, beforeAll, expect, onTestFinished, test } from "vitest";
 import { node, npm, root } from "../support/process.ts";
 
-test("a fresh project can import and call Go using the two release archives", async () => {
-  const cwd = await mkdtemp(join(tmpdir(), "go mapper pack "));
-  onTestFinished(() => rm(cwd, { recursive: true, force: true, maxRetries: 3 }));
+const releaseTimeout = 300_000;
+let cwd: string;
+let env: NodeJS.ProcessEnv;
+
+beforeAll(async () => {
+  cwd = await mkdtemp(join(tmpdir(), "go mapper pack "));
 
   const { devDependencies } = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
   await writeFile(
@@ -46,7 +49,7 @@ test("a fresh project can import and call Go using the two release archives", as
 
   // A caller-supplied library directory must not override the packaged IPC archive.
   await writeFile(join(cwd, "libgomapper_ipc.a"), "wrong archive");
-  const env = {
+  env = {
     ...process.env,
     GOWORK: "off",
     GOMODCACHE: join(cwd, "empty-modcache"),
@@ -56,32 +59,50 @@ test("a fresh project can import and call Go using the two release archives", as
   };
 
   const release = join(root, "tools/release");
-  execFileSync(
-    node,
-    [
-      npm,
-      "install",
-      "--ignore-scripts",
-      "--no-audit",
-      "--no-fund",
-      join(release, "mapper.tgz"),
-      join(release, "platform.tgz"),
-    ],
-    { cwd, env, timeout: 120_000 },
+  run(
+    npm,
+    "install",
+    "--ignore-scripts",
+    "--no-audit",
+    "--no-fund",
+    join(release, "mapper.tgz"),
+    join(release, "platform.tgz"),
   );
+}, releaseTimeout);
 
-  function run(...args: string[]) {
-    return execFileSync(node, args, { cwd, env, encoding: "utf8", timeout: 120_000 }).trim();
+afterAll(async () => {
+  if (cwd) {
+    await rm(cwd, { recursive: true, force: true, maxRetries: 3 });
   }
+});
 
-  run("node_modules/typescript/bin/tsc", "--runExternalCode");
-  expect(run("--import", "go-content-mapper/register", "release/main.ts")).toBe("42");
-  run("node_modules/go-content-mapper/dist/cli/index.js", "build");
+function run(...args: string[]) {
+  return execFileSync(node, args, { cwd, env, encoding: "utf8", timeout: 120_000 }).trim();
+}
 
-  // A deployed worker must still run without the compiler.
+async function hideCompiler() {
   const bin = join(cwd, "node_modules", "@go-content-mapper", process.platform + "-" + process.arch, "bin");
   await rename(bin, bin + "-hidden");
-  expect(run("--import", "go-content-mapper/prebuilt", "dist/release/main.js")).toBe("42");
+  onTestFinished(() => rename(bin + "-hidden", bin));
+}
+
+test("register calls Go from TypeScript in a fresh installation", { timeout: releaseTimeout }, () => {
+  expect(run("--import", "go-content-mapper/register", "release/main.ts")).toBe("42");
+});
+
+test(
+  "a TypeScript build runs with prebuilt Go workers after removing the compiler",
+  { timeout: releaseTimeout },
+  async () => {
+    run("node_modules/typescript/bin/tsc", "--runExternalCode");
+    run("node_modules/go-content-mapper/dist/cli/index.js", "build");
+    await hideCompiler();
+    expect(run("--import", "go-content-mapper/prebuilt", "dist/release/main.js")).toBe("42");
+  },
+);
+
+test("register reports a missing analyzer", { timeout: releaseTimeout }, async () => {
+  await hideCompiler();
   expect(() => run("--import", "go-content-mapper/register", "release/main.ts")).toThrow(
     /Missing Go analyzer/,
   );

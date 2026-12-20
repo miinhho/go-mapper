@@ -2,7 +2,7 @@
 
 <!--
 Who is affected, what problem do they face, and how does this change help?
-Link the issue. Mention trade-offs or migration steps that affect users.
+Link the issue. Mention relevant trade-offs, compatibility changes and migration steps.
 -->
 
 ## Test Plan
@@ -19,7 +19,8 @@ Link the issue. Mention trade-offs or migration steps that affect users.
 If AI wrote or modified code, tests or documentation, follow the independent
 review steps in CONTRIBUTING.md before opening this PR, including as a draft.
 Record the reviewed base and head SHAs, outcome, resolutions and material gaps.
-Remove this section if no AI-assisted changes are included.
+For human-only changes, remove the Independent Review heading and this comment.
+Keep the checklist below.
 -->
 
 <details>

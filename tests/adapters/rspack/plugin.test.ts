@@ -99,32 +99,48 @@ test("a packaged Rspack plugin deploys repeated imports from two Go packages in 
   expect(result.stdout.trim()).toBe("a-first,b,a-first");
 });
 
-// Re-enable on Windows after upgrading fsnotify and verifying worker reuse (#321, fsnotify/fsnotify#768).
-test.skipIf(process.platform === "win32")("Rspack watch reloads Go edits and reverts", async () => {
-  const { compiler, output, put, edit, require } = await project("development");
+function watchProject({ compiler, output, edit, require }: Awaited<ReturnType<typeof project>>) {
   let closing: Promise<void> | undefined;
   const close = () => (closing ??= promisify(compiler.close.bind(compiler))());
   onTestFinished(close);
   const entry = join(output, "server/main.cjs");
-  await put("dep/value.go", "package dep\ntype Text =\n");
-  let build = Promise.withResolvers<Stats>();
-  const workers: { pid: number; path: string }[] = [];
-  const otherPids = new Set<number>();
+  let pending = Promise.withResolvers<Stats>();
   compiler.watch({}, (error, stats) => {
     if (error) {
-      build.reject(error);
+      pending.reject(error);
     } else if (stats) {
-      build.resolve(stats);
+      pending.resolve(stats);
     }
   });
-  expect((await build.promise).hasErrors()).toBe(true);
-  for (const label of ["first", "second", "first"]) {
-    build = Promise.withResolvers<Stats>();
-    await edit(label);
-    const stats = await build.promise;
+  function load(stats: Stats) {
     expect(stats.hasErrors(), stats.toString({ all: false, errors: true })).toBe(false);
     delete require.cache[require.resolve(entry)];
-    const bundle = require(entry);
+    return require(entry);
+  }
+  async function rebuild(label: string) {
+    pending = Promise.withResolvers<Stats>();
+    await edit(label);
+    return load(await pending.promise);
+  }
+  return { initial: pending.promise, load, rebuild, close };
+}
+
+test("Rspack watch recovers after a broken Go dependency is fixed", async () => {
+  const fixture = await project("development");
+  await fixture.put("dep/value.go", "package dep\ntype Text =\n");
+  const { initial, rebuild } = watchProject(fixture);
+  expect((await initial).hasErrors()).toBe(true);
+  const bundle = await rebuild("fixed");
+  expect(bundle.Snapshot).toBe("fixed");
+  expect(await bundle.read()).toEqual(["a-fixed", "b", "a-fixed"]);
+});
+
+test("Rspack watch reloads Go edits and reverts, retiring temporary workers", async () => {
+  const { initial, load, rebuild, close } = watchProject(await project("development"));
+  const otherPids = new Set<number>();
+  const workers: { pid: number; path: string }[] = [];
+  for (const label of ["first", "second", "first"]) {
+    const bundle = workers.length ? await rebuild(label) : load(await initial);
     expect(bundle.Snapshot).toBe(label);
     expect(await bundle.read()).toEqual(["a-" + label, "b", "a-" + label]);
     otherPids.add(await bundle.otherPID());
@@ -138,7 +154,6 @@ test.skipIf(process.platform === "win32")("Rspack watch reloads Go edits and rev
     workers.push({ pid, path });
   }
   await close();
-  expect(otherPids.size).toBe(1);
   for (const pid of otherPids) {
     expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: "ESRCH" }));
   }
@@ -146,8 +161,26 @@ test.skipIf(process.platform === "win32")("Rspack watch reloads Go edits and rev
     expect(existsSync(path)).toBe(false);
     expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: "ESRCH" }));
   }
+});
 
-  // A separate server can start its last call before the mapper sees beforeExit.
+// Re-enable after upgrading fsnotify and verifying worker reuse on Windows (#321, fsnotify/fsnotify#768).
+test.skipIf(process.platform === "win32")("Rspack reuses unchanged Go workers", async () => {
+  const { initial, load, rebuild } = watchProject(await project("development"));
+  const first = load(await initial);
+  await first.read();
+  const pid = await first.otherPID();
+  for (const label of ["second", "first"]) {
+    const bundle = await rebuild(label);
+    expect(bundle.Snapshot).toBe(label);
+    await bundle.read();
+    expect(await bundle.otherPID()).toBe(pid);
+  }
+});
+
+test("a separate Rspack server can finish a Go call during beforeExit", async () => {
+  const { compiler, output } = await project("development");
+  await build(compiler);
+  const entry = join(output, "server/main.cjs");
   const server = runNode([
     "-e",
     `process.once("beforeExit", async () => console.log(await app.Path()));

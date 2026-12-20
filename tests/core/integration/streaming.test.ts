@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import { goProject } from "../../support/go-project.js";
 import { runNode } from "../../support/process.js";
 
@@ -18,9 +18,10 @@ ${script}`,
   return result;
 }
 
-test("iterators preserve order and byte ownership across pauses and surface terminal errors", async () => {
-  const result = await exercise(
-    `
+describe("output streams", () => {
+  test("iterators preserve order and byte ownership across pauses and surface terminal errors", async () => {
+    const result = await exercise(
+      `
 import (
   "errors"
   "iter"
@@ -42,7 +43,7 @@ func Fail() iter.Seq2[int32, error] {
   }
 }
 `,
-    `
+      `
 const streams = Array.from({ length: 4 }, () => api.Bytes());
 await Promise.all(streams.map(async (stream) => {
   const received = [];
@@ -60,13 +61,13 @@ await assert.rejects(async () => {
 assert.deepEqual(items, [0]);
 assert.equal(await PID(), pid);
 `,
-  );
-  expect(result.status, result.stdout + result.stderr).toBe(0);
-});
+    );
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+  });
 
-test("subscriptions share capacity with calls and release the producer on break and worker exit", async () => {
-  const result = await exercise(
-    `
+  test("subscriptions share capacity with calls and release the producer on break and worker exit", async () => {
+    const result = await exercise(
+      `
 import (
   "context"
   "iter"
@@ -92,7 +93,7 @@ func Quiet(ctx context.Context) iter.Seq[string] {
   }
 }
 `,
-    `
+      `
 for (let i = 0; i < 20; i++) {
   const before = await api.Attempts();
   for await (const event of api.Events()) {
@@ -114,13 +115,13 @@ await assert.rejects(Crash());
 await waiting;
 assert.notEqual(await PID(), pid);
 `,
-  );
-  expect(result.status, result.stdout + result.stderr).toBe(0);
-});
+    );
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+  });
 
-test("mixed outputs preserve nil, zero, ordering and cancellation across calls", async () => {
-  const result = await exercise(
-    `
+  test("mixed outputs preserve nil, zero, ordering and cancellation across calls", async () => {
+    const result = await exercise(
+      `
 import (
   "context"
   "iter"
@@ -139,7 +140,7 @@ func Scan(ctx context.Context, start func(), label string, report func(int32, bo
   }
 }
 `,
-    `
+      `
 const scan = async (label) => {
   const seen = [];
   const items = api.Scan(
@@ -164,13 +165,15 @@ await assert.rejects(failed.next(), error => error === failure);
 await scan("recovered");
 assert.equal(await PID(), pid);
 `,
-  );
-  expect(result.status, result.stdout + result.stderr).toBe(0);
+    );
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+  });
 });
 
-test("progress callbacks finish in order before the result and a failed callback cancels Go", async () => {
-  const result = await exercise(
-    `
+describe("callbacks", () => {
+  test("progress callbacks finish in order before the result and a failed callback cancels Go", async () => {
+    const result = await exercise(
+      `
 import "context"
 
 var stopped = make(chan struct{})
@@ -193,7 +196,7 @@ func Watch(ctx context.Context, progress func(int32)) {
 
 func WaitStopped() { <-stopped }
 `,
-    `
+      `
 await Promise.all([10, 100].map(async start => {
   const seen = [];
   const result = await api.Count(start, async value => {
@@ -208,13 +211,13 @@ await assert.rejects(api.Watch(() => { throw new Error("stop here"); }), /stop h
 await api.WaitStopped();
 assert.equal(await PID(), pid);
 `,
-  );
-  expect(result.status, result.stdout + result.stderr).toBe(0);
-});
+    );
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+  });
 
-test("parallel callbacks correlate tuple replies and preserve the error contract", async () => {
-  const result = await exercise(
-    `
+  test("parallel callbacks correlate tuple replies and preserve the error contract", async () => {
+    const result = await exercise(
+      `
 import "sync"
 
 func Parallel(base int32, f func(int32) (int32, bool, error)) int32 {
@@ -244,7 +247,7 @@ func Recover(f func() (bool, error)) string {
   return "ok"
 }
 `,
-    `
+      `
 import { withOptions } from "go-content-mapper";
 const c = new AbortController();
 const ready = Promise.withResolvers();
@@ -301,8 +304,9 @@ assert.equal(
 assert.equal(await api.Recover(() => false), "ok");
 assert.equal(await PID(), pid);
 `,
-  );
-  expect(result.status, result.stdout + result.stderr).toBe(0);
+    );
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+  });
 });
 
 test("input iterators read on demand, propagate failures and release pending reads", async () => {

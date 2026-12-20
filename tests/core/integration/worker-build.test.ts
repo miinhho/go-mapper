@@ -1,6 +1,6 @@
 import { realpath, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import { WorkerBuild, type LinkWorker } from "../../../packages/go-content-mapper/dist/worker-build/index.js";
 import { goProject } from "../../support/go-project.js";
 import { runNode } from "../../support/process.js";
@@ -48,38 +48,40 @@ test("bindings requested in reverse order route to the same compiled methods", a
   expect(result.stdout.trim()).toBe("1 2");
 });
 
-test("constant modules track their sources without requesting a worker", async () => {
-  const { directory, put } = await goProject();
-  const file = join(directory, "values/status.go");
-  await put("values/status.go", "package values\nconst Status = 42\n");
-  const build = new WorkerBuild({ isolate: new Set(), worker: {} }, [file]);
-  const link = () => {
-    throw new Error("unexpected worker for constants");
-  };
-  const source = await build.module(file, link);
-  expect(source.contents).toContain("export const Status = 42;");
-  expect(source.watchFiles).toContain(file);
-  expect(source.watchDirs).toContain(await realpath(join(directory, "values")));
-  await put("values/status.go", "package values\nconst Status = 43\n");
-  await expect(build.module(file, link)).rejects.toThrow("Go sources changed");
-});
+describe("source tracking", () => {
+  test("constant modules track their sources without requesting a worker", async () => {
+    const { directory, put } = await goProject();
+    const file = join(directory, "values/status.go");
+    await put("values/status.go", "package values\nconst Status = 42\n");
+    const build = new WorkerBuild({ isolate: new Set(), worker: {} }, [file]);
+    const link = () => {
+      throw new Error("unexpected worker for constants");
+    };
+    const source = await build.module(file, link);
+    expect(source.contents).toContain("export const Status = 42;");
+    expect(source.watchFiles).toContain(file);
+    expect(source.watchDirs).toContain(await realpath(join(directory, "values")));
+    await put("values/status.go", "package values\nconst Status = 43\n");
+    await expect(build.module(file, link)).rejects.toThrow("Go sources changed");
+  });
 
-test("a new Go source invalidates both pending bindings and worker compilation", async () => {
-  const { directory, put } = await goProject();
-  const file = join(directory, "api.go");
-  const settings = { isolate: new Set<string>(), worker: {} };
-  const build = new WorkerBuild(settings, [file]);
-  let worker = "";
-  const link: LinkWorker = ({ id }) => {
-    worker = id;
-    return { kind: "relative", path: "./worker" };
-  };
-  await build.module(file, link);
+  test("a new Go source invalidates both pending bindings and worker compilation", async () => {
+    const { directory, put } = await goProject();
+    const file = join(directory, "api.go");
+    const settings = { isolate: new Set<string>(), worker: {} };
+    const build = new WorkerBuild(settings, [file]);
+    let worker = "";
+    const link: LinkWorker = ({ id }) => {
+      worker = id;
+      return { kind: "relative", path: "./worker" };
+    };
+    await build.module(file, link);
 
-  await put("extra.go", "package fixture\nfunc Extra() int32 { return 1 }\n");
-  await expect(build.module(file, link)).rejects.toThrow("Go sources changed between imports");
-  await expect(build.compile(worker)).rejects.toThrow("sources changed while building");
+    await put("extra.go", "package fixture\nfunc Extra() int32 { return 1 }\n");
+    await expect(build.module(file, link)).rejects.toThrow("Go sources changed between imports");
+    await expect(build.compile(worker)).rejects.toThrow("sources changed while building");
 
-  const fresh = new WorkerBuild(settings, [file]);
-  expect((await fresh.module(file, link)).contents).toContain("Extra");
+    const fresh = new WorkerBuild(settings, [file]);
+    expect((await fresh.module(file, link)).contents).toContain("Extra");
+  });
 });

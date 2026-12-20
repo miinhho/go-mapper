@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { build } from "esbuild";
-import { test, onTestFinished, expect } from "vitest";
+import { describe, expect, onTestFinished, test } from "vitest";
 import { goModulePlugin } from "../../../packages/go-content-mapper/src/adapters/esbuild.js";
 import { projectInputs } from "../../../packages/go-content-mapper/src/build/inputs.js";
 import { discover } from "../../../packages/go-content-mapper/src/build/imports.js";
@@ -68,42 +68,44 @@ test.each([
   );
 });
 
-test("explicit root resolves ambiguous layouts", async () => {
-  const { dir, rootDir, project } = await fixture({ include: ["**/*.ts"] });
-  await writeFile(join(dir, "main.ts"), "");
-  expect(() => projectInputs({ project })).toThrow(/Ambiguous/);
-  expect([...projectInputs({ project, rootDir }).files.values()]).toEqual([join(rootDir, "main.ts")]);
-});
-test("follow transitive imports, excluding orphaned outputs", async () => {
-  const { out, rootDir, project } = await fixture({ files: ["src/main.ts"] });
-  for (const name of ["helper", "unused"]) {
-    await writeFile(join(rootDir, name + ".ts"), "");
-    await writeFile(join(out, name + ".js"), 'export * from "./calc.go";');
-  }
-  const { imports } = await discover(projectInputs({ project }));
-  expect(imports).toMatchObject([{ importer: "helper.js", specifier: "./calc.go" }]);
-});
-test("matches standard TypeScript extensions before custom SWC output extensions", async () => {
-  const { out, rootDir, project } = await fixture({ include: ["src/**/*"] });
-  await writeFile(join(rootDir, "main.mts"), "");
-  await writeFile(join(rootDir, "main.cts"), "");
-  await writeFile(join(out, "main.mjs"), "");
-  await writeFile(join(out, "main.cjs"), "");
+describe("mapping emitted files to sources", () => {
+  test("explicit root resolves ambiguous layouts", async () => {
+    const { dir, rootDir, project } = await fixture({ include: ["**/*.ts"] });
+    await writeFile(join(dir, "main.ts"), "");
+    expect(() => projectInputs({ project })).toThrow(/Ambiguous/);
+    expect([...projectInputs({ project, rootDir }).files.values()]).toEqual([join(rootDir, "main.ts")]);
+  });
+  test("follow transitive imports, excluding orphaned outputs", async () => {
+    const { out, rootDir, project } = await fixture({ files: ["src/main.ts"] });
+    for (const name of ["helper", "unused"]) {
+      await writeFile(join(rootDir, name + ".ts"), "");
+      await writeFile(join(out, name + ".js"), 'export * from "./calc.go";');
+    }
+    const { imports } = await discover(projectInputs({ project }));
+    expect(imports).toMatchObject([{ importer: "helper.js", specifier: "./calc.go" }]);
+  });
+  test("matches standard TypeScript extensions before custom SWC output extensions", async () => {
+    const { out, rootDir, project } = await fixture({ include: ["src/**/*"] });
+    await writeFile(join(rootDir, "main.mts"), "");
+    await writeFile(join(rootDir, "main.cts"), "");
+    await writeFile(join(out, "main.mjs"), "");
+    await writeFile(join(out, "main.cjs"), "");
 
-  const { files } = projectInputs({ project });
-  expect(files.get(join(out, "main.js"))).toBe(join(rootDir, "main.ts"));
-  expect(files.get(join(out, "main.mjs"))).toBe(join(rootDir, "main.mts"));
-  expect(files.get(join(out, "main.cjs"))).toBe(join(rootDir, "main.cts"));
-});
+    const { files } = projectInputs({ project });
+    expect(files.get(join(out, "main.js"))).toBe(join(rootDir, "main.ts"));
+    expect(files.get(join(out, "main.mjs"))).toBe(join(rootDir, "main.mts"));
+    expect(files.get(join(out, "main.cjs"))).toBe(join(rootDir, "main.cts"));
+  });
 
-test("only reports excluded ambiguous files reached by an emitted import", async () => {
-  const { dir, out, rootDir, project } = await fixture({ files: ["src/main.ts"] });
-  await writeFile(join(rootDir, "unused.ts"), "");
-  await writeFile(join(dir, "unused.ts"), "");
-  await writeFile(join(out, "unused.js"), 'import "./missing.go";');
+  test("only reports excluded ambiguous files reached by an emitted import", async () => {
+    const { dir, out, rootDir, project } = await fixture({ files: ["src/main.ts"] });
+    await writeFile(join(rootDir, "unused.ts"), "");
+    await writeFile(join(dir, "unused.ts"), "");
+    await writeFile(join(out, "unused.js"), 'import "./missing.go";');
 
-  const inputs = projectInputs({ project });
-  expect((await discover(inputs)).imports).toEqual([]);
-  await writeFile(join(out, "main.js"), 'import "./unused.js";');
-  await expect(discover(inputs)).rejects.toThrow(/Ambiguous sources/);
+    const inputs = projectInputs({ project });
+    expect((await discover(inputs)).imports).toEqual([]);
+    await writeFile(join(out, "main.js"), 'import "./unused.js";');
+    await expect(discover(inputs)).rejects.toThrow(/Ambiguous sources/);
+  });
 });

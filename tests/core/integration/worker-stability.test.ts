@@ -10,7 +10,7 @@ import { invokeWorker, protobufClient } from "../../../packages/go-content-mappe
 import * as control from "../../../packages/go-content-mapper/dist/runtime/worker-control.js";
 import { workerAssets } from "../../../packages/go-content-mapper/dist/runtime/worker-assets.js";
 import { startWorker } from "../../../packages/go-content-mapper/dist/runtime/worker-process.js";
-import { expect, test, vi } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { goProject, waitUntil } from "../../support/go-project.js";
 import { runNode } from "../../support/process.js";
 
@@ -59,19 +59,20 @@ assert.equal(await Attempts(), 2);
   expect(result.status, result.stdout + result.stderr).toBe(0);
 });
 
-test("a large byte slice, its response and concurrent small replies have independent lifetimes", async () => {
-  const { directory, put } = await goProject();
-  await put(
-    "bytes.go",
-    `package fixture
+describe("reply ownership", () => {
+  test("a large byte slice, its response and concurrent small replies have independent lifetimes", async () => {
+    const { directory, put } = await goProject();
+    await put(
+      "bytes.go",
+      `package fixture
 
 func RoundTrip(value []byte) []byte { return value }
 func Inspect(value []byte, report func(int32)) { report(int32(len(value))) }
 `,
-  );
-  await put(
-    "entry.ts",
-    `import assert from "node:assert/strict";
+    );
+    await put(
+      "entry.ts",
+      `import assert from "node:assert/strict";
 import { Inspect, RoundTrip } from "./bytes.go";
 import { Crash, PID } from "./api.go";
 
@@ -98,62 +99,63 @@ assert.deepEqual(await RoundTrip(bytes), bytes);
 assert.deepEqual(replies, burst);
 assert.deepEqual(large, expected);
 `,
-  );
-  const result = runNode(["--import", "go-content-mapper/register", "entry.ts"], { cwd: directory });
-  expect(result.status, result.stdout + result.stderr).toBe(0);
-});
-
-test("native replies remain readable after cancellation and session teardown", async () => {
-  const { directory } = await goProject();
-  const revision = analyzeRevision(join(directory, "api.go"));
-  const { module } = revision;
-  function method(name: string) {
-    const index = module.signatures.findIndex((signature) => signature.name === name);
-    expect(index).toBeGreaterThanOrEqual(0);
-    return index;
-  }
-
-  const artifact = await buildWorker(revision);
-  try {
-    let client!: NativeClient;
-    const session = await startWorker(
-      workerAssets(artifact.binary),
-      (native) => {
-        client = native;
-        return protobufClient(module, native);
-      },
-      () => {},
     );
-    let retained: Buffer;
-    let snapshot: Buffer;
-    try {
-      // Keep the addon's Buffer itself, before decoding can copy it.
-      const response = await client.send(method("PID"), Buffer.alloc(0));
-      expect(response.code).toBe(0);
-      retained = response.data;
-      snapshot = Buffer.from(retained);
-      expect(snapshot.length).toBeGreaterThan(0);
+    const result = runNode(["--import", "go-content-mapper/register", "entry.ts"], { cwd: directory });
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+  });
 
-      const pending = client.send(method("Wait"), Buffer.alloc(0));
-      const cancelWhenStarted = async () => {
-        await waitUntil(
-          async () => (await invokeWorker(session, "Waiting", {})) === true,
-          "Go function to start",
-        );
-        client.cancel(pending);
-      };
-      await Promise.all([
-        expect(pending).rejects.toMatchObject({ code: "GM_CANCELED" }),
-        cancelWhenStarted(),
-      ]);
-      expect(await invokeWorker(session, "Value", {})).toBe(30);
-    } finally {
-      await session.stop();
+  test("native replies remain readable after cancellation and session teardown", async () => {
+    const { directory } = await goProject();
+    const revision = analyzeRevision(join(directory, "api.go"));
+    const { module } = revision;
+    function method(name: string) {
+      const index = module.signatures.findIndex((signature) => signature.name === name);
+      expect(index).toBeGreaterThanOrEqual(0);
+      return index;
     }
-    expect(retained).toEqual(snapshot);
-  } finally {
-    await artifact.remove();
-  }
+
+    const artifact = await buildWorker(revision);
+    try {
+      let client!: NativeClient;
+      const session = await startWorker(
+        workerAssets(artifact.binary),
+        (native) => {
+          client = native;
+          return protobufClient(module, native);
+        },
+        () => {},
+      );
+      let retained: Buffer;
+      let snapshot: Buffer;
+      try {
+        // Keep the addon's Buffer itself, before decoding can copy it.
+        const response = await client.send(method("PID"), Buffer.alloc(0));
+        expect(response.code).toBe(0);
+        retained = response.data;
+        snapshot = Buffer.from(retained);
+        expect(snapshot.length).toBeGreaterThan(0);
+
+        const pending = client.send(method("Wait"), Buffer.alloc(0));
+        const cancelWhenStarted = async () => {
+          await waitUntil(
+            async () => (await invokeWorker(session, "Waiting", {})) === true,
+            "Go function to start",
+          );
+          client.cancel(pending);
+        };
+        await Promise.all([
+          expect(pending).rejects.toMatchObject({ code: "GM_CANCELED" }),
+          cancelWhenStarted(),
+        ]);
+        expect(await invokeWorker(session, "Value", {})).toBe(30);
+      } finally {
+        await session.stop();
+      }
+      expect(retained).toEqual(snapshot);
+    } finally {
+      await artifact.remove();
+    }
+  });
 });
 
 test("idle submissions and queued calls are delivered once across the initial loan size", async () => {

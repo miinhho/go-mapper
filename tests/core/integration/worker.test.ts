@@ -1,6 +1,6 @@
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import { goProject, waitUntil } from "../../support/go-project.js";
 import { runNode } from "../../support/process.js";
 
@@ -100,36 +100,37 @@ test("preserves integers and structured values", () => {
   expect(emptyStruct).toEqual({});
 });
 
-test("reloads transitive Go sources and embedded inputs while retaining unaffected workers", async () => {
-  const { directory, importPath, put } = await goProject({ reload: true });
-  await put(
-    "dep/dep.go",
-    `package dep
+describe("source invalidation", () => {
+  test("reloads transitive Go sources and embedded inputs while retaining unaffected workers", async () => {
+    const { directory, importPath, put } = await goProject({ reload: true });
+    await put(
+      "dep/dep.go",
+      `package dep
 import "${importPath}/leaf"
 func Value() string { return leaf.Value() }
 `,
-  );
-  await put(
-    "leaf/leaf.go",
-    `package leaf
+    );
+    await put(
+      "leaf/leaf.go",
+      `package leaf
 import _ "embed"
 //go:embed value.txt
 var value string
 func Value() string { return value }
 `,
-  );
-  await put("leaf/value.txt", "one");
-  await put("unrelated/unrelated.go", "package unrelated\n");
-  await put(
-    "value.go",
-    `package fixture
+    );
+    await put("leaf/value.txt", "one");
+    await put("unrelated/unrelated.go", "package unrelated\n");
+    await put(
+      "value.go",
+      `package fixture
 import "${importPath}/dep"
 func Message() string { return dep.Value() }
 `,
-  );
-  await put(
-    "deps.ts",
-    `import assert from "node:assert/strict";
+    );
+    await put(
+      "deps.ts",
+      `import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { PID } from "./api.go";
 import { Message } from "./value.go";
@@ -151,16 +152,16 @@ assert.notEqual(edited, next);
 put("./leaf/value.txt", "now unused");
 assert.equal(await PID(), edited);
 `,
-  );
-  const result = runNode(["--import", "go-content-mapper/register", join(directory, "deps.ts")]);
-  expect(result.status, result.stdout + result.stderr).toBe(0);
-});
+    );
+    const result = runNode(["--import", "go-content-mapper/register", join(directory, "deps.ts")]);
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+  });
 
-test("reloads signatures when source changes between analysis and module evaluation", async () => {
-  const { directory, put } = await goProject();
-  await put(
-    "race.ts",
-    `import assert from "node:assert/strict";
+  test("reloads signatures when source changes between analysis and module evaluation", async () => {
+    const { directory, put } = await goProject();
+    await put(
+      "race.ts",
+      `import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 
@@ -181,16 +182,16 @@ hook.deregister();
 assert.equal(edited, true);
 assert.equal(await Echo(12n), 12n);
 `,
-  );
-  const result = runNode(["--import", "go-content-mapper/register", join(directory, "race.ts")]);
-  expect(result.status, result.stdout + result.stderr).toBe(0);
-});
+    );
+    const result = runNode(["--import", "go-content-mapper/register", join(directory, "race.ts")]);
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+  });
 
-test("rebuilds for files added to and removed from Go embed patterns", async () => {
-  const { directory, put } = await goProject({ reload: true });
-  await put(
-    "assets.go",
-    `package fixture
+  test("rebuilds for files added to and removed from Go embed patterns", async () => {
+    const { directory, put } = await goProject({ reload: true });
+    await put(
+      "assets.go",
+      `package fixture
 import (
   "embed"
   "io/fs"
@@ -202,16 +203,16 @@ func Count(pattern string) (int32, error) {
   return int32(len(paths)), err
 }
 `,
-  );
-  await put("assets/first/images/original.txt", "original");
-  await put("tree/.hidden/original.txt", "original");
-  for (const file of ["assets/second/images/new.txt", "tree/.hidden/deep/new.txt"]) {
-    await put(file, "");
-    await rm(join(directory, file));
-  }
-  await put(
-    "embed.ts",
-    `import assert from "node:assert/strict";
+    );
+    await put("assets/first/images/original.txt", "original");
+    await put("tree/.hidden/original.txt", "original");
+    for (const file of ["assets/second/images/new.txt", "tree/.hidden/deep/new.txt"]) {
+      await put(file, "");
+      await rm(join(directory, file));
+    }
+    await put(
+      "embed.ts",
+      `import assert from "node:assert/strict";
 import { writeFileSync, rmSync } from "node:fs";
 import { Count } from "./assets.go";
 import { waitUntil } from "./wait.ts";
@@ -229,7 +230,8 @@ assert.equal(await Count(directory), 0);
 writeFileSync(new URL("./tree/.hidden/deep/new.txt", import.meta.url), "added");
 await waitUntil(async () => (await Count(directory)) === 1, "hidden directory addition");
 `,
-  );
-  const result = runNode(["--import", "go-content-mapper/register", join(directory, "embed.ts")]);
-  expect(result.status, result.stdout + result.stderr).toBe(0);
+    );
+    const result = runNode(["--import", "go-content-mapper/register", join(directory, "embed.ts")]);
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+  });
 });

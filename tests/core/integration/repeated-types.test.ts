@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import { analyze } from "../../../packages/go-content-mapper/dist/compiler/analyze.js";
 import { goProject } from "../../support/go-project.js";
 import { root, runNode } from "../../support/process.js";
@@ -15,22 +15,23 @@ function repeated(levels: number) {
   return lines.join("\n");
 }
 
-test("reuses repeated structures in the runtime descriptor", async () => {
-  const content = repeated(11);
-  expect(analyze(file, { content }).text).toContain(
-    'function Echo(x: import("./digest.go").T11): globalThis.Promise<T11>',
-  );
-  const smaller = analyze(file, { content: repeated(6), runtime: true });
-  const runtime = analyze(file, { content, runtime: true });
-  expect(runtime.names).toContain("Echo");
-  expect(runtime.schema.length).toBeLessThan(2 * smaller.schema.length);
-  expect(Buffer.byteLength(JSON.stringify(runtime))).toBeLessThan(1024 * 1024);
+describe("analysis of repeated types", () => {
+  test("reuses repeated structures in the runtime descriptor", async () => {
+    const content = repeated(11);
+    expect(analyze(file, { content }).text).toContain(
+      'function Echo(x: import("./digest.go").T11): globalThis.Promise<T11>',
+    );
+    const smaller = analyze(file, { content: repeated(6), runtime: true });
+    const runtime = analyze(file, { content, runtime: true });
+    expect(runtime.names).toContain("Echo");
+    expect(runtime.schema.length).toBeLessThan(2 * smaller.schema.length);
+    expect(Buffer.byteLength(JSON.stringify(runtime))).toBeLessThan(1024 * 1024);
 
-  const { directory, put } = await goProject();
-  await put("tree/tree.go", content);
-  await put(
-    "entry.ts",
-    `import assert from "node:assert/strict";
+    const { directory, put } = await goProject();
+    await put("tree/tree.go", content);
+    await put(
+      "entry.ts",
+      `import assert from "node:assert/strict";
 import { Echo } from "./tree/tree.go";
 let leaf = 0;
 function branch(depth) {
@@ -39,28 +40,30 @@ function branch(depth) {
 const tree = branch(11);
 assert.deepEqual(await Echo(tree), tree);
 `,
-  );
-  const result = runNode(["--import", "go-content-mapper/register", join(directory, "entry.ts")]);
-  expect(result.status, result.stdout + result.stderr).toBe(0);
+    );
+    const result = runNode(["--import", "go-content-mapper/register", join(directory, "entry.ts")]);
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+  });
+
+  test("bounds repeated trees and accepts recursive records in both analysis modes", () => {
+    const recursive =
+      "package files\ntype Tree struct { Children []Tree }\nfunc Echo(x Tree) Tree { return x }";
+    for (const runtime of [false, true]) {
+      const large = analyze(file, { content: repeated(13), runtime });
+      expect(large.unsupported?.[0]?.reason).toContain("expanded values");
+      const cycle = analyze(file, { content: recursive, runtime });
+      expect(cycle.names).toContain("Echo");
+    }
+  });
 });
 
-test("bounds repeated trees and accepts recursive records in both analysis modes", () => {
-  const recursive =
-    "package files\ntype Tree struct { Children []Tree }\nfunc Echo(x Tree) Tree { return x }";
-  for (const runtime of [false, true]) {
-    const large = analyze(file, { content: repeated(13), runtime });
-    expect(large.unsupported?.[0]?.reason).toContain("expanded values");
-    const cycle = analyze(file, { content: recursive, runtime });
-    expect(cycle.names).toContain("Echo");
-  }
-});
-
-test("populated maps round-trip at the analyzer nesting boundary", async () => {
-  const { directory, put } = await goProject();
-  const depth = 127; // The int32 leaf occupies level 128.
-  await put(
-    "tree/tree.go",
-    `package tree
+describe("runtime round trips", () => {
+  test("populated maps round-trip at the analyzer nesting boundary", async () => {
+    const { directory, put } = await goProject();
+    const depth = 127; // The int32 leaf occupies level 128.
+    await put(
+      "tree/tree.go",
+      `package tree
 
 type Before ${"map[string]".repeat(49)}int32
 type After map[string]Before
@@ -71,10 +74,10 @@ func Echo50(value After) After {return value}
 
 func Echo(value Nested) (Nested, bool) { return value, value != nil }
 `,
-  );
-  await put(
-    "entry.ts",
-    `import assert from "node:assert/strict";
+    );
+    await put(
+      "entry.ts",
+      `import assert from "node:assert/strict";
 import { Echo, Echo49, Echo50 } from "./tree/tree.go";
 let value = 42;
 for (let i = 0; i < ${depth}; i++) {
@@ -84,16 +87,16 @@ for (let i = 0; i < ${depth}; i++) {
 }
 assert.deepEqual(await Echo(value), [value, true]);
 `,
-  );
-  const result = runNode(["--import", "go-content-mapper/register", join(directory, "entry.ts")]);
-  expect(result.status, result.stdout + result.stderr).toBe(0);
-});
+    );
+    const result = runNode(["--import", "go-content-mapper/register", join(directory, "entry.ts")]);
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+  });
 
-test("finite trees and mutually recursive records round-trip after rejected calls", async () => {
-  const { directory, put } = await goProject();
-  await put(
-    "tree/tree.go",
-    `package tree
+  test("finite trees and mutually recursive records round-trip after rejected calls", async () => {
+    const { directory, put } = await goProject();
+    await put(
+      "tree/tree.go",
+      `package tree
 
 type Node struct { Value string; Children []*Node }
 type Parent struct { Child *Child }
@@ -115,10 +118,10 @@ func Deep() *Node {
   return root
 }
 `,
-  );
-  await put(
-    "entry.ts",
-    `import assert from "node:assert/strict";
+    );
+    await put(
+      "entry.ts",
+      `import assert from "node:assert/strict";
 import { Count, Cycle, Deep, Echo, Family } from "./tree/tree.go";
 
 const leaf = { Value: "leaf", Children: null };
@@ -142,7 +145,8 @@ await assert.rejects(Deep(), /levels of nesting/);
 assert.equal(await Count(), 2);
 assert.deepEqual(await Echo(leaf), leaf);
 `,
-  );
-  const result = runNode(["--import", "go-content-mapper/register", join(directory, "entry.ts")]);
-  expect(result.status, result.stdout + result.stderr).toBe(0);
+    );
+    const result = runNode(["--import", "go-content-mapper/register", join(directory, "entry.ts")]);
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+  });
 });

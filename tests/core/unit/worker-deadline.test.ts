@@ -1,4 +1,4 @@
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { invokeWorker, type WorkerSession } from "../../../packages/go-content-mapper/src/runtime/client.js";
 
 afterEach(() => {
@@ -26,35 +26,37 @@ function fixture() {
   return { call: (name: string) => invokeWorker(worker, name, {}), session, stop };
 }
 
-test("settled worker calls release their deadline timers immediately", async () => {
-  vi.useFakeTimers();
-  const { call } = fixture();
-  const requests = Array.from({ length: 100 }, () => call("Add"));
-  expect(vi.getTimerCount()).toBe(requests.length);
-  await Promise.all(requests);
-  expect(vi.getTimerCount()).toBe(0);
+describe("call deadlines", () => {
+  test("settled worker calls release their deadline timers immediately", async () => {
+    vi.useFakeTimers();
+    const { call } = fixture();
+    const requests = Array.from({ length: 100 }, () => call("Add"));
+    expect(vi.getTimerCount()).toBe(requests.length);
+    await Promise.all(requests);
+    expect(vi.getTimerCount()).toBe(0);
 
-  await expect(call("Fail")).rejects.toThrow("Go error");
-  expect(vi.getTimerCount()).toBe(0);
-});
+    await expect(call("Fail")).rejects.toThrow("Go error");
+    expect(vi.getTimerCount()).toBe(0);
+  });
 
-test("a deadline aborts only its pending call and worker shutdown releases other timers", async () => {
-  vi.useFakeTimers();
-  const { call, stop, session } = fixture();
-  const first = call("Wait");
-  vi.advanceTimersByTime(3000);
-  const reason = new Error("worker stopped");
-  const later = call("Wait");
-  expect(vi.getTimerCount()).toBe(2);
-  vi.advanceTimersByTime(7000);
-  await expect(first).rejects.toMatchObject({ name: "TimeoutError" });
-  expect(vi.getTimerCount()).toBe(1);
-  await expect(call("Add")).resolves.toBe(30);
-  expect(stop).not.toHaveBeenCalled();
+  test("a deadline aborts only its pending call and worker shutdown releases other timers", async () => {
+    vi.useFakeTimers();
+    const { call, stop, session } = fixture();
+    const first = call("Wait");
+    vi.advanceTimersByTime(3000);
+    const reason = new Error("worker stopped");
+    const later = call("Wait");
+    expect(vi.getTimerCount()).toBe(2);
+    vi.advanceTimersByTime(7000);
+    await expect(first).rejects.toMatchObject({ name: "TimeoutError" });
+    expect(vi.getTimerCount()).toBe(1);
+    await expect(call("Add")).resolves.toBe(30);
+    expect(stop).not.toHaveBeenCalled();
 
-  session.abort(reason);
-  await expect(later).rejects.toBe(reason);
-  expect(vi.getTimerCount()).toBe(0);
+    session.abort(reason);
+    await expect(later).rejects.toBe(reason);
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });
 
 test.each([

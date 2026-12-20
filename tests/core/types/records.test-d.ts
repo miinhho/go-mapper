@@ -1,4 +1,4 @@
-import { expectTypeOf, test } from "vitest";
+import { describe, expectTypeOf, test } from "vitest";
 import type { FromGo, int32, int64, uint8 } from "go-content-mapper/types";
 import { Flags, Label, Lookup, Read, Save, type Count, type Reading } from "./records.go";
 
@@ -15,24 +15,26 @@ test("concrete Go generic instances and aliases preserve their own field types",
   Label(input);
 });
 
-test("named string keys and an external generic struct compose", () => {
-  type Input = Record<string, { V: number; Valid: boolean }> | null;
-  type Output = Record<string, { V: int32; Valid: boolean }> | null;
-  expectTypeOf(Lookup).toEqualTypeOf<(values: Input) => Promise<Output>>();
+describe("map key types", () => {
+  test("named string keys and an external generic struct compose", () => {
+    type Input = Record<string, { V: number; Valid: boolean }> | null;
+    type Output = Record<string, { V: int32; Valid: boolean }> | null;
+    expectTypeOf(Lookup).toEqualTypeOf<(values: Input) => Promise<Output>>();
 
-  // @ts-expect-error sql.Null still requires its Valid flag
-  Lookup({ row: { V: 1 } });
-});
+    // @ts-expect-error sql.Null still requires its Valid flag
+    Lookup({ row: { V: 1 } });
+  });
 
-test("integer and boolean keys retain their scalar types", () => {
-  type Input = Map<bigint, Map<boolean, number> | null> | null;
-  type Output = Map<int64, Map<boolean, uint8> | null> | null;
-  expectTypeOf(Flags).toEqualTypeOf<(values: Input) => Promise<Output>>();
+  test("integer and boolean keys retain their scalar types", () => {
+    type Input = Map<bigint, Map<boolean, number> | null> | null;
+    type Output = Map<int64, Map<boolean, uint8> | null> | null;
+    expectTypeOf(Flags).toEqualTypeOf<(values: Input) => Promise<Output>>();
 
-  // @ts-expect-error integer keys cannot be object property names
-  Flags({ "0": null });
-  // @ts-expect-error boolean keys cannot be strings
-  Flags(new Map([[1n, new Map([["false", 1]])]]));
+    // @ts-expect-error integer keys cannot be object property names
+    Flags({ "0": null });
+    // @ts-expect-error boolean keys cannot be strings
+    Flags(new Map([[1n, new Map([["false", 1]])]]));
+  });
 });
 
 test("promotion respects tags and nullable embedded pointers", () => {

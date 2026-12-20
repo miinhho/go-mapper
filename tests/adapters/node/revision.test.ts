@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { expect, onTestFinished, test, vi } from "vitest";
+import { describe, expect, onTestFinished, test, vi } from "vitest";
 import {
   bind,
   closeWorkers,
@@ -49,13 +49,14 @@ assert.equal(await Current(), Version);
   expect(result.status, result.stdout + result.stderr).toBe(0);
 });
 
-test("a cold call retries against the latest signature after an edit", async () => {
-  const { directory, put } = await goProject();
-  await put("api.go", "package fixture\nfunc Value() int32 { return 42 }\n");
-  await put("helper.go", "package fixture\n");
-  await put(
-    "entry.ts",
-    `import assert from "node:assert/strict";
+describe("calls across Go edits", () => {
+  test("a cold call retries against the latest signature after an edit", async () => {
+    const { directory, put } = await goProject();
+    await put("api.go", "package fixture\nfunc Value() int32 { return 42 }\n");
+    await put("helper.go", "package fixture\n");
+    await put(
+      "entry.ts",
+      `import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { Value } from "./api.go";
 
@@ -65,17 +66,17 @@ writeFileSync(new URL("./api.go", import.meta.url),
 assert.equal(await pending, 4294967297n);
 assert.equal(await Value(), 4294967297n);
 `,
-  );
-  const result = runNode(["--import", "go-content-mapper/register", join(directory, "entry.ts")]);
-  expect(result.status, result.stdout + result.stderr).toBe(0);
-});
+    );
+    const result = runNode(["--import", "go-content-mapper/register", join(directory, "entry.ts")]);
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+  });
 
-test("an edit retires in-flight calls gracefully and concurrent callers share one lazy build", async () => {
-  const { directory, put, helper } = await goProject();
-  const path = join(directory, "hold.go");
-  await put(
-    "hold.go",
-    `package fixture
+  test("an edit retires in-flight calls gracefully and concurrent callers share one lazy build", async () => {
+    const { directory, put, helper } = await goProject();
+    const path = join(directory, "hold.go");
+    await put(
+      "hold.go",
+      `package fixture
 
 func Hold(entered func()) int32 {
   entered()
@@ -84,42 +85,43 @@ func Hold(entered func()) int32 {
 
 func Current() int32 { return Value() }
 `,
-  );
+    );
 
-  // Observe real invalidation before submitting any replacement calls.
-  const invalidated = Promise.withResolvers<void>();
-  const watch = watcher.watchRevision;
-  using registration = vi.spyOn(watcher, "watchRevision").mockImplementationOnce((revision, notify) =>
-    watch(revision, () => {
-      notify();
-      invalidated.resolve();
-    }),
-  );
-  using build = vi.spyOn(compiler, "buildWorker");
-  const { module, stamp } = analyzeRevision(path);
-  const call = bind({ path, module, stamp });
-  onTestFinished(closeWorkers);
+    // Observe real invalidation before submitting any replacement calls.
+    const invalidated = Promise.withResolvers<void>();
+    const watch = watcher.watchRevision;
+    using registration = vi.spyOn(watcher, "watchRevision").mockImplementationOnce((revision, notify) =>
+      watch(revision, () => {
+        notify();
+        invalidated.resolve();
+      }),
+    );
+    using build = vi.spyOn(compiler, "buildWorker");
+    const { module, stamp } = analyzeRevision(path);
+    const call = bind({ path, module, stamp });
+    onTestFinished(closeWorkers);
 
-  const entered = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
-  onTestFinished(() => release.resolve());
-  const pending = call("Hold", [
-    () => {
-      entered.resolve();
-      return release.promise;
-    },
-  ]);
-  await Promise.race([entered.promise, pending]);
-  expect(registration).toHaveBeenCalledOnce();
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    onTestFinished(() => release.resolve());
+    const pending = call("Hold", [
+      () => {
+        entered.resolve();
+        return release.promise;
+      },
+    ]);
+    await Promise.race([entered.promise, pending]);
+    expect(registration).toHaveBeenCalledOnce();
 
-  await put("helper.go", helper().replace("return 30", "return 42"));
-  await invalidated.promise;
-  expect(build).toHaveBeenCalledOnce();
+    await put("helper.go", helper().replace("return 30", "return 42"));
+    await invalidated.promise;
+    expect(build).toHaveBeenCalledOnce();
 
-  const updated = await Promise.all([call("Current", []), call("Current", [])]);
-  expect(updated).toEqual([42, 42]);
-  expect(build).toHaveBeenCalledTimes(2);
+    const updated = await Promise.all([call("Current", []), call("Current", [])]);
+    expect(updated).toEqual([42, 42]);
+    expect(build).toHaveBeenCalledTimes(2);
 
-  release.resolve();
-  await expect(pending).resolves.toBe(30);
+    release.resolve();
+    await expect(pending).resolves.toBe(30);
+  });
 });

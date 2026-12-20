@@ -2,8 +2,6 @@
 
 ## [0.2.1] - 2026-12-20
 
-[0.2.1]: https://github.com/miinhho/go-mapper/compare/v0.2.0...v0.2.1
-
 ### Added
 
 - Import Go from a Node.js server built with [Rspack or Rsbuild](docs/integrations/rspack.md). Use `goModulePlugin()` from `go-content-mapper/rspack` to rebuild after Go edits in development and package workers for production.
@@ -17,9 +15,9 @@
 - Call Go from an [Electron](docs/integrations/electron.md) main process and expose a typed operation to a sandboxed [React renderer](examples/electron/).
 - Build the same [shipping calculator](examples/rspack/) with Rspack or Rsbuild and run the production bundle without Go.
 
-## [0.2.0] - 2026-12-20
+[0.2.1]: https://github.com/miinhho/go-mapper/compare/v0.2.0...v0.2.1
 
-[0.2.0]: https://github.com/miinhho/go-mapper/compare/v0.1.2...v0.2.0
+## [0.2.0] - 2026-12-20
 
 ### Upgrading from 0.1.x
 
@@ -32,9 +30,9 @@ and restart your editor's TypeScript server.
 - Import Go in [Next.js App Router](docs/integrations/next.md) Server Components, Server Actions and Route Handlers with Turbopack. Use `go-mapper next build` for standard and standalone Node.js deployments.
 - Import Go in [Nuxt](docs/integrations/nuxt.md) server-only plugins and Nitro routes. The Nuxt module configures TypeScript for both and packages Go workers with the Node.js server.
 
-## [0.1.2] - 2026-12-18
+[0.2.0]: https://github.com/miinhho/go-mapper/compare/v0.1.2...v0.2.0
 
-[0.1.2]: https://github.com/miinhho/go-mapper/compare/v0.1.1...v0.1.2
+## [0.1.2] - 2026-12-18
 
 ### Fixed
 
@@ -44,9 +42,9 @@ and restart your editor's TypeScript server.
 
 - Serve a Go catalog with [Fastify](examples/fastify/) or render and search it with [TanStack Start](examples/tanstack-start/), [React Router Framework Mode](examples/react-router/) or [SvelteKit](examples/sveltekit/).
 
-## [0.1.1] - 2026-12-18
+[0.1.2]: https://github.com/miinhho/go-mapper/compare/v0.1.1...v0.1.2
 
-[0.1.1]: https://github.com/miinhho/go-mapper/compare/v0.1.0...v0.1.1
+## [0.1.1] - 2026-12-18
 
 ### Upgrading from 0.1.0
 
@@ -63,9 +61,9 @@ with the updated Windows addon.
 
 - On Windows, the native addon now loads when the Node executable has been renamed, even if `node.exe` isn't on `PATH`.
 
-## [0.1.0] - 2026-12-17
+[0.1.1]: https://github.com/miinhho/go-mapper/compare/v0.1.0...v0.1.1
 
-[0.1.0]: https://github.com/miinhho/go-mapper/compare/v0.1.0-beta.2...v0.1.0
+## [0.1.0] - 2026-12-17
 
 ### Upgrading from the beta
 
@@ -90,9 +88,9 @@ workers and generated bindings together. The worker protocol has changed.
 
 - The worker runtime no longer overrides the application's selected Go protobuf version.
 
-## [0.1.0-beta.2] - 2026-12-16
+[0.1.0]: https://github.com/miinhho/go-mapper/compare/v0.1.0-beta.2...v0.1.0
 
-[0.1.0-beta.2]: https://github.com/miinhho/go-mapper/compare/v0.1.0-beta.1...v0.1.0-beta.2
+## [0.1.0-beta.2] - 2026-12-16
 
 ### Added
 
@@ -113,8 +111,10 @@ workers and generated bindings together. The worker protocol has changed.
 - All calls waiting for a worker now receive the same startup error.
 - Prebuilt Go functions remain callable after Node.js resumes from `beforeExit`.
 
+[0.1.0-beta.2]: https://github.com/miinhho/go-mapper/compare/v0.1.0-beta.1...v0.1.0-beta.2
+
 ## [0.1.0-beta.1] - 2026-12-14
 
-[0.1.0-beta.1]: https://github.com/miinhho/go-mapper/releases/tag/v0.1.0-beta.1
-
 Initial beta with typed Go imports and native execution in Node.js.
+
+[0.1.0-beta.1]: https://github.com/miinhho/go-mapper/releases/tag/v0.1.0-beta.1

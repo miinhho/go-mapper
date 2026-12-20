@@ -1,6 +1,7 @@
 import { chmod, readFile, writeFile } from "node:fs/promises";
 import { dirname, extname, join, posix, resolve } from "node:path";
 import type { Metafile, Plugin, PluginBuild } from "esbuild";
+import type { FailedAnalysis } from "../compiler/analyze.js";
 import { WorkerBuild } from "../worker-build/index.js";
 import { projectSettings } from "../project/settings.js";
 import { nativeDirectory } from "../platform/platform.js";
@@ -145,11 +146,32 @@ async function plan(plugin: PluginBuild) {
       },
     ],
   });
-  return {
-    build: new WorkerBuild(settings, paths),
-    manifest: settings.manifest,
-    workerIds: new Map<string, string>(),
-  };
+  let failure: FailedAnalysis | undefined;
+  try {
+    const build = new WorkerBuild(settings, paths, (result) => {
+      failure = result;
+    });
+    return { build, manifest: settings.manifest, workerIds: new Map<string, string>() };
+  } catch (error) {
+    if (!failure) {
+      throw error;
+    }
+    // esbuild replaces the watch list even when a rebuild fails.
+    const { file, diagnostic, dependencies } = failure;
+    const watchFiles = [...(dependencies?.files ?? [file])];
+    if (settings.manifest) {
+      watchFiles.push(settings.manifest);
+    }
+    return {
+      failure: {
+        errors: [{ text: diagnostic, detail: error }],
+        watchFiles,
+        watchDirs: dependencies
+          ? [...dependencies.directories, ...dependencies.embedDirectories]
+          : [dirname(file)],
+      },
+    };
+  }
 }
 
 /** Bundle Go calls and emit the associated native executables as esbuild file assets. */
@@ -166,7 +188,10 @@ export function goModulePlugin(): Plugin {
       });
 
       plugin.onLoad({ filter: /\.go$/, namespace: "file" }, async ({ path }) => {
-        const { build, manifest, workerIds } = await workers();
+        const { build, manifest, workerIds, failure } = await workers();
+        if (failure) {
+          return failure;
+        }
         const source = await build.module(path, ({ id, extension }) => {
           const asset = encodeURIComponent(id) + "/worker" + extension;
           workerIds.set(asset, id);
@@ -184,7 +209,10 @@ export function goModulePlugin(): Plugin {
       }));
 
       plugin.onLoad({ filter: /.*/, namespace: workerNamespace }, async ({ path }) => {
-        const { build, workerIds } = await workers();
+        const { build, workerIds, failure } = await workers();
+        if (failure) {
+          return failure;
+        }
         const id = workerIds.get(path);
         if (id === undefined) {
           throw new Error("Unknown Go worker asset " + path);

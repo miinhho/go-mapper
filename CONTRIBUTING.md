@@ -2,7 +2,8 @@
 
 Run commands from the repository root. Choose [Docker Compose](#develop-with-docker-compose)
 to use the project's Linux toolchain, or [set up Linux locally](#build-from-a-linux-checkout).
-If your environment is ready, [choose a check for your change](#check-your-changes).
+If your environment is ready, [choose a check for your change](#check-your-changes)
+or [prepare your pull request](#before-opening-a-pull-request).
 
 ## Develop with Docker Compose
 
@@ -231,10 +232,42 @@ bazel run -c opt //:gremlins -- unleash ./internal/runtime/ipc \
 
 ## Before opening a pull request
 
-- Link the issue and describe how a caller can observe the change.
+Use the [pull request template](.github/pull_request_template.md). Keep the
+description focused on the current diff. A small fix can take a sentence per section.
+
+- **Purpose** — Link the issue and explain who benefits, what changes for
+  them and why the approach works. Call out new requirements, compatibility
+  limits and migration steps when they apply.
+- **Test Plan** — Give reviewers a way to check the expected behavior.
+  For a bug, include the conditions that trigger it. For documentation,
+  describe the task a reader should be able to complete.
+- **Test Result** — Report what you ran, what happened and any gaps that
+  affect confidence in the change. Distinguish a focused reproduction from
+  an end-to-end test. Summarize the evidence and link longer logs if needed.
+
+Choose checks that cover the claims you make.
+
 - For type changes, cover the Go signature, inferred TypeScript type and runtime
   conversion. Add Vitest type cases under `tests/core/types` and exercise the worker
   with a real import when behavior crosses the process boundary.
 - For performance changes, report the workload and [benchmark results](docs/benchmarks.md).
-- Record the checks you ran and any platform or packaging limitations in the
-  [pull request template](.github/pull_request_template.md).
+
+### Independent review for AI-assisted changes
+
+If AI wrote or modified any code, tests or documentation in the PR, get
+an independent review before opening it, including as a draft. A person or
+agent who did not contribute to the change can review it.
+
+1. Give the reviewer the target branch commit (base SHA), your proposed head
+   SHA, the full PR diff, the proposed description and the results of relevant checks.
+2. Ask them to check the approach, compatibility and evidence against the
+   linked issue. Resolve all blocking findings, rerun affected checks and
+   have the reviewer verify the fixes against the updated diff.
+3. In **Independent Review**, record the reviewed base and head SHAs, the
+   outcome, how you resolved findings and any material review limitations.
+
+Before opening the PR, pushing an update or marking it ready, confirm the
+review still covers the current base, head and claims. If either commit
+changes or you materially revise a claim or its evidence, get a fresh
+review and update the record. If you cannot obtain the required review,
+hold the submission or update until you can.

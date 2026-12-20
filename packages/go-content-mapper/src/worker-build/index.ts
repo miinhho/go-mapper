@@ -15,6 +15,8 @@ import { digest } from "../digest.js";
 import { workerProtocol, type PrebuiltModule } from "../contract.js";
 import type { WorkerDefaults } from "../settings.js";
 
+export type { BundleFailure };
+
 type WorkerReference = { kind: "relative"; path: string } | { kind: "asset"; specifier: string };
 
 export type LinkWorker = (worker: {

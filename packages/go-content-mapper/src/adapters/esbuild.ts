@@ -1,8 +1,7 @@
 import { chmod, readFile, writeFile } from "node:fs/promises";
 import { dirname, extname, join, posix, resolve } from "node:path";
 import type { Metafile, Plugin, PluginBuild } from "esbuild";
-import type { BundleFailure } from "../compiler/analyze.js";
-import { WorkerBuild } from "../worker-build/index.js";
+import { WorkerBuild, type BundleFailure } from "../worker-build/index.js";
 import { projectSettings } from "../project/settings.js";
 import { nativeDirectory } from "../platform/platform.js";
 import { digest } from "../digest.js";

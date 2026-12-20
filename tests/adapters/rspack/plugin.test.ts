@@ -136,6 +136,27 @@ describe("watch mode", () => {
     expect(await bundle.read()).toEqual(["a-fixed", "b", "a-fixed"]);
   });
 
+  async function truncateDependency() {
+    const fixture = await project("development");
+    const { initial, load } = watchProject(fixture);
+    const server = load(await initial);
+    const oldWorker = await server.Path();
+    await fixture.put("dep/value.go", "");
+    await waitUntil(() => !existsSync(oldWorker), "invalidated worker exit");
+    return { server, fixture };
+  }
+
+  test("a call during an in-place save uses the completed Go source", async () => {
+    const { server, fixture } = await truncateDependency();
+    const [values] = await Promise.all([server.read(), fixture.edit("saved")]);
+    expect(values).toEqual(["a-saved", "b", "a-saved"]);
+  });
+
+  test("a dependency left empty reports the Go diagnostic", async () => {
+    const { server } = await truncateDependency();
+    await expect(server.PID()).rejects.toThrow(/could not import example.org\/service\/dep/);
+  });
+
   test("Rspack watch reloads Go edits and reverts, retiring temporary workers", async () => {
     const { initial, load, rebuild, close } = watchProject(await project("development"));
     const otherPids = new Set<number>();

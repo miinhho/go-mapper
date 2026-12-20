@@ -6,18 +6,34 @@ import { analyzeBundle } from "../../compiler/analyze.js";
 import { digest } from "../../digest.js";
 import { projectSettings } from "../../project/settings.js";
 import { prebuiltMetadata } from "../../worker-build/index.js";
+import { sessionFor } from "./development.js";
 
 export interface Options {
   session?: string;
 }
 
-export default function load(this: LoaderContext<Options>) {
+export default async function load(this: LoaderContext<Options>) {
   const { session } = this.getOptions();
   const settings = projectSettings(this.rootContext);
   if (settings.manifest) {
     this.addDependency(settings.manifest);
   }
-  const revision = analyzeBundle(this.resourcePath, ({ file, dependencies }) => {
+  let revision = analyzeBundle(this.resourcePath, true);
+  // A failed analysis may already be stale by the time Rspack starts watching.
+  if (session && "diagnostic" in revision) {
+    const watcher = sessionFor(session, this.rootContext).watcher;
+    let changed = false;
+    const watch = watcher.watchRevision(revision, () => {
+      changed = true;
+    });
+    await watch.ready;
+    watch.cancel();
+    if (changed) {
+      revision = analyzeBundle(this.resourcePath, true);
+    }
+  }
+  if ("diagnostic" in revision) {
+    const { file, dependencies } = revision;
     // A failed first build has no previous successful loader dependencies to watch.
     this.addContextDependency(dirname(file));
     if (dependencies) {
@@ -28,7 +44,8 @@ export default function load(this: LoaderContext<Options>) {
         this.addContextDependency(path);
       }
     }
-  });
+    throw new Error(revision.diagnostic);
+  }
   const { file, module, stamp } = revision;
   for (const path of module.watchFiles) {
     this.addDependency(path);

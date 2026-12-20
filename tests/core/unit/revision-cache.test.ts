@@ -67,7 +67,7 @@ function fixture(iterator = false, initial: Promise<void | Error> = Promise.reso
     stamp: String(version),
     module: { ...module, names: ["Run"], stamp: String(version) },
   });
-  const analyze = vi.spyOn(analyzer, "analyzeRevision").mockImplementation(revision);
+  const analyze = vi.spyOn(analyzer, "analyzeForWatch").mockImplementation(revision);
   const remove = vi.fn<() => Promise<void>>(async () => {});
   const build = vi
     .spyOn(builder, "buildWorker")
@@ -339,6 +339,33 @@ describe("edits during analysis and compilation", () => {
 });
 
 describe("watch registration and diagnostics", () => {
+  test("a canceled caller leaves the pending repair available to the other caller", async () => {
+    const { call, revision, watch, change, analyze, build, start } = fixture();
+    change();
+    const input = revision();
+    analyze.mockReturnValueOnce({
+      file: input.file,
+      stamp: input.stamp,
+      dependencies: input.module.dependencies,
+      diagnostic: "incomplete source",
+    });
+    const saved = Promise.withResolvers<void>();
+    watch.mockReturnValueOnce({ ready: saved.promise, cancel() {} });
+    const controller = new AbortController();
+    const canceled = withOptions(call, { signal: controller.signal })("Run", []);
+    const other = call("Run", []);
+    controller.abort();
+    await expect(canceled).rejects.toBe(controller.signal.reason);
+    expect(analyze).toHaveBeenCalledOnce();
+    expect(build).not.toHaveBeenCalled();
+    watch.mock.calls[1][1]();
+    saved.resolve();
+    await other;
+    expect(analyze).toHaveBeenCalledTimes(2);
+    expect(build).toHaveBeenCalledOnce();
+    expect(start).toHaveBeenCalledOnce();
+  });
+
   test("a fix during watch registration replaces the diagnostic before the host can cache it", async () => {
     const { revision, build } = fixture();
     const fixed = revision();

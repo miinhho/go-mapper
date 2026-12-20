@@ -55,19 +55,21 @@ export function analyzeRevision(path: string) {
   return { file, module, stamp: module.stamp };
 }
 
-export function analyzeBundle(path: string, onFailure?: (failure: FailedAnalysis) => void) {
+export type BundleRevision = { file: string; module: BundleModule; stamp: string };
+
+export function analyzeBundle(path: string): BundleRevision;
+export function analyzeBundle(path: string, watch: true): BundleRevision | FailedAnalysis;
+export function analyzeBundle(path: string, watch = false) {
   const file = realpathSync(path);
-  const module = invokeAnalyzer(file, { runtime: true, watchPaths: true, watch: !!onFailure }) as
+  const module = invokeAnalyzer(file, { runtime: true, watchPaths: true, watch }) as
     | BundleModule
     | Omit<FailedAnalysis, "file">;
   if ("diagnostic" in module) {
-    onFailure?.({ file, ...module });
-    throw new Error(module.diagnostic);
+    return { file, ...module };
   }
   return { file, module, stamp: module.stamp };
 }
 
-export type BundleRevision = ReturnType<typeof analyzeBundle>;
 export type AnalyzedRevision = ReturnType<typeof analyzeRevision>;
 export type RuntimeRevision = Omit<AnalyzedRevision, "module"> & { module: RuntimeMetadata };
 

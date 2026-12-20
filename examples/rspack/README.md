@@ -1,17 +1,16 @@
 # Calculate shipping with Rspack or Rsbuild
 
 Build the same Node.js server with either builder. The [server](src/server.ts)
-imports [ShippingCost](src/shipping.go) directly from Go. The Rspack plugin
-will be available in the next release of `go-content-mapper`.
+imports [ShippingCost](src/shipping.go) directly from Go.
 
 ## Run the server
 
 Use Node.js 24.13.1 or later, Go 1.26 or later and a C compiler for cgo.
-Copy this directory into a new folder. In that folder, install the mapper
-and the example dependencies. Keep optional dependencies enabled.
+Copy this directory into a new folder. Install the dependencies there
+with optional dependencies enabled.
 
 ```sh
-npm install -D go-content-mapper
+npm install
 ```
 
 Run `npm run dev:rspack` or `npm run dev:rsbuild`. Use one watcher at a

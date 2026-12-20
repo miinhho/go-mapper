@@ -1,11 +1,13 @@
 import { mkdtemp, readdir, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { goModulePlugin } from "go-content-mapper/vite";
 import { build } from "vite";
 import { expect, onTestFinished, test } from "vitest";
 import { consumer, useInstallation } from "../../support/consumer.js";
 import { goProject } from "../../support/go-project.js";
 import { root, runNode } from "../../support/process.js";
+import { watchDependencyEdits } from "../../support/rollup-watch.js";
 
 test("Vite SSR runs minified chunks with a shared worker and only production dependencies", async () => {
   const { directory, put, vitePlugin } = await consumer();
@@ -59,4 +61,21 @@ test("Vite SSR watch rebuilds after TypeScript and sibling Go edits", async () =
   await put("server.ts", 'import { Value } from "./a/api.go"; console.log("first", await Value());');
   const result = runNode([join(root, "tests/adapters/vite/fixtures/watch.mjs")], { cwd: directory });
   expect(result.status, result.stdout + result.stderr).toBe(0);
+});
+
+test("Vite SSR watch recovers from a failed first Go import", async () => {
+  const outputs = await watchDependencyEdits(async (root) => {
+    const watcher = await build({
+      configFile: false,
+      root,
+      logLevel: "silent",
+      plugins: [goModulePlugin()],
+      build: { ssr: "entry.js", watch: {} },
+    });
+    if (!("on" in watcher)) {
+      throw new Error("Expected a Vite build watcher");
+    }
+    return watcher;
+  });
+  expect(outputs).toEqual(["fixed", "repaired", "updated"]);
 });

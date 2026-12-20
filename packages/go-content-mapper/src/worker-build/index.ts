@@ -1,7 +1,12 @@
 import { realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { analyzeBundle, checkRevision, type BundleRevision } from "../compiler/analyze.js";
+import {
+  analyzeBundle,
+  checkRevision,
+  type BundleRevision,
+  type BundleFailure,
+} from "../compiler/analyze.js";
 import { moduleSource } from "../binding/module-source.js";
 import { buildGroup } from "../compiler/worker-build.js";
 import { executable } from "../compiler/workspace.js";
@@ -9,6 +14,8 @@ import { workerFile } from "./filename.js";
 import { digest } from "../digest.js";
 import { workerProtocol, type PrebuiltModule } from "../contract.js";
 import type { WorkerDefaults } from "../settings.js";
+
+export type { BundleFailure };
 
 type WorkerReference = { kind: "relative"; path: string } | { kind: "asset"; specifier: string };
 
@@ -37,6 +44,7 @@ export class WorkerBuild {
   constructor(
     private readonly settings: { isolate: ReadonlySet<string>; worker: WorkerDefaults },
     inputs: Iterable<string | BundleRevision>,
+    onFailure?: (failure: BundleFailure) => void,
   ) {
     const packages = new Map<string, Binding>();
     const isolated =
@@ -56,7 +64,7 @@ export class WorkerBuild {
       }
     }
     for (const file of [...files].sort()) {
-      const revision = collected.get(file) ?? analyzeBundle(file);
+      const revision = collected.get(file) ?? analyzeBundle(file, onFailure);
       const directory = packageKey(dirname(file));
       const previous = packages.get(directory);
       if (previous && previous.revision.stamp !== revision.stamp) {

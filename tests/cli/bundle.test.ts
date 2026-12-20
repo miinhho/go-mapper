@@ -15,7 +15,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { expect, onTestFinished, test } from "vitest";
+import { describe, expect, onTestFinished, test } from "vitest";
 import { goProject } from "../support/go-project.js";
 import { bundleCli, runNode } from "../support/process.js";
 
@@ -85,34 +85,36 @@ async function packagedApp(entry: string, workerCount: number) {
   return { app, input, installDirectory, files };
 }
 
-test("a packaged worker reads and hashes files without a Go toolchain or node_modules", async () => {
-  const { app, input, installDirectory, files } = await packagedApp("tests/fixtures/files/app.ts", 1);
-  const bytes = Buffer.from([0, 255, 21, 244, 10, 40]);
-  await input("data.bin", bytes);
-  await input("empty.bin", Buffer.alloc(0));
+describe("packaged worker calls", () => {
+  test("a packaged worker reads and hashes files without a Go toolchain or node_modules", async () => {
+    const { app, input, installDirectory, files } = await packagedApp("tests/fixtures/files/app.ts", 1);
+    const bytes = Buffer.from([0, 255, 21, 244, 10, 40]);
+    await input("data.bin", bytes);
+    await input("empty.bin", Buffer.alloc(0));
 
-  for (const [file, expected] of [
-    ["data.bin", bytes],
-    ["empty.bin", Buffer.alloc(0)],
-  ] as const) {
-    const result = app(file);
+    for (const [file, expected] of [
+      ["data.bin", bytes],
+      ["empty.bin", Buffer.alloc(0)],
+    ] as const) {
+      const result = app(file);
+      expect(result.status, result.stderr).toBe(0);
+      expect(JSON.parse(result.stdout)).toEqual({
+        size: String(expected.length),
+        sha256: createHash("sha256").update(expected).digest("hex"),
+      });
+    }
+    const missing = app("absent.bin");
+    expect(missing.status).toBe(1);
+    expect(missing.stderr).toMatch(/absent\.bin/);
+    expect(await readdir(installDirectory)).toEqual(files);
+  });
+
+  test("packaged calls preserve native integers and structure arguments", async () => {
+    const { app } = await packagedApp("tests/fixtures/native_result/bundled.ts", 1);
+    const result = app();
     expect(result.status, result.stderr).toBe(0);
-    expect(JSON.parse(result.stdout)).toEqual({
-      size: String(expected.length),
-      sha256: createHash("sha256").update(expected).digest("hex"),
-    });
-  }
-  const missing = app("absent.bin");
-  expect(missing.status).toBe(1);
-  expect(missing.stderr).toMatch(/absent\.bin/);
-  expect(await readdir(installDirectory)).toEqual(files);
-});
-
-test("packaged calls preserve native integers and structure arguments", async () => {
-  const { app } = await packagedApp("tests/fixtures/native_result/bundled.ts", 1);
-  const result = app();
-  expect(result.status, result.stderr).toBe(0);
-  expect(result.stdout.trim()).toBe("verified");
+    expect(result.stdout.trim()).toBe("verified");
+  });
 });
 
 test("checks the selected entry and replaces only managed bundle output", async () => {

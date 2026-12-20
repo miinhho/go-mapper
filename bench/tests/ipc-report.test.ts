@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test, expect, onTestFinished } from "vitest";
+import { describe, expect, onTestFinished, test } from "vitest";
 import { collect } from "../ipc/trace.ts";
 
 function fixture(count = 2) {
@@ -46,19 +46,21 @@ test("serial trace partitions the call and excludes warmup and final flush", () 
   expect(collect(dir, 2, 1, false, false)).toEqual({ total: [14], sendSync: [5] });
 });
 
-test("rejects missing or misordered samples rather than aligning different calls", () => {
-  const { dir, put } = fixture();
-  put("node.txt", "0 1 4 10 11\n100 101 999 110 111");
-  expect(() => collect(dir, 2, 1, false, false)).toThrow(/Invalid Node/);
-  put("node.txt", "0 1 4 10 11\n100 101 106 110 111");
-  put("accept", "4");
-  expect(() => collect(dir, 2, 1, true, false)).toThrow(/accept/);
-  put("accept", "4\n103");
-  expect(() => collect(dir, 2, 1, true, false)).toThrow(/request/);
-});
+describe("trace validation", () => {
+  test("rejects missing or misordered samples rather than aligning different calls", () => {
+    const { dir, put } = fixture();
+    put("node.txt", "0 1 4 10 11\n100 101 999 110 111");
+    expect(() => collect(dir, 2, 1, false, false)).toThrow(/Invalid Node/);
+    put("node.txt", "0 1 4 10 11\n100 101 106 110 111");
+    put("accept", "4");
+    expect(() => collect(dir, 2, 1, true, false)).toThrow(/accept/);
+    put("accept", "4\n103");
+    expect(() => collect(dir, 2, 1, true, false)).toThrow(/request/);
+  });
 
-test("rejects blank trace fields before coercing timestamps", () => {
-  const { dir, put } = fixture(3);
-  put("enqueue", "2\n   \n202");
-  expect(() => collect(dir, 3, 2, true, false)).toThrow(/Invalid trace data in enqueue/);
+  test("rejects blank trace fields before coercing timestamps", () => {
+    const { dir, put } = fixture(3);
+    put("enqueue", "2\n   \n202");
+    expect(() => collect(dir, 3, 2, true, false)).toThrow(/Invalid trace data in enqueue/);
+  });
 });

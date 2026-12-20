@@ -1,13 +1,14 @@
 import { join } from "node:path";
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import { goProject } from "../../support/go-project.js";
 import { runNode } from "../../support/process.js";
 
-test("a deadline cancels the Go context while uncancellable calls can still commit once", async () => {
-  const { directory, put } = await goProject();
-  await put(
-    "deadline.go",
-    `package fixture
+describe("Go context cancellation", () => {
+  test("a deadline cancels the Go context while uncancellable calls can still commit once", async () => {
+    const { directory, put } = await goProject();
+    await put(
+      "deadline.go",
+      `package fixture
 
 import (
   "context"
@@ -40,10 +41,10 @@ func Commits() int32 { return commits.Load() }
 func Release() bool { close(release); return true }
 func Observe() int32 { <-done; return commits.Load() }
 `,
-  );
-  await put(
-    "entry.ts",
-    `import assert from "node:assert/strict";
+    );
+    await put(
+      "entry.ts",
+      `import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import { PID } from "./api.go";
 import { Attempts, Block, Commit, Commits, Observe, ObserveCancellation, Release } from "./deadline.go";
@@ -66,18 +67,18 @@ assert.equal(await observer, 1);
 assert.equal(await Attempts(), 1);
 assert.equal(await PID(), pid);
 `,
-  );
-  const result = runNode(["--import", "go-content-mapper/register", join(directory, "entry.ts")], {
-    env: { ...process.env, GO_MAPPER_CALL_TIMEOUT_MS: "10000" },
+    );
+    const result = runNode(["--import", "go-content-mapper/register", join(directory, "entry.ts")], {
+      env: { ...process.env, GO_MAPPER_CALL_TIMEOUT_MS: "10000" },
+    });
+    expect(result.status, result.stdout + result.stderr).toBe(0);
   });
-  expect(result.status, result.stdout + result.stderr).toBe(0);
-});
 
-test("aborting a running call cancels its Go context and leaves the worker usable", async () => {
-  const { directory, put } = await goProject();
-  await put(
-    "abort.go",
-    `package fixture
+  test("aborting a running call cancels its Go context and leaves the worker usable", async () => {
+    const { directory, put } = await goProject();
+    await put(
+      "abort.go",
+      `package fixture
 
 import "context"
 
@@ -93,10 +94,10 @@ func Block(ctx context.Context) {
 func WaitForStart() { <-started }
 func WaitForCancellation() { <-canceled }
 `,
-  );
-  await put(
-    "entry.ts",
-    `import assert from "node:assert/strict";
+    );
+    await put(
+      "entry.ts",
+      `import assert from "node:assert/strict";
 import { withOptions } from "go-content-mapper";
 import { PID } from "./api.go";
 import { Block, WaitForCancellation, WaitForStart } from "./abort.go";
@@ -113,20 +114,22 @@ await assert.rejects(running, (error) => error === reason);
 await WaitForCancellation();
 assert.equal(await PID(), pid);
 `,
-  );
+    );
 
-  const result = runNode(["--import", "go-content-mapper/register", "entry.ts"], {
-    cwd: directory,
-    env: { ...process.env, GO_MAPPER_CONCURRENCY: "2" },
+    const result = runNode(["--import", "go-content-mapper/register", "entry.ts"], {
+      cwd: directory,
+      env: { ...process.env, GO_MAPPER_CONCURRENCY: "2" },
+    });
+    expect(result.status, result.stdout + result.stderr).toBe(0);
   });
-  expect(result.status, result.stdout + result.stderr).toBe(0);
 });
 
-test("abandoned Go calls release a full request window before returning", async () => {
-  const { directory, put } = await goProject();
-  await put(
-    "hold.go",
-    `package fixture
+describe("cancellation at capacity", () => {
+  test("abandoned Go calls release a full request window before returning", async () => {
+    const { directory, put } = await goProject();
+    await put(
+      "hold.go",
+      `package fixture
 
 import "sync/atomic"
 
@@ -145,10 +148,10 @@ func Release() int32 {
   return started.Load()
 }
 `,
-  );
-  await put(
-    "entry.ts",
-    `import assert from "node:assert/strict";
+    );
+    await put(
+      "entry.ts",
+      `import assert from "node:assert/strict";
 import { PID } from "./api.go";
 import { Hold, Release, Stall } from "./hold.go";
 
@@ -164,22 +167,22 @@ for (let batch = 0; batch < 2; batch++) {
 }
 await assert.rejects(PID(), /Go worker busy/);
 `,
-  );
-  const result = runNode(["--import", "go-content-mapper/register", join(directory, "entry.ts")], {
-    env: { ...process.env, GO_MAPPER_CALL_TIMEOUT_MS: "1000", GO_MAPPER_CONCURRENCY: "3" },
+    );
+    const result = runNode(["--import", "go-content-mapper/register", join(directory, "entry.ts")], {
+      env: { ...process.env, GO_MAPPER_CALL_TIMEOUT_MS: "1000", GO_MAPPER_CONCURRENCY: "3" },
+    });
+    expect(result.status, result.stdout + result.stderr).toBe(0);
   });
-  expect(result.status, result.stdout + result.stderr).toBe(0);
-});
 
-test("a full worker rejects reentry, cancels queued requests and releases stalled streams", async () => {
-  const { directory, put } = await goProject();
-  await put(
-    "package.json",
-    JSON.stringify({ type: "module", "go-content-mapper": { concurrency: 1, timeout: { stream: 100 } } }),
-  );
-  await put(
-    "queue.go",
-    `package fixture
+  test("a full worker rejects reentry, cancels queued requests and releases stalled streams", async () => {
+    const { directory, put } = await goProject();
+    await put(
+      "package.json",
+      JSON.stringify({ type: "module", "go-content-mapper": { concurrency: 1, timeout: { stream: 100 } } }),
+    );
+    await put(
+      "queue.go",
+      `package fixture
 
 import (
   "context"
@@ -205,10 +208,10 @@ func Idle(ctx context.Context) iter.Seq[int32] {
   return func(yield func(int32) bool) { <-ctx.Done() }
 }
 `,
-  );
-  await put(
-    "entry.ts",
-    `import assert from "node:assert/strict";
+    );
+    await put(
+      "entry.ts",
+      `import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
 import { withOptions } from "go-content-mapper";
 import { PID } from "./api.go";
@@ -242,7 +245,8 @@ await Progress(() => {});
 await assert.rejects(Idle().next(), { name: "TimeoutError" });
 assert.equal(await PID(), pid);
 `,
-  );
-  const result = runNode(["--import", "go-content-mapper/register", join(directory, "entry.ts")]);
-  expect(result.status, result.stdout + result.stderr).toBe(0);
+    );
+    const result = runNode(["--import", "go-content-mapper/register", join(directory, "entry.ts")]);
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+  });
 });

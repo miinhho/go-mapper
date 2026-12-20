@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, renameSync } from "node:fs";
 import { cp, mkdtempDisposable, readdir, rm, stat } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -26,12 +26,14 @@ async function build(compiler: Compiler) {
   }
 }
 
+function dependencySource(value: string) {
+  return `package dep\ntype Text = string\nconst Label = "${value}"\n`;
+}
+
 async function project(mode: "development" | "production") {
   const { directory, put, require, goModulePlugin } = await app();
   const output = join(directory, "dist");
-  const edit = (value: string) =>
-    put("dep/value.go", `package dep\ntype Text = string\nconst Label = "${value}"\n`);
-  await edit("first");
+  await put("dep/value.go", dependencySource("first"));
   await put(
     "a/api.go",
     `package a
@@ -72,7 +74,7 @@ export function read() { return Promise.all([a(), b(), again()]); }
     output: { path: output, filename: "server/main.cjs", library: { type: "commonjs2" } },
     plugins: [goModulePlugin()],
   });
-  return { directory, put, edit, output, compiler, require };
+  return { directory, put, output, compiler, require };
 }
 
 test("a packaged Rspack plugin deploys repeated imports from two Go packages in one worker", async () => {
@@ -99,17 +101,22 @@ test("a packaged Rspack plugin deploys repeated imports from two Go packages in 
   expect(result.stdout.trim()).toBe("a-first,b,a-first");
 });
 
-function watchProject({ compiler, output, edit, require }: Awaited<ReturnType<typeof project>>) {
+function watchProject({ compiler, output, directory, put, require }: Awaited<ReturnType<typeof project>>) {
   let closing: Promise<void> | undefined;
   const close = () => (closing ??= promisify(compiler.close.bind(compiler))());
   onTestFinished(close);
   const entry = join(output, "server/main.cjs");
   let pending = Promise.withResolvers<Stats>();
+  // A rebuild may already be running when the next edit is requested.
+  let building = pending;
+  compiler.hooks.watchRun.tap("test", () => {
+    building = pending;
+  });
   compiler.watch({}, (error, stats) => {
     if (error) {
       pending.reject(error);
     } else if (stats) {
-      pending.resolve(stats);
+      building.resolve(stats);
     }
   });
   function load(stats: Stats) {
@@ -118,8 +125,10 @@ function watchProject({ compiler, output, edit, require }: Awaited<ReturnType<ty
     return require(entry);
   }
   async function rebuild(label: string) {
+    await put("value.tmp", dependencySource(label));
+    // Publish the complete file before another watchRun can start.
     pending = Promise.withResolvers<Stats>();
-    await edit(label);
+    renameSync(join(directory, "value.tmp"), join(directory, "dep/value.go"));
     return load(await pending.promise);
   }
   return { initial: pending.promise, load, rebuild, close };

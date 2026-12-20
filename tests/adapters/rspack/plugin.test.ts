@@ -117,23 +117,29 @@ function watchProject({ compiler, output, edit, require }: Awaited<ReturnType<ty
     delete require.cache[require.resolve(entry)];
     return require(entry);
   }
-  async function rebuild(label: string) {
+  async function change(write: () => Promise<void>) {
     pending = Promise.withResolvers<Stats>();
-    await edit(label);
-    return load(await pending.promise);
+    await write();
+    return pending.promise;
   }
-  return { initial: pending.promise, load, rebuild, close };
+  async function rebuild(label: string) {
+    return load(await change(() => edit(label)));
+  }
+  return { initial: pending.promise, load, change, rebuild, close };
 }
 
 describe("watch mode", () => {
   test("Rspack watch recovers after a broken Go dependency is fixed", async () => {
     const fixture = await project("development");
     await fixture.put("dep/value.go", "package dep\ntype Text =\n");
-    const { initial, rebuild } = watchProject(fixture);
+    const { initial, change, rebuild } = watchProject(fixture);
     expect((await initial).hasErrors()).toBe(true);
     const bundle = await rebuild("fixed");
     expect(bundle.Snapshot).toBe("fixed");
     expect(await bundle.read()).toEqual(["a-fixed", "b", "a-fixed"]);
+    const failed = await change(() => fixture.put("dep/value.go", ""));
+    expect(failed.hasErrors()).toBe(true);
+    expect((await rebuild("repaired")).Snapshot).toBe("repaired");
   });
 
   test("Rspack watch reloads Go edits and reverts, retiring temporary workers", async () => {

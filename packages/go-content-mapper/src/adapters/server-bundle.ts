@@ -2,13 +2,28 @@ import { chmod, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { moduleSource } from "../binding/module-source.js";
-import type { BundleRevision } from "../compiler/analyze.js";
+import { analyzeBundle, type BundleRevision, type WatchPaths } from "../compiler/analyze.js";
 import { nativeDirectory } from "../platform/platform.js";
 import { projectSettings } from "../project/settings.js";
 import { prebuiltSource, WorkerBuild } from "../worker-build/index.js";
 
 const runtime = "virtual:go-content-mapper/runtime";
 const addon = "go/mapper.node";
+
+export interface WatchContext {
+  addWatchFile(file: string): void;
+}
+
+export function analyzeWatchedBundle(context: WatchContext, id: string) {
+  const watch = ({ watchFiles, watchDirs }: WatchPaths) => {
+    for (const path of [...watchFiles, ...watchDirs]) {
+      context.addWatchFile(path);
+    }
+  };
+  const revision = analyzeBundle(id, watch);
+  watch(revision.module);
+  return revision;
+}
 
 interface Assets {
   emitFile(asset: { type: "asset"; name?: string; fileName?: string; source: Uint8Array }): string;
@@ -39,16 +54,9 @@ export function serverBundle(workerPath: (chunk: string, file: string) => string
     emitAssets = emit;
   }
 
-  async function load(
-    context: Assets & { addWatchFile(file: string): void },
-    id: string,
-    revision: BundleRevision,
-  ) {
+  async function load(context: Assets & WatchContext, id: string, revision: BundleRevision) {
     modules.set(id, revision);
     const { module } = revision;
-    for (const file of [...module.watchFiles, ...module.watchDirs]) {
-      context.addWatchFile(file);
-    }
     if (settings.manifest) {
       context.addWatchFile(settings.manifest);
     }

@@ -5,7 +5,7 @@ import {
   analyzeBundle,
   checkRevision,
   type BundleRevision,
-  type FailedAnalysis,
+  type BundleFailure,
 } from "../compiler/analyze.js";
 import { moduleSource } from "../binding/module-source.js";
 import { buildGroup } from "../compiler/worker-build.js";
@@ -42,7 +42,7 @@ export class WorkerBuild {
   constructor(
     private readonly settings: { isolate: ReadonlySet<string>; worker: WorkerDefaults },
     inputs: Iterable<string | BundleRevision>,
-    onFailure?: (failure: FailedAnalysis) => void,
+    onFailure?: (failure: BundleFailure) => void,
   ) {
     const packages = new Map<string, Binding>();
     const isolated =

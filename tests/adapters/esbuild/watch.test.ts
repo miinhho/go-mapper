@@ -44,7 +44,7 @@ func Count() (int32, error) {
 test("esbuild watch recovers when only the broken Go dependency is saved again", async () => {
   const { directory, put, importPath } = await goProject();
   const save = (label: string) => put("dep/value.go", `package dep\nconst Label = "${label}"\n`);
-  await save("one");
+  await put("dep/value.go", "");
   await put("a/api.go", `package a\nimport "${importPath}/dep"\nfunc Value() string { return dep.Label }\n`);
   await put("entry.ts", 'import { Value } from "./a/api.go";\nconsole.log(await Value());\n');
 
@@ -52,16 +52,18 @@ test("esbuild watch recovers when only the broken Go dependency is saved again",
   const check = async (index: number, label: string) => {
     expect((await revision(index)).errors).toEqual([]);
     const result = runNode([join(directory, "bundle", "entry.js")]);
-    expect(result.status).toBe(0);
+    expect(result.status, result.stderr).toBe(0);
     expect(result.stdout.trim()).toBe(label);
   };
-  await check(0, "one");
+  expect((await revision(0)).errors[0]?.text).toContain(importPath + "/dep");
+  await save("one");
+  await check(1, "one");
   await put("dep/value.go", "");
-  expect((await revision(1)).errors[0]?.text).toContain("api.go");
+  expect((await revision(2)).errors[0]?.text).toContain(importPath + "/dep");
   await save("two");
-  await check(2, "two");
+  await check(3, "two");
   await save("three");
-  await check(3, "three");
+  await check(4, "three");
 });
 
 async function watch(directory: string, write: boolean) {

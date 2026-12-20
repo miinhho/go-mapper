@@ -1,7 +1,7 @@
 import { chmod, readFile, writeFile } from "node:fs/promises";
 import { dirname, extname, join, posix, resolve } from "node:path";
 import type { Metafile, Plugin, PluginBuild } from "esbuild";
-import type { FailedAnalysis } from "../compiler/analyze.js";
+import type { BundleFailure } from "../compiler/analyze.js";
 import { WorkerBuild } from "../worker-build/index.js";
 import { projectSettings } from "../project/settings.js";
 import { nativeDirectory } from "../platform/platform.js";
@@ -146,7 +146,7 @@ async function plan(plugin: PluginBuild) {
       },
     ],
   });
-  let failure: FailedAnalysis | undefined;
+  let failure: BundleFailure | undefined;
   try {
     const build = new WorkerBuild(settings, paths, (result) => {
       failure = result;
@@ -157,8 +157,7 @@ async function plan(plugin: PluginBuild) {
       throw error;
     }
     // esbuild replaces the watch list even when a rebuild fails.
-    const { file, diagnostic, dependencies } = failure;
-    const watchFiles = [...(dependencies?.files ?? [file])];
+    const { diagnostic, watchFiles, watchDirs } = failure;
     if (settings.manifest) {
       watchFiles.push(settings.manifest);
     }
@@ -166,9 +165,7 @@ async function plan(plugin: PluginBuild) {
       failure: {
         errors: [{ text: diagnostic, detail: error }],
         watchFiles,
-        watchDirs: dependencies
-          ? [...dependencies.directories, ...dependencies.embedDirectories]
-          : [dirname(file)],
+        watchDirs,
       },
     };
   }

@@ -2,13 +2,12 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Plugin as RollupPlugin } from "rollup";
 import type { Plugin } from "vite";
 import { developmentSource } from "../binding/module-source.js";
-import { analyzeBundle } from "../compiler/analyze.js";
-import { serverBundle } from "./server-bundle.js";
+import { analyzeWatchedBundle, serverBundle, type WatchContext } from "./server-bundle.js";
 
 const runtime = new URL("./nuxt-runtime.js", import.meta.url).href;
 
-function analyzeNuxt(id: string) {
-  const revision = analyzeBundle(id);
+function analyzeNuxt(context: WatchContext, id: string) {
+  const revision = analyzeWatchedBundle(context, id);
   // Nitro replaces import.meta, process.env and typeof window even inside
   // quoted literals, including during renderChunk. Escape the separators.
   for (const constant of revision.module.constants ?? []) {
@@ -35,14 +34,11 @@ const { bind } = createRequire(${path})(${path});`;
         return { id, external: true };
       }
     },
-    load(this: { addWatchFile(path: string): void }, id: string) {
+    load(this: WatchContext, id: string) {
       if (!id.endsWith(".go")) {
         return;
       }
-      const { module, file, stamp } = analyzeNuxt(id);
-      for (const path of [...module.watchFiles, ...module.watchDirs]) {
-        this.addWatchFile(path);
-      }
+      const { module, file, stamp } = analyzeNuxt(this, id);
       return developmentSource(module, { file, root }, stamp, { imports });
     },
   };
@@ -67,7 +63,7 @@ function nitroBuild(root: string): RollupPlugin {
       order: "post",
       async handler(_, id) {
         if (id.endsWith(".go")) {
-          return { code: await bundle.load(this, id, analyzeNuxt(id)), map: null };
+          return { code: await bundle.load(this, id, analyzeNuxt(this, id)), map: null };
         }
       },
     },

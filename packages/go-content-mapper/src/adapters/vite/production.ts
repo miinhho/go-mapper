@@ -1,7 +1,6 @@
 import { posix } from "node:path";
 import type { Plugin } from "vite";
-import { analyzeBundle } from "../../compiler/analyze.js";
-import { serverBundle } from "../server-bundle.js";
+import { analyzeWatchedBundle, serverBundle } from "../server-bundle.js";
 
 export function production(): Plugin {
   const bundle = serverBundle((chunk, file) => posix.relative(posix.dirname(chunk), file));
@@ -17,7 +16,7 @@ export function production(): Plugin {
     },
     load(id) {
       if (id.endsWith(".go")) {
-        return bundle.load(this, id, analyzeBundle(id));
+        return bundle.load(this, id, analyzeWatchedBundle(this, id));
       }
     },
   };

@@ -55,13 +55,29 @@ export function analyzeRevision(path: string) {
   return { file, module, stamp: module.stamp };
 }
 
-export function analyzeBundle(path: string, onFailure?: (failure: FailedAnalysis) => void) {
+export type WatchPaths = Pick<BundleModule, "watchFiles" | "watchDirs">;
+export type BundleFailure = WatchPaths & { diagnostic: string };
+
+export function analyzeBundle(path: string, onFailure?: (failure: BundleFailure) => void) {
   const file = realpathSync(path);
   const module = invokeAnalyzer(file, { runtime: true, watchPaths: true, watch: !!onFailure }) as
     | BundleModule
     | Omit<FailedAnalysis, "file">;
   if ("diagnostic" in module) {
-    onFailure?.({ file, ...module });
+    // A failed first build has no previous watch list. Dependency discovery
+    // itself can fail, in which case only the imported package is known.
+    const { dependencies, diagnostic } = module;
+    onFailure?.({
+      diagnostic,
+      watchFiles: [...new Set([file, ...(dependencies?.files ?? [])])],
+      watchDirs: [
+        ...new Set([
+          dirname(file),
+          ...(dependencies?.directories ?? []),
+          ...(dependencies?.embedDirectories ?? []),
+        ]),
+      ],
+    });
     throw new Error(module.diagnostic);
   }
   return { file, module, stamp: module.stamp };

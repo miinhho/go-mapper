@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.2.2] - 2026-12-20
+
+### Fixed
+
+- In development, calls that encounter an empty Go file during a save now wait briefly for the write to finish before retrying analysis. If the file stays empty, you still get the Go error.
+- [esbuild](docs/integrations/esbuild.md), [Vite SSR](docs/integrations/vite.md) builds in watch mode and [Nuxt](docs/integrations/nuxt.md) now rebuild when you fix a broken local Go dependency, even if the first build failed. You no longer need to edit the importing file or restart the watcher.
+
+[0.2.2]: https://github.com/miinhho/go-mapper/compare/v0.2.1...v0.2.2
+
 ## [0.2.1] - 2026-12-20
 
 ### Added

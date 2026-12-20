@@ -15,6 +15,7 @@
     "@rspack/cli": "2.3.7",
     "@rspack/core": "2.3.7",
     "@types/node": "^24",
+    "go-content-mapper": "^0.2.1",
     "typescript": "~7.1.2"
   }
 }

@@ -9,7 +9,7 @@
     "start": "next start"
   },
   "dependencies": {
-    "go-content-mapper": "^0.2.0",
+    "go-content-mapper": "^0.2.1",
     "next": "16.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1"

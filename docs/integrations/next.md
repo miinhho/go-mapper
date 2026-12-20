@@ -10,7 +10,7 @@ Install the mapper in your app's `dependencies` so the Node.js server
 can load it in production.
 
 ```sh
-npm install "go-content-mapper@^0.2.0"
+npm install "go-content-mapper@^0.2.1"
 npm install -D typescript@~7.1.2
 ```
 

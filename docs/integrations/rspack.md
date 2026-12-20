@@ -1,7 +1,5 @@
 # Import Go in a Node.js server with Rspack or Rsbuild
 
-**Available in the next release.**
-
 Use `goModulePlugin()` to import Go functions in a Node.js server built
 with Rspack or Rsbuild. If your app also builds a browser bundle, add the
 plugin to the server build only. Keep Go imports out of shared modules.
@@ -15,7 +13,7 @@ Install the mapper in your server package. Keep optional dependencies
 enabled so npm installs the analyzer and native addon for your platform.
 
 ```sh
-npm install go-content-mapper
+npm install "go-content-mapper@^0.2.1"
 ```
 
 Follow the [project setup](../getting-started.md) to check your Go toolchain

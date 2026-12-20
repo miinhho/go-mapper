@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.2.1] - 2026-12-20
+
+### Added
+
+- Import Go from a Node.js server built with [Rspack or Rsbuild](docs/integrations/rspack.md). Use `goModulePlugin()` from `go-content-mapper/rspack` to rebuild after Go edits in development and package workers for production.
+
+### Fixed
+
+- On Windows, a [Next.js](docs/integrations/next.md) production build could fail with `EPERM` when a page and a Route Handler imported the same Go file. The build now accepts an identical registration written by another loader.
+
+### Examples
+
+- Call Go from an [Electron](docs/integrations/electron.md) main process and expose a typed operation to a sandboxed [React renderer](examples/electron/).
+- Build the same [shipping calculator](examples/rspack/) with Rspack or Rsbuild and run the production bundle without Go.
+
 ## [0.2.0] - 2026-12-20
 
 ### Upgrading from 0.1.x
@@ -90,6 +105,7 @@ workers and generated bindings together. The worker protocol has changed.
 
 Initial beta with typed Go imports and native execution in Node.js.
 
+[0.2.1]: https://github.com/miinhho/go-mapper/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/miinhho/go-mapper/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/miinhho/go-mapper/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/miinhho/go-mapper/compare/v0.1.0...v0.1.1

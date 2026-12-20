@@ -190,7 +190,13 @@ export function createDevelopmentSession(options: SessionOptions) {
   ): Promise<T> {
     const epoch = generation;
     for (let attempt = 0; attempt < 3; attempt++) {
-      const current = packages.get(directory) ?? register(analyzeForWatch(file));
+      const cached = packages.get(directory);
+      // Failed analysis can omit a missing dependency from the watch graph.
+      // Share pending repairs, but recheck settled failures on the next call.
+      const current =
+        cached && ("module" in cached.analysis || (cached.ready && cached.analysis.file === file))
+          ? cached
+          : register(analyzeForWatch(file));
       if (current.ready) {
         const ready = current.ready;
         const signal = callSignal(observer);

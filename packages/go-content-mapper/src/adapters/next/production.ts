@@ -13,10 +13,22 @@ import { prebuiltMetadata, WorkerBuild } from "../../worker-build/index.js";
 import { assetDirectory, markerSource, publishWorkers, readMarker } from "./assets.js";
 
 async function writeRegistration(path: string, revision: BundleRevision) {
+  const contents = Buffer.from(JSON.stringify(revision));
   const temporary = `${path}.${randomUUID()}.tmp`;
   try {
-    await writeFile(temporary, JSON.stringify(revision), { mode: 0o600, flag: "wx" });
-    await rename(temporary, path);
+    await writeFile(temporary, contents, { mode: 0o600, flag: "wx" });
+    try {
+      await rename(temporary, path);
+    } catch (error) {
+      // Windows can deny replacement when another Turbopack loader just published the same revision.
+      if ((error as NodeJS.ErrnoException).code !== "EPERM") {
+        throw error;
+      }
+      const published = await readFile(path).catch(() => undefined);
+      if (!published?.equals(contents)) {
+        throw error;
+      }
+    }
   } finally {
     await rm(temporary, { force: true });
   }

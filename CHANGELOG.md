@@ -2,6 +2,8 @@
 
 ## [0.2.1] - 2026-12-20
 
+[0.2.1]: https://github.com/miinhho/go-mapper/compare/v0.2.0...v0.2.1
+
 ### Added
 
 - Import Go from a Node.js server built with [Rspack or Rsbuild](docs/integrations/rspack.md). Use `goModulePlugin()` from `go-content-mapper/rspack` to rebuild after Go edits in development and package workers for production.
@@ -17,6 +19,8 @@
 
 ## [0.2.0] - 2026-12-20
 
+[0.2.0]: https://github.com/miinhho/go-mapper/compare/v0.1.2...v0.2.0
+
 ### Upgrading from 0.1.x
 
 TypeScript users need `~7.1.2`. Remove any npm override that pins
@@ -30,6 +34,8 @@ and restart your editor's TypeScript server.
 
 ## [0.1.2] - 2026-12-18
 
+[0.1.2]: https://github.com/miinhho/go-mapper/compare/v0.1.1...v0.1.2
+
 ### Fixed
 
 - Non-variadic Go functions now ignore extra arguments from JavaScript. For example, `values.map(Check)` can pass the index and array even when `Check` takes only the value. TypeScript still checks the argument count in direct calls.
@@ -39,6 +45,8 @@ and restart your editor's TypeScript server.
 - Serve a Go catalog with [Fastify](examples/fastify/) or render and search it with [TanStack Start](examples/tanstack-start/), [React Router Framework Mode](examples/react-router/) or [SvelteKit](examples/sveltekit/).
 
 ## [0.1.1] - 2026-12-18
+
+[0.1.1]: https://github.com/miinhho/go-mapper/compare/v0.1.0...v0.1.1
 
 ### Upgrading from 0.1.0
 
@@ -56,6 +64,8 @@ with the updated Windows addon.
 - On Windows, the native addon now loads when the Node executable has been renamed, even if `node.exe` isn't on `PATH`.
 
 ## [0.1.0] - 2026-12-17
+
+[0.1.0]: https://github.com/miinhho/go-mapper/compare/v0.1.0-beta.2...v0.1.0
 
 ### Upgrading from the beta
 
@@ -82,6 +92,8 @@ workers and generated bindings together. The worker protocol has changed.
 
 ## [0.1.0-beta.2] - 2026-12-16
 
+[0.1.0-beta.2]: https://github.com/miinhho/go-mapper/compare/v0.1.0-beta.1...v0.1.0-beta.2
+
 ### Added
 
 - Async iteration over Go `iter.Seq[T]` and `iter.Seq2[T, error]` results.
@@ -103,12 +115,6 @@ workers and generated bindings together. The worker protocol has changed.
 
 ## [0.1.0-beta.1] - 2026-12-14
 
-Initial beta with typed Go imports and native execution in Node.js.
-
-[0.2.1]: https://github.com/miinhho/go-mapper/compare/v0.2.0...v0.2.1
-[0.2.0]: https://github.com/miinhho/go-mapper/compare/v0.1.2...v0.2.0
-[0.1.2]: https://github.com/miinhho/go-mapper/compare/v0.1.1...v0.1.2
-[0.1.1]: https://github.com/miinhho/go-mapper/compare/v0.1.0...v0.1.1
-[0.1.0]: https://github.com/miinhho/go-mapper/compare/v0.1.0-beta.2...v0.1.0
-[0.1.0-beta.2]: https://github.com/miinhho/go-mapper/compare/v0.1.0-beta.1...v0.1.0-beta.2
 [0.1.0-beta.1]: https://github.com/miinhho/go-mapper/releases/tag/v0.1.0-beta.1
+
+Initial beta with typed Go imports and native execution in Node.js.

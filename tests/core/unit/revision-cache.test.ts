@@ -14,6 +14,9 @@ import * as builder from "../../../packages/go-content-mapper/src/compiler/worke
 import * as platform from "../../../packages/go-content-mapper/src/platform/platform.js";
 import * as processManager from "../../../packages/go-content-mapper/src/runtime/worker-process.js";
 import { realpathSync } from "node:fs";
+import { mkdtempDisposable, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { PassThrough } from "node:stream";
 
 vi.mock("node:child_process", { spy: true });
 
@@ -67,7 +70,7 @@ function fixture(iterator = false, initial: Promise<void | Error> = Promise.reso
     stamp: String(version),
     module: { ...module, names: ["Run"], stamp: String(version) },
   });
-  const analyze = vi.spyOn(analyzer, "analyzeRevision").mockImplementation(revision);
+  const analyze = vi.spyOn(analyzer, "analyzeForWatch").mockImplementation(revision);
   const remove = vi.fn<() => Promise<void>>(async () => {});
   const build = vi
     .spyOn(builder, "buildWorker")
@@ -339,6 +342,33 @@ describe("edits during analysis and compilation", () => {
 });
 
 describe("watch registration and diagnostics", () => {
+  test("a canceled caller leaves the pending repair available to the other caller", async () => {
+    const { call, revision, watch, change, analyze, build, start } = fixture();
+    change();
+    const input = revision();
+    analyze.mockReturnValueOnce({
+      file: input.file,
+      stamp: input.stamp,
+      dependencies: input.module.dependencies,
+      diagnostic: "incomplete source",
+    });
+    const saved = Promise.withResolvers<void>();
+    watch.mockReturnValueOnce({ ready: saved.promise, cancel() {} });
+    const controller = new AbortController();
+    const canceled = withOptions(call, { signal: controller.signal })("Run", []);
+    const other = call("Run", []);
+    controller.abort();
+    await expect(canceled).rejects.toBe(controller.signal.reason);
+    expect(analyze).toHaveBeenCalledOnce();
+    expect(build).not.toHaveBeenCalled();
+    watch.mock.calls[1][1]();
+    saved.resolve();
+    await other;
+    expect(analyze).toHaveBeenCalledTimes(2);
+    expect(build).toHaveBeenCalledOnce();
+    expect(start).toHaveBeenCalledOnce();
+  });
+
   test("a fix during watch registration replaces the diagnostic before the host can cache it", async () => {
     const { revision, build } = fixture();
     const fixed = revision();
@@ -430,6 +460,61 @@ describe("invalidation before watch events", () => {
 });
 
 describe("watcher recovery and cancellation", () => {
+  test("an empty dependency waits past registration for the write or the diagnostic deadline", async () => {
+    const { watch, revision } = fixture();
+    watch.mockRestore();
+    const { file, stamp, module } = revision();
+    await using directory = await mkdtempDisposable(join(tmpdir(), "mapper-save-"));
+    const dependency = join(directory.path, "empty.go");
+    await writeFile(dependency, "");
+    const input = {
+      file,
+      stamp,
+      diagnostic: "empty dependency",
+      dependencies: { ...module.dependencies, files: [file, dependency] },
+    };
+
+    const { ChildProcess } = await vi.importActual<typeof import("node:child_process")>("node:child_process");
+    const child = Object.assign(new ChildProcess(), { stdin: new PassThrough(), stdout: new PassThrough() });
+    vi.spyOn(workspace, "analyzer").mockReturnValue("analyzer");
+    vi.spyOn(workspace, "goEnvironment").mockReturnValue(process.env);
+    vi.mocked(spawn).mockReturnValueOnce(child);
+    vi.useFakeTimers();
+    try {
+      const invalidate = vi.fn<() => void>();
+      const repaired = watcher.watchRevision(input, invalidate);
+      const persistent = watcher.watchRevision(input, invalidate);
+      const settled = vi.fn<() => void>();
+      void repaired.ready.then(settled);
+      void persistent.ready.then(settled);
+      child.stdout.write('{"id":1,"ready":true}\n{"id":2,"ready":true}\n');
+      await vi.advanceTimersByTimeAsync(1);
+      expect(settled).not.toHaveBeenCalled();
+      child.stdout.write('{"id":1}\n');
+      await repaired.ready;
+      expect(invalidate).toHaveBeenCalledOnce();
+      expect(settled).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(300);
+      expect(settled).toHaveBeenCalledTimes(2);
+      expect(invalidate).toHaveBeenCalledOnce();
+      persistent.cancel();
+
+      // The write is visible on disk but the watcher has not delivered it.
+      const delayed = watcher.watchRevision(input, invalidate);
+      child.stdout.write('{"id":3,"ready":true}\n');
+      await writeFile(dependency, "package fixed\n");
+      await vi.advanceTimersByTimeAsync(300);
+      await delayed.ready;
+      expect(invalidate).toHaveBeenCalledTimes(2);
+      delayed.cancel();
+      child.stdout.write('{"id":3}\n');
+      expect(invalidate).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+      child.emit("close", 0, null);
+    }
+  });
+
   test("watcher loss retires all affected revisions and the next registration starts a new watcher", async () => {
     const { revision, watch } = fixture();
     watch.mockRestore();

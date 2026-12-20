@@ -1,12 +1,24 @@
 import { spawn } from "node:child_process";
+import { statSync } from "node:fs";
 import { Socket } from "node:net";
 import { createInterface } from "node:readline";
-import type { WatchInput } from "../compiler/analyze.js";
+import type { FailedAnalysis, WatchInput } from "../compiler/analyze.js";
 import { analyzer, goEnvironment } from "../compiler/workspace.js";
 
 interface Subscription {
   invalidate(): void;
+  emptyFiles?: string[];
+  timer?: NodeJS.Timeout;
   ready?: (error?: Error) => void;
+}
+
+function emptyGoSource(file: string) {
+  try {
+    return file.endsWith(".go") && statSync(file).size === 0;
+  } catch {
+    // Keep the analyzer diagnostic if a source disappeared or cannot be read.
+    return false;
+  }
 }
 
 export function createWatcher() {
@@ -41,6 +53,7 @@ export function createWatcher() {
 
     function settle(entry: Subscription, error?: Error) {
       if (entry.ready) {
+        clearTimeout(entry.timer);
         entry.ready(error);
         entry.ready = undefined;
         if (--pending === 0 && stdout instanceof Socket) {
@@ -91,6 +104,20 @@ export function createWatcher() {
       if (!entry) {
         return;
       }
+      // An in-place save may leave a Go source empty between truncate and write.
+      // Let the next invalidation wake all callers before reporting the error.
+      const { emptyFiles } = entry;
+      if (message.ready && emptyFiles?.length) {
+        entry.timer = setTimeout(() => {
+          // The write can finish before its notification reaches Node.
+          // Invalidate once for all waiters before releasing the diagnostic.
+          if (emptyFiles.some((file) => !emptyGoSource(file))) {
+            entry.invalidate();
+          }
+          settle(entry);
+        }, 300);
+        return;
+      }
       if (!message.ready) {
         subscriptions.delete(message.id);
         if (entry.ready && typeof message.error === "string") {
@@ -102,10 +129,14 @@ export function createWatcher() {
       settle(entry);
     });
 
-    function watch({ file, stamp, dependencies }: WatchInput, invalidate: () => void) {
+    function watch(input: WatchInput | FailedAnalysis, invalidate: () => void) {
+      const { file, stamp, dependencies } = input;
       const id = ++next;
       const ready = Promise.withResolvers<void | Error>();
       const entry: Subscription = { invalidate, ready: ready.resolve };
+      if ("diagnostic" in input) {
+        entry.emptyFiles = [...new Set([file, ...(dependencies?.files ?? [])])].filter(emptyGoSource);
+      }
       subscriptions.set(id, entry);
       if (pending++ === 0 && stdout instanceof Socket) {
         stdout.ref();
@@ -125,7 +156,7 @@ export function createWatcher() {
     return { watch, stop };
   }
 
-  function watchRevision(revision: WatchInput, invalidate: () => void) {
+  function watchRevision(revision: WatchInput | FailedAnalysis, invalidate: () => void) {
     watcher ??= launch();
     return watcher.watch(revision, invalidate);
   }

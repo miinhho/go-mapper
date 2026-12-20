@@ -4,15 +4,17 @@ import { projectSettings } from "../../project/settings.js";
 
 const sessions = new Map<string, ReturnType<typeof createDevelopmentSession>>();
 
+export function sessionFor(id: string, root: string) {
+  let session = sessions.get(id);
+  if (!session) {
+    session = createDevelopmentSession({ defaults: () => projectSettings(root).worker });
+    sessions.set(id, session);
+  }
+  return session;
+}
+
 export function binding(id: string, root: string) {
-  return (revision: RuntimeRevision) => {
-    let session = sessions.get(id);
-    if (!session) {
-      session = createDevelopmentSession({ defaults: () => projectSettings(root).worker });
-      sessions.set(id, session);
-    }
-    return session.bind(revision);
-  };
+  return (revision: RuntimeRevision) => sessionFor(id, root).bind(revision);
 }
 
 export async function closeSession(id: string) {

@@ -1,10 +1,5 @@
 import { dirname, resolve } from "node:path";
-import {
-  analyzeForWatch,
-  analyzeRevision,
-  type FailedAnalysis,
-  type RuntimeRevision,
-} from "../compiler/analyze.js";
+import { analyzeForWatch, type FailedAnalysis, type RuntimeRevision } from "../compiler/analyze.js";
 import { createWatcher } from "./watch.js";
 import { StaleRevisionError, buildWorker, type WorkerArtifact } from "../compiler/worker-build.js";
 import type { WorkerDefaults } from "../settings.js";
@@ -66,14 +61,12 @@ export function createDevelopmentSession(options: SessionOptions) {
     constructor(readonly analysis: RuntimeRevision | FailedAnalysis) {
       const { file, stamp } = analysis;
       this.directory = dirname(file);
-      let dependencies;
       if ("module" in analysis) {
         options.checkConstants?.(file, analysis.module.constantDigest);
-        dependencies = analysis.module.dependencies;
-      } else {
-        dependencies = analysis.dependencies;
       }
-      this.watch = watcher.watchRevision({ file, stamp, dependencies }, () => this.invalidate());
+      const input =
+        "module" in analysis ? { file, stamp, dependencies: analysis.module.dependencies } : analysis;
+      this.watch = watcher.watchRevision(input, () => this.invalidate());
       this.ready = this.watch.ready.then((error) => {
         if (error) {
           return error;
@@ -197,7 +190,13 @@ export function createDevelopmentSession(options: SessionOptions) {
   ): Promise<T> {
     const epoch = generation;
     for (let attempt = 0; attempt < 3; attempt++) {
-      const current = packages.get(directory) ?? register(analyzeRevision(file));
+      const cached = packages.get(directory);
+      // Failed analysis can omit a missing dependency from the watch graph.
+      // Share pending repairs, but recheck settled failures on the next call.
+      const current =
+        cached && ("module" in cached.analysis || (cached.ready && cached.analysis.file === file))
+          ? cached
+          : register(analyzeForWatch(file));
       if (current.ready) {
         const ready = current.ready;
         const signal = callSignal(observer);

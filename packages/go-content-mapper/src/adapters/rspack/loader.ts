@@ -2,16 +2,17 @@ import type { LoaderContext } from "@rspack/core";
 import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { developmentSource, moduleSource } from "../../binding/module-source.js";
-import { analyzeBundle, type WatchPaths } from "../../compiler/analyze.js";
+import { analyzeBundleForWatch, type WatchPaths } from "../../compiler/analyze.js";
 import { digest } from "../../digest.js";
 import { projectSettings } from "../../project/settings.js";
 import { prebuiltMetadata } from "../../worker-build/index.js";
+import { sessionFor } from "./development.js";
 
 export interface Options {
   session?: string;
 }
 
-export default function load(this: LoaderContext<Options>) {
+export default async function load(this: LoaderContext<Options>) {
   const { session } = this.getOptions();
   const settings = projectSettings(this.rootContext);
   if (settings.manifest) {
@@ -25,7 +26,24 @@ export default function load(this: LoaderContext<Options>) {
       this.addContextDependency(path);
     }
   };
-  const revision = analyzeBundle(this.resourcePath, watch);
+  let revision = analyzeBundleForWatch(this.resourcePath);
+  // A failed analysis may already be stale by the time Rspack starts watching.
+  if (session && "diagnostic" in revision) {
+    const watcher = sessionFor(session, this.rootContext).watcher;
+    let changed = false;
+    const subscription = watcher.watchRevision(revision, () => {
+      changed = true;
+    });
+    await subscription.ready;
+    subscription.cancel();
+    if (changed) {
+      revision = analyzeBundleForWatch(this.resourcePath);
+    }
+  }
+  if ("diagnostic" in revision) {
+    watch(revision);
+    throw new Error(revision.diagnostic);
+  }
   const { file, module, stamp } = revision;
   watch(module);
   if (session) {

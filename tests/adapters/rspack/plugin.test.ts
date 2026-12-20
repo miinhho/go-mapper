@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { cp, mkdtempDisposable, readdir, rm, stat } from "node:fs/promises";
+import { cp, mkdtempDisposable, readdir, rename, rm, stat } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -140,6 +140,54 @@ describe("watch mode", () => {
     const failed = await change(() => fixture.put("dep/value.go", ""));
     expect(failed.hasErrors()).toBe(true);
     expect((await rebuild("repaired")).Snapshot).toBe("repaired");
+  });
+
+  async function startServer() {
+    const fixture = await project("development");
+    const { initial, load } = watchProject(fixture);
+    const server = load(await initial);
+    const oldWorker = await server.Path();
+    return { fixture, server, oldWorker };
+  }
+
+  async function truncateDependency() {
+    const { fixture, server, oldWorker } = await startServer();
+    await fixture.put("dep/value.go", "");
+    await waitUntil(() => !existsSync(oldWorker), "invalidated worker exit");
+    return { server, fixture };
+  }
+
+  test("a call during an in-place save uses the completed Go source", async () => {
+    const { server, fixture } = await truncateDependency();
+    const [values] = await Promise.all([server.read(), fixture.edit("saved")]);
+    expect(values).toEqual(["a-saved", "b", "a-saved"]);
+  });
+
+  test("a dependency left empty reports the Go diagnostic", async () => {
+    const { server } = await truncateDependency();
+    await expect(server.PID()).rejects.toThrow(/could not import example.org\/service\/dep/);
+  });
+
+  test("an existing server sees a restored dependency without editing its importer", async () => {
+    const { fixture, server, oldWorker } = await startServer();
+    const file = join(fixture.directory, "dep/value.go");
+    await rm(file);
+    await waitUntil(() => !existsSync(oldWorker), "invalidated worker exit");
+    await expect(server.PID()).rejects.toThrow(/example.org\/service\/dep/);
+
+    for (const value of ["second", "third", "last"]) {
+      await fixture.put("replacement.tmp", `package dep\ntype Text = string\nconst Label = "${value}"\n`);
+      await rename(join(fixture.directory, "replacement.tmp"), file);
+    }
+    expect(await server.read()).toEqual(["a-last", "b", "a-last"]);
+  });
+
+  test("a file excluded from the build does not break calls to a sibling", async () => {
+    const { fixture, server, oldWorker } = await startServer();
+    await fixture.put("a/worker.go", "//go:build ignore\n\npackage a\n");
+    await waitUntil(() => !existsSync(oldWorker), "invalidated worker exit");
+    await expect(server.PID()).rejects.toThrow(/excluded/);
+    expect(await server.read()).toEqual(["a-first", "b", "a-first"]);
   });
 
   test("Rspack watch reloads Go edits and reverts, retiring temporary workers", async () => {

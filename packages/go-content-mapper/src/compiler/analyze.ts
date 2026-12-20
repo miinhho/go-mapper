@@ -56,19 +56,33 @@ export function analyzeRevision(path: string) {
 }
 
 export type WatchPaths = Pick<BundleModule, "watchFiles" | "watchDirs">;
-export type BundleFailure = WatchPaths & { diagnostic: string };
+export type BundleFailure = WatchPaths & FailedAnalysis;
 
 export function analyzeBundle(path: string, onFailure?: (failure: BundleFailure) => void) {
+  const revision = readBundle(path, !!onFailure);
+  if ("diagnostic" in revision) {
+    onFailure?.(revision);
+    throw new Error(revision.diagnostic);
+  }
+  return revision;
+}
+
+export function analyzeBundleForWatch(path: string) {
+  return readBundle(path, true);
+}
+
+function readBundle(path: string, watch: boolean): BundleRevision | BundleFailure {
   const file = realpathSync(path);
-  const module = invokeAnalyzer(file, { runtime: true, watchPaths: true, watch: !!onFailure }) as
+  const module = invokeAnalyzer(file, { runtime: true, watchPaths: true, watch }) as
     | BundleModule
     | Omit<FailedAnalysis, "file">;
   if ("diagnostic" in module) {
     // A failed first build has no previous watch list. Dependency discovery
     // itself can fail, in which case only the imported package is known.
-    const { dependencies, diagnostic } = module;
-    onFailure?.({
-      diagnostic,
+    const { dependencies } = module;
+    return {
+      file,
+      ...module,
       watchFiles: [...new Set([file, ...(dependencies?.files ?? [])])],
       watchDirs: [
         ...new Set([
@@ -77,13 +91,12 @@ export function analyzeBundle(path: string, onFailure?: (failure: BundleFailure)
           ...(dependencies?.embedDirectories ?? []),
         ]),
       ],
-    });
-    throw new Error(module.diagnostic);
+    };
   }
   return { file, module, stamp: module.stamp };
 }
 
-export type BundleRevision = ReturnType<typeof analyzeBundle>;
+export type BundleRevision = { file: string; module: BundleModule; stamp: string };
 export type AnalyzedRevision = ReturnType<typeof analyzeRevision>;
 export type RuntimeRevision = Omit<AnalyzedRevision, "module"> & { module: RuntimeMetadata };
 

@@ -1,8 +1,8 @@
 import type { LoaderContext } from "@rspack/core";
-import { dirname, relative } from "node:path";
+import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { developmentSource, moduleSource } from "../../binding/module-source.js";
-import { analyzeBundle } from "../../compiler/analyze.js";
+import { analyzeBundleForWatch, type WatchPaths } from "../../compiler/analyze.js";
 import { digest } from "../../digest.js";
 import { projectSettings } from "../../project/settings.js";
 import { prebuiltMetadata } from "../../worker-build/index.js";
@@ -18,41 +18,34 @@ export default async function load(this: LoaderContext<Options>) {
   if (settings.manifest) {
     this.addDependency(settings.manifest);
   }
-  let revision = analyzeBundle(this.resourcePath, true);
+  const watch = ({ watchFiles, watchDirs }: WatchPaths) => {
+    for (const path of watchFiles) {
+      this.addDependency(path);
+    }
+    for (const path of watchDirs) {
+      this.addContextDependency(path);
+    }
+  };
+  let revision = analyzeBundleForWatch(this.resourcePath);
   // A failed analysis may already be stale by the time Rspack starts watching.
   if (session && "diagnostic" in revision) {
     const watcher = sessionFor(session, this.rootContext).watcher;
     let changed = false;
-    const watch = watcher.watchRevision(revision, () => {
+    const subscription = watcher.watchRevision(revision, () => {
       changed = true;
     });
-    await watch.ready;
-    watch.cancel();
+    await subscription.ready;
+    subscription.cancel();
     if (changed) {
-      revision = analyzeBundle(this.resourcePath, true);
+      revision = analyzeBundleForWatch(this.resourcePath);
     }
   }
   if ("diagnostic" in revision) {
-    const { file, dependencies } = revision;
-    // A failed first build has no previous successful loader dependencies to watch.
-    this.addContextDependency(dirname(file));
-    if (dependencies) {
-      for (const path of dependencies.files) {
-        this.addDependency(path);
-      }
-      for (const path of [...dependencies.directories, ...dependencies.embedDirectories]) {
-        this.addContextDependency(path);
-      }
-    }
+    watch(revision);
     throw new Error(revision.diagnostic);
   }
   const { file, module, stamp } = revision;
-  for (const path of module.watchFiles) {
-    this.addDependency(path);
-  }
-  for (const path of module.watchDirs) {
-    this.addContextDependency(path);
-  }
+  watch(module);
   if (session) {
     // Resolve outside the bundle so reloads in one server share the same development session.
     const runtime = JSON.stringify(fileURLToPath(new URL("./development.js", import.meta.url)));

@@ -7,7 +7,7 @@ import { analyzer, goEnvironment } from "../compiler/workspace.js";
 
 interface Subscription {
   invalidate(): void;
-  waitForWrite: boolean;
+  emptyFiles?: string[];
   timer?: NodeJS.Timeout;
   ready?: (error?: Error) => void;
 }
@@ -106,8 +106,16 @@ export function createWatcher() {
       }
       // An in-place save may leave a Go source empty between truncate and write.
       // Let the next invalidation wake all callers before reporting the error.
-      if (message.ready && entry.waitForWrite) {
-        entry.timer = setTimeout(() => settle(entry), 300);
+      const { emptyFiles } = entry;
+      if (message.ready && emptyFiles?.length) {
+        entry.timer = setTimeout(() => {
+          // The write can finish before its notification reaches Node.
+          // Invalidate once for all waiters before releasing the diagnostic.
+          if (emptyFiles.some((file) => !emptyGoSource(file))) {
+            entry.invalidate();
+          }
+          settle(entry);
+        }, 300);
         return;
       }
       if (!message.ready) {
@@ -125,9 +133,10 @@ export function createWatcher() {
       const { file, stamp, dependencies } = input;
       const id = ++next;
       const ready = Promise.withResolvers<void | Error>();
-      const waitForWrite =
-        "diagnostic" in input && (emptyGoSource(file) || !!dependencies?.files.some(emptyGoSource));
-      const entry: Subscription = { invalidate, ready: ready.resolve, waitForWrite };
+      const entry: Subscription = { invalidate, ready: ready.resolve };
+      if ("diagnostic" in input) {
+        entry.emptyFiles = [...new Set([file, ...(dependencies?.files ?? [])])].filter(emptyGoSource);
+      }
       subscriptions.set(id, entry);
       if (pending++ === 0 && stdout instanceof Socket) {
         stdout.ref();

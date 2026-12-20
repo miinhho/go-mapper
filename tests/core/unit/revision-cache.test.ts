@@ -498,6 +498,17 @@ describe("watcher recovery and cancellation", () => {
       expect(settled).toHaveBeenCalledTimes(2);
       expect(invalidate).toHaveBeenCalledOnce();
       persistent.cancel();
+
+      // The write is visible on disk but the watcher has not delivered it.
+      const delayed = watcher.watchRevision(input, invalidate);
+      child.stdout.write('{"id":3,"ready":true}\n');
+      await writeFile(dependency, "package fixed\n");
+      await vi.advanceTimersByTimeAsync(300);
+      await delayed.ready;
+      expect(invalidate).toHaveBeenCalledTimes(2);
+      delayed.cancel();
+      child.stdout.write('{"id":3}\n');
+      expect(invalidate).toHaveBeenCalledTimes(2);
     } finally {
       vi.useRealTimers();
       child.emit("close", 0, null);
